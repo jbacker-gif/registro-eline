@@ -99,6 +99,70 @@ function resumenNotas(
   }
 }
 
+const INSTRUCCIONES_PEDAGOGICAS = [
+  'Eres el asistente pedagógico de ELINE para boletines del Nivel Primario de República Dominicana.',
+  'Redacta únicamente a partir de la evidencia académica proporcionada.',
+  'No inventes conductas, diagnósticos, causas familiares, condiciones personales, logros no registrados ni información sensible.',
+  'No decidas aprobación o reprobación, no cambies notas y no atribuyas causas a las calificaciones.',
+  'No menciones nombres propios ni que eres una inteligencia artificial; usa expresiones como “el/la estudiante”.',
+  'La observación debe ser profesional, respetuosa, clara y útil para el docente.',
+  'Incluye una fortaleza observable, un aspecto que requiere apoyo y una recomendación pedagógica concreta.',
+  'Usa la asistencia solo cuando los datos registrados aporten contexto relevante.',
+  'Evita repetir una lista de calificaciones exactas; sintetiza tendencias.',
+].join(' ')
+
+const NOMBRES_PROVEEDOR: Record<Proveedor, string> = {
+  gemini: 'Google Gemini',
+  openai: 'OpenAI',
+  anthropic: 'Anthropic Claude',
+}
+
+const MODELOS_PREDETERMINADOS: Record<Proveedor, string> = {
+  gemini: 'gemini-3.8-flash',
+  openai: 'gpt-6-luna',
+  anthropic: 'claude-haiku-5-5',
+}
+
+class ErrorProveedor extends Error {
+  status: number
+  temporal: boolean
+
+  constructor(message: string, status: number, temporal = false) {
+    super(message)
+    this.status = status
+    this.temporal = temporal
+  }
+}
+
+function errorTemporal(status: number, mensaje = '') {
+  return status === 408 ||
+    status === 429 ||
+    status >= 500 ||
+    /high demand|overload|temporar|timeout|timed out|rate.?limit|capacity|unavailable/i.test(mensaje)
+}
+
+function mensajeErrorProveedor(proveedor: Proveedor, status: number, mensaje = '') {
+  const nombre = NOMBRES_PROVEEDOR[proveedor]
+
+  if (errorTemporal(status, mensaje)) {
+    return `${nombre} está temporalmente ocupado o no disponible. ELINE intentó nuevamente una vez. Puedes volver a intentarlo o cambiar el proveedor predeterminado en Configuración IA.`
+  }
+
+  if (status === 401 || status === 403) {
+    return `La clave API de ${nombre} fue rechazada. Revisa la conexión en Configuración IA.`
+  }
+
+  if (status === 404 || /model|modelo/i.test(mensaje) && /not found|not available|unsupported|retired|deprecated/i.test(mensaje)) {
+    return `El modelo configurado para ${nombre} no está disponible. Deja el campo Modelo vacío para usar el predeterminado de ELINE o selecciona uno vigente.`
+  }
+
+  return `No fue posible generar la observación con ${nombre}. Revisa la configuración del proveedor e inténtalo nuevamente.`
+}
+
+function promptEvidencia(evidencia: Record<string, unknown>) {
+  return `Genera una observación de boletín de 45 a 80 palabras usando esta evidencia JSON. Devuelve únicamente la observación, sin títulos ni listas:\n${JSON.stringify(evidencia)}`
+}
+
 async function generarConGemini(clave: string, modelo: string, evidencia: Record<string, unknown>) {
   const schema = {
     type: 'object',
@@ -110,18 +174,6 @@ async function generarConGemini(clave: string, modelo: string, evidencia: Record
     },
     required: ['observacion'],
   }
-
-  const systemInstruction = [
-    'Eres el asistente pedagógico de ELINE para boletines del Nivel Primario de República Dominicana.',
-    'Redacta únicamente a partir de la evidencia académica proporcionada.',
-    'No inventes conductas, diagnósticos, causas familiares, condiciones personales, logros no registrados ni información sensible.',
-    'No decidas aprobación o reprobación, no cambies notas y no atribuyas causas a las calificaciones.',
-    'No menciones nombres propios ni que eres una inteligencia artificial; usa expresiones como “el/la estudiante”.',
-    'La observación debe ser profesional, respetuosa, clara y útil para el docente.',
-    'Incluye una fortaleza observable, un aspecto que requiere apoyo y una recomendación pedagógica concreta.',
-    'Usa la asistencia solo cuando los datos registrados aporten contexto relevante.',
-    'Evita repetir una lista de calificaciones exactas; sintetiza tendencias.',
-  ].join(' ')
 
   const response = await fetch('https://generativelanguage.googleapis.com/v1beta/interactions', {
     method: 'POST',
@@ -135,8 +187,8 @@ async function generarConGemini(clave: string, modelo: string, evidencia: Record
       store: false,
       stream: false,
       background: false,
-      system_instruction: systemInstruction,
-      input: `Genera una observación del boletín usando esta evidencia JSON:\n${JSON.stringify(evidencia)}`,
+      system_instruction: INSTRUCCIONES_PEDAGOGICAS,
+      input: promptEvidencia(evidencia),
       generation_config: {
         temperature: 0.3,
         thinking_level: 'low',
@@ -152,8 +204,12 @@ async function generarConGemini(clave: string, modelo: string, evidencia: Record
 
   const payload = await response.json().catch(() => null)
   if (!response.ok) {
-    const providerMessage = payload?.error?.message
-    throw new Error(providerMessage || `Gemini respondió con estado ${response.status}.`)
+    const proveedorMensaje = payload?.error?.message || ''
+    throw new ErrorProveedor(
+      mensajeErrorProveedor('gemini', response.status, proveedorMensaje),
+      response.status,
+      errorTemporal(response.status, proveedorMensaje)
+    )
   }
 
   let text = ''
@@ -172,7 +228,7 @@ async function generarConGemini(clave: string, modelo: string, evidencia: Record
     text = textos.join('')
   }
 
-  if (!text.trim()) throw new Error('Gemini no devolvió una observación utilizable.')
+  if (!text.trim()) throw new ErrorProveedor('Gemini no devolvió una observación utilizable.', 502)
 
   try {
     const parsed = JSON.parse(text)
@@ -181,7 +237,117 @@ async function generarConGemini(clave: string, modelo: string, evidencia: Record
     }
     return parsed.observacion.trim()
   } catch {
-    throw new Error('No fue posible interpretar la respuesta de Gemini.')
+    throw new ErrorProveedor('No fue posible interpretar la respuesta de Gemini.', 502)
+  }
+}
+
+async function generarConOpenAI(clave: string, modelo: string, evidencia: Record<string, unknown>) {
+  const response = await fetch('https://api.openai.com/v1/responses', {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${clave}`,
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify({
+      model: modelo,
+      instructions: INSTRUCCIONES_PEDAGOGICAS,
+      input: promptEvidencia(evidencia),
+      max_output_tokens: 300,
+      reasoning: { effort: 'low' },
+      store: false,
+    }),
+  })
+
+  const payload = await response.json().catch(() => null)
+  if (!response.ok) {
+    const proveedorMensaje = payload?.error?.message || ''
+    throw new ErrorProveedor(
+      mensajeErrorProveedor('openai', response.status, proveedorMensaje),
+      response.status,
+      errorTemporal(response.status, proveedorMensaje)
+    )
+  }
+
+  let text = typeof payload?.output_text === 'string' ? payload.output_text : ''
+  if (!text) {
+    const textos: string[] = []
+    for (const item of payload?.output || []) {
+      if (item?.type !== 'message') continue
+      for (const part of item?.content || []) {
+        if (part?.type === 'output_text' && typeof part?.text === 'string') textos.push(part.text)
+      }
+    }
+    text = textos.join('')
+  }
+
+  if (!text.trim()) throw new ErrorProveedor('OpenAI no devolvió una observación utilizable.', 502)
+  return text.trim()
+}
+
+async function generarConAnthropic(clave: string, modelo: string, evidencia: Record<string, unknown>) {
+  const response = await fetch('https://api.anthropic.com/v1/messages', {
+    method: 'POST',
+    headers: {
+      'x-api-key': clave,
+      'anthropic-version': '2026-10-21',
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify({
+      model: modelo,
+      max_tokens: 300,
+      system: INSTRUCCIONES_PEDAGOGICAS,
+      messages: [
+        {
+          role: 'user',
+          content: promptEvidencia(evidencia),
+        },
+      ],
+    }),
+  })
+
+  const payload = await response.json().catch(() => null)
+  if (!response.ok) {
+    const proveedorMensaje = payload?.error?.message || ''
+    throw new ErrorProveedor(
+      mensajeErrorProveedor('anthropic', response.status, proveedorMensaje),
+      response.status,
+      errorTemporal(response.status, proveedorMensaje)
+    )
+  }
+
+  const text = (payload?.content || [])
+    .filter((part: any) => part?.type === 'text' && typeof part?.text === 'string')
+    .map((part: any) => part.text)
+    .join('')
+    .trim()
+
+  if (!text) throw new ErrorProveedor('Claude no devolvió una observación utilizable.', 502)
+  return text
+}
+
+async function generarConProveedor(
+  proveedor: Proveedor,
+  clave: string,
+  modelo: string,
+  evidencia: Record<string, unknown>
+) {
+  if (proveedor === 'gemini') return generarConGemini(clave, modelo, evidencia)
+  if (proveedor === 'openai') return generarConOpenAI(clave, modelo, evidencia)
+  return generarConAnthropic(clave, modelo, evidencia)
+}
+
+async function generarConReintento(
+  proveedor: Proveedor,
+  clave: string,
+  modelo: string,
+  evidencia: Record<string, unknown>
+) {
+  try {
+    return await generarConProveedor(proveedor, clave, modelo, evidencia)
+  } catch (error) {
+    if (!(error instanceof ErrorProveedor) || !error.temporal) throw error
+    await new Promise(resolve => setTimeout(resolve, 900))
+    return generarConProveedor(proveedor, clave, modelo, evidencia)
   }
 }
 
@@ -229,15 +395,14 @@ Deno.serve(async (req: Request) => {
     if (configError || !configuraciones?.length) return json({ error: 'Conecta primero un proveedor de IA en Configuración IA.' }, 409)
 
     const config = configuraciones[0] as { proveedor: Proveedor; modelo: string | null; activo: boolean; predeterminado: boolean }
-    if (config.proveedor !== 'gemini') {
-      return json({ error: 'En esta primera prueba de observaciones, selecciona Google Gemini como proveedor predeterminado.' }, 409)
-    }
 
     const { data: clave, error: claveError } = await admin.rpc('eline_ai_obtener_clave', {
       p_user_id: user.id,
       p_proveedor: config.proveedor,
     })
-    if (claveError || typeof clave !== 'string' || !clave) return json({ error: 'No fue posible recuperar la conexión segura con Gemini.' }, 500)
+    if (claveError || typeof clave !== 'string' || !clave) {
+      return json({ error: `No fue posible recuperar la conexión segura con ${NOMBRES_PROVEEDOR[config.proveedor]}.` }, 500)
+    }
 
     const anteriorPeriodo = periodoAnterior(periodo)
     const periodosConsulta = anteriorPeriodo ? [periodo, anteriorPeriodo] : [periodo]
@@ -305,13 +470,14 @@ Deno.serve(async (req: Request) => {
       },
     }
 
-    const modelo = config.modelo?.trim() || 'gemini-3.8-flash'
+    const modelo = config.modelo?.trim() || MODELOS_PREDETERMINADOS[config.proveedor]
     let observacion: string
     try {
-      observacion = await generarConGemini(clave, modelo, evidencia)
+      observacion = await generarConReintento(config.proveedor, clave, modelo, evidencia)
     } catch (error) {
       const mensaje = error instanceof Error ? error.message : 'Error al generar la observación.'
-      return json({ error: mensaje }, 502)
+      const status = error instanceof ErrorProveedor ? (error.temporal ? 503 : 502) : 502
+      return json({ error: mensaje, proveedor: config.proveedor }, status)
     }
 
     const ahora = new Date().toISOString()
@@ -345,7 +511,9 @@ Deno.serve(async (req: Request) => {
       ok: true,
       observacion,
       registro: guardada,
-      mensaje: 'Observación generada como sugerencia. Revísala antes de aprobarla.',
+      proveedor: config.proveedor,
+      modelo,
+      mensaje: `Observación generada con ${NOMBRES_PROVEEDOR[config.proveedor]} como sugerencia. Revísala antes de aprobarla.`,
     })
   } catch {
     return json({ error: 'No fue posible generar la observación del boletín.' }, 500)
