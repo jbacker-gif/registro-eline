@@ -281,6 +281,12 @@ export default function GeneradorBoletines() {
   const [cargando, setCargando] = useState(true)
   const [cargandoBoletin, setCargandoBoletin] = useState(false)
   const [userId, setUserId] = useState<string | null>(null)
+  const [periodoIA, setPeriodoIA] = useState<Periodo>('P1')
+  const [observacionIA, setObservacionIA] = useState('')
+  const [estadoObservacionIA, setEstadoObservacionIA] = useState('')
+  const [mensajeIA, setMensajeIA] = useState('')
+  const [generandoIA, setGenerandoIA] = useState(false)
+  const [guardandoIA, setGuardandoIA] = useState(false)
 
   useEffect(() => {
     const cargarEstudiantes = async () => {
@@ -318,10 +324,42 @@ export default function GeneradorBoletines() {
       setInfoSeccion(null)
       setInfoColegio(null)
       setInfoPerfil(null)
+      setObservacionIA('')
+      setEstadoObservacionIA('')
+      setMensajeIA('')
       return
     }
     generarBoletin(estudianteSeleccionado)
   }, [estudianteSeleccionado, userId])
+
+  useEffect(() => {
+    const cargarObservacion = async () => {
+      if (!userId || !estudianteSeleccionado) return
+
+      setMensajeIA('')
+      const estudiante = estudiantes.find(e => e.id === estudianteSeleccionado)
+      if (!estudiante?.seccion_id) return
+
+      const { data, error } = await supabase
+        .from('boletin_observaciones')
+        .select('observacion_ia,observacion_final,estado')
+        .eq('estudiante_id', estudianteSeleccionado)
+        .eq('seccion_id', estudiante.seccion_id)
+        .eq('user_id', userId)
+        .eq('periodo', periodoIA)
+        .maybeSingle()
+
+      if (error) {
+        setMensajeIA('No fue posible cargar la observación guardada.')
+        return
+      }
+
+      setObservacionIA(data?.observacion_final || data?.observacion_ia || '')
+      setEstadoObservacionIA(data?.estado || '')
+    }
+
+    cargarObservacion()
+  }, [estudianteSeleccionado, periodoIA, userId, estudiantes])
 
   const datosEstudiante = estudiantes.find(e => e.id === estudianteSeleccionado)
   const estudiantesActivos = estudiantes.filter(estudiante => !esEstudianteRetirado(estudiante))
@@ -512,6 +550,92 @@ export default function GeneradorBoletines() {
     }
   }
 
+  const generarObservacionIA = async () => {
+    if (!estudianteSeleccionado) return
+    setGenerandoIA(true)
+    setMensajeIA('')
+
+    try {
+      const { data: { session } } = await supabase.auth.getSession()
+      if (!session) {
+        setMensajeIA('La sesión venció. Inicia sesión nuevamente.')
+        return
+      }
+
+      const respuesta = await fetch('/api/ia/boletin-observacion', {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${session.access_token}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          estudiante_id: estudianteSeleccionado,
+          periodo: periodoIA,
+        }),
+      })
+
+      const resultado = await respuesta.json().catch(() => null)
+      if (!respuesta.ok) {
+        setMensajeIA(resultado?.error || 'No fue posible generar la observación.')
+        return
+      }
+
+      setObservacionIA(resultado?.observacion || '')
+      setEstadoObservacionIA('sugerida')
+      setMensajeIA(resultado?.mensaje || 'Observación generada. Revísala antes de aprobarla.')
+    } catch {
+      setMensajeIA('No fue posible generar la observación.')
+    } finally {
+      setGenerandoIA(false)
+    }
+  }
+
+  const guardarRevisionIA = async (aprobar = false) => {
+    if (!userId || !estudianteSeleccionado || !observacionIA.trim()) return
+    const estudiante = estudiantes.find(e => e.id === estudianteSeleccionado)
+    if (!estudiante?.seccion_id) return
+
+    setGuardandoIA(true)
+    setMensajeIA('')
+
+    const ahora = new Date().toISOString()
+    const cambios = aprobar
+      ? {
+          observacion_final: observacionIA.trim(),
+          estado: 'aprobada',
+          aprobado_en: ahora,
+          aprobado_por: userId,
+          actualizado_en: ahora,
+        }
+      : {
+          observacion_final: observacionIA.trim(),
+          estado: 'revisada',
+          aprobado_en: null,
+          aprobado_por: null,
+          actualizado_en: ahora,
+        }
+
+    const { data, error } = await supabase
+      .from('boletin_observaciones')
+      .update(cambios)
+      .eq('estudiante_id', estudianteSeleccionado)
+      .eq('seccion_id', estudiante.seccion_id)
+      .eq('user_id', userId)
+      .eq('periodo', periodoIA)
+      .select('estado')
+      .maybeSingle()
+
+    if (error || !data) {
+      setMensajeIA('Primero genera una observación con IA para este período.')
+      setGuardandoIA(false)
+      return
+    }
+
+    setEstadoObservacionIA(data.estado || (aprobar ? 'aprobada' : 'revisada'))
+    setMensajeIA(aprobar ? 'Observación aprobada por el docente.' : 'Revisión guardada.')
+    setGuardandoIA(false)
+  }
+
   const imprimirBoletin = () => window.print()
 
   const prepararSeccionCompleta = async () => {
@@ -641,6 +765,83 @@ export default function GeneradorBoletines() {
         {estudianteSeleccionado && infoSeccion?.grado && !gradosConBoletin.includes(infoSeccion.grado as GradoBoletin) && (
           <div className="mt-3 rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm font-semibold text-amber-800">
             No hay una plantilla especifica para {infoSeccion.grado}; se usara el formato de 1er grado como vista preliminar.
+          </div>
+        )}
+
+        {estudianteSeleccionado && (
+          <div className="mt-4 rounded-xl border border-violet-200 bg-white p-4 shadow-sm">
+            <div className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
+              <div>
+                <h2 className="text-lg font-black text-slate-800">✨ Asistente IA para observaciones</h2>
+                <p className="mt-1 text-sm text-slate-500">
+                  Genera una sugerencia a partir de calificaciones y asistencia registradas. El docente debe revisarla y aprobarla.
+                </p>
+              </div>
+
+              <div className="flex items-center gap-2">
+                <label className="text-sm font-bold text-slate-700">Período</label>
+                <select
+                  value={periodoIA}
+                  onChange={(e) => setPeriodoIA(e.target.value as Periodo)}
+                  className="rounded-md border border-slate-300 bg-white px-3 py-2 text-sm font-bold"
+                >
+                  {periodos.map(periodo => (
+                    <option key={periodo} value={periodo}>{periodo}</option>
+                  ))}
+                </select>
+              </div>
+            </div>
+
+            <div className="mt-4 flex flex-wrap items-center gap-2">
+              <button
+                onClick={generarObservacionIA}
+                disabled={generandoIA}
+                className="rounded-md bg-violet-600 px-4 py-2.5 text-sm font-bold text-white hover:bg-violet-700 disabled:cursor-not-allowed disabled:bg-violet-300"
+              >
+                {generandoIA ? 'Generando...' : observacionIA ? 'Regenerar con IA' : 'Generar observación con IA'}
+              </button>
+
+              {estadoObservacionIA && (
+                <span className="rounded-full bg-slate-100 px-3 py-1 text-xs font-bold uppercase tracking-wide text-slate-600">
+                  {estadoObservacionIA}
+                </span>
+              )}
+            </div>
+
+            <textarea
+              value={observacionIA}
+              onChange={(e) => setObservacionIA(e.target.value)}
+              rows={5}
+              placeholder="Aquí aparecerá la sugerencia generada por ELINE IA."
+              className="mt-4 w-full rounded-lg border border-slate-300 bg-white p-3 text-sm leading-6 outline-none focus:border-violet-500 focus:ring-2 focus:ring-violet-100"
+            />
+
+            <div className="mt-3 flex flex-wrap gap-2">
+              <button
+                onClick={() => guardarRevisionIA(false)}
+                disabled={guardandoIA || !observacionIA.trim()}
+                className="rounded-md border border-slate-300 bg-white px-4 py-2 text-sm font-bold text-slate-700 hover:bg-slate-50 disabled:opacity-50"
+              >
+                Guardar revisión
+              </button>
+              <button
+                onClick={() => guardarRevisionIA(true)}
+                disabled={guardandoIA || !observacionIA.trim()}
+                className="rounded-md bg-emerald-600 px-4 py-2 text-sm font-bold text-white hover:bg-emerald-700 disabled:opacity-50"
+              >
+                Aprobar observación
+              </button>
+            </div>
+
+            {mensajeIA && (
+              <div className="mt-3 rounded-lg border border-violet-100 bg-violet-50 p-3 text-sm font-semibold text-violet-900">
+                {mensajeIA}
+              </div>
+            )}
+
+            <p className="mt-3 text-xs leading-5 text-slate-500">
+              ELINE IA prepara sugerencias a partir de los registros académicos. El docente conserva la responsabilidad de revisar y aprobar toda la información antes de emitir el boletín.
+            </p>
           </div>
         )}
       </div>
