@@ -100,27 +100,52 @@ function resumenNotas(
 }
 
 async function generarConGemini(clave: string, modelo: string, evidencia: Record<string, unknown>) {
-  const response = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(modelo)}:generateContent`, {
+  const schema = {
+    type: 'object',
+    properties: {
+      observacion: {
+        type: 'string',
+        description: 'Observación pedagógica breve para el boletín, entre 45 y 80 palabras.',
+      },
+    },
+    required: ['observacion'],
+  }
+
+  const systemInstruction = [
+    'Eres el asistente pedagógico de ELINE para boletines del Nivel Primario de República Dominicana.',
+    'Redacta únicamente a partir de la evidencia académica proporcionada.',
+    'No inventes conductas, diagnósticos, causas familiares, condiciones personales, logros no registrados ni información sensible.',
+    'No decidas aprobación o reprobación, no cambies notas y no atribuyas causas a las calificaciones.',
+    'No menciones nombres propios ni que eres una inteligencia artificial; usa expresiones como “el/la estudiante”.',
+    'La observación debe ser profesional, respetuosa, clara y útil para el docente.',
+    'Incluye una fortaleza observable, un aspecto que requiere apoyo y una recomendación pedagógica concreta.',
+    'Usa la asistencia solo cuando los datos registrados aporten contexto relevante.',
+    'Evita repetir una lista de calificaciones exactas; sintetiza tendencias.',
+  ].join(' ')
+
+  const response = await fetch('https://generativelanguage.googleapis.com/v1beta/interactions', {
     method: 'POST',
     headers: {
       'x-goog-api-key': clave,
       'Content-Type': 'application/json',
+      'Api-Revision': '2026-05-20',
     },
     body: JSON.stringify({
-      system_instruction: {
-        parts: [{
-          text: 'Eres el asistente pedagógico de ELINE para boletines del Nivel Primario de República Dominicana. Redacta únicamente a partir de la evidencia académica proporcionada. No inventes conductas, diagnósticos, causas familiares, condiciones personales, logros no registrados ni información sensible. No decidas aprobación o reprobación, no cambies notas y no atribuyas causas a las calificaciones. No menciones nombres propios ni que eres una inteligencia artificial; usa expresiones como “el/la estudiante”. La observación debe ser profesional, respetuosa, clara y útil para el docente. Incluye una fortaleza observable, un aspecto que requiere apoyo y una recomendación pedagógica concreta. Usa la asistencia solo cuando los datos registrados aporten contexto relevante. Evita repetir una lista de calificaciones exactas; sintetiza tendencias.'
-        }]
-      },
-      contents: [{
-        role: 'user',
-        parts: [{
-          text: `Genera una observación de boletín de 45 a 80 palabras usando esta evidencia JSON. Devuelve solo la observación, sin títulos ni listas:\n${JSON.stringify(evidencia)}`
-        }]
-      }],
-      generationConfig: {
+      model: modelo,
+      store: false,
+      stream: false,
+      background: false,
+      system_instruction: systemInstruction,
+      input: `Genera una observación del boletín usando esta evidencia JSON:\n${JSON.stringify(evidencia)}`,
+      generation_config: {
         temperature: 0.3,
-        maxOutputTokens: 250,
+        thinking_level: 'low',
+        max_output_tokens: 300,
+      },
+      response_format: {
+        type: 'text',
+        mime_type: 'application/json',
+        schema,
       },
     }),
   })
@@ -131,9 +156,33 @@ async function generarConGemini(clave: string, modelo: string, evidencia: Record
     throw new Error(providerMessage || `Gemini respondió con estado ${response.status}.`)
   }
 
-  const text = payload?.candidates?.[0]?.content?.parts?.map((p: any) => p?.text || '').join('').trim()
-  if (!text) throw new Error('Gemini no devolvió una observación utilizable.')
-  return text
+  let text = ''
+  if (typeof payload?.output_text === 'string') text = payload.output_text
+  if (!text && typeof payload?.interaction?.output_text === 'string') text = payload.interaction.output_text
+
+  if (!text) {
+    const steps = payload?.steps || payload?.interaction?.steps || []
+    const textos: string[] = []
+    for (const step of steps) {
+      if (step?.type !== 'model_output') continue
+      for (const part of step?.content || []) {
+        if (typeof part?.text === 'string') textos.push(part.text)
+      }
+    }
+    text = textos.join('')
+  }
+
+  if (!text.trim()) throw new Error('Gemini no devolvió una observación utilizable.')
+
+  try {
+    const parsed = JSON.parse(text)
+    if (typeof parsed?.observacion !== 'string' || !parsed.observacion.trim()) {
+      throw new Error('Respuesta estructurada incompleta.')
+    }
+    return parsed.observacion.trim()
+  } catch {
+    throw new Error('No fue posible interpretar la respuesta de Gemini.')
+  }
 }
 
 Deno.serve(async (req: Request) => {
@@ -256,7 +305,7 @@ Deno.serve(async (req: Request) => {
       },
     }
 
-    const modelo = config.modelo?.trim() || 'gemini-2.5-flash'
+    const modelo = config.modelo?.trim() || 'gemini-3.8-flash'
     let observacion: string
     try {
       observacion = await generarConGemini(clave, modelo, evidencia)
