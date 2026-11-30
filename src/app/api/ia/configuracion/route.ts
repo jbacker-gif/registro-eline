@@ -27,17 +27,27 @@ function clienteUsuario(token: string) {
   })
 }
 
-function clienteAdministrador() {
+async function llamarConfiguracionSegura(
+  token: string,
+  method: 'POST' | 'DELETE',
+  body: Record<string, unknown>
+) {
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL
-  const serviceRoleKey = process.env.SUPABASE_SERVICE_ROLE_KEY
+  const anonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY
 
-  if (!url || !serviceRoleKey) return null
+  if (!url || !anonKey) {
+    throw new Error('Supabase no está configurado en el servidor.')
+  }
 
-  return createClient(url, serviceRoleKey, {
-    auth: {
-      persistSession: false,
-      autoRefreshToken: false,
+  return fetch(`${url}/functions/v1/eline-ai-config`, {
+    method,
+    headers: {
+      Authorization: `Bearer ${token}`,
+      apikey: anonKey,
+      'Content-Type': 'application/json',
     },
+    body: JSON.stringify(body),
+    cache: 'no-store',
   })
 }
 
@@ -204,37 +214,32 @@ export async function POST(request: NextRequest) {
       })
     }
 
-    const admin = clienteAdministrador()
-    if (!admin) {
-      return NextResponse.json(
-        {
-          error: 'El almacenamiento seguro de claves todavía no está habilitado en el servidor de ELINE.',
-          codigo: 'IA_SERVER_NOT_CONFIGURED',
-        },
-        { status: 503 }
-      )
+    const token = obtenerToken(request)
+    if (!token) {
+      return NextResponse.json({ error: 'Sesión requerida.' }, { status: 401 })
     }
 
     const modelo = typeof body?.modelo === 'string' ? body.modelo.trim() || null : null
     const predeterminado = typeof body?.predeterminado === 'boolean' ? body.predeterminado : true
 
-    const { data, error } = await admin.rpc('eline_ai_guardar_clave', {
-      p_user_id: auth.user.id,
-      p_proveedor: body.proveedor,
-      p_clave: clave,
-      p_modelo: modelo,
-      p_predeterminado: predeterminado,
+    const respuestaSegura = await llamarConfiguracionSegura(token, 'POST', {
+      accion: 'guardar',
+      proveedor: body.proveedor,
+      clave,
+      modelo,
+      predeterminado,
     })
 
-    if (error) {
-      return NextResponse.json({ error: 'No fue posible guardar la conexión de IA.' }, { status: 500 })
+    const resultado = await respuestaSegura.json().catch(() => null)
+
+    if (!respuestaSegura.ok) {
+      return NextResponse.json(
+        { error: resultado?.error || 'No fue posible guardar la conexión de IA.' },
+        { status: respuestaSegura.status }
+      )
     }
 
-    return NextResponse.json({
-      ok: true,
-      configuracion: Array.isArray(data) ? data[0] ?? null : data,
-      mensaje: 'Proveedor conectado de forma segura.',
-    })
+    return NextResponse.json(resultado)
   } catch {
     return NextResponse.json({ error: 'No fue posible procesar la configuración de IA.' }, { status: 500 })
   }
@@ -250,31 +255,25 @@ export async function DELETE(request: NextRequest) {
       return NextResponse.json({ error: 'Proveedor de IA no válido.' }, { status: 400 })
     }
 
-    const admin = clienteAdministrador()
-    if (!admin) {
+    const token = obtenerToken(request)
+    if (!token) {
+      return NextResponse.json({ error: 'Sesión requerida.' }, { status: 401 })
+    }
+
+    const respuestaSegura = await llamarConfiguracionSegura(token, 'DELETE', {
+      proveedor: body.proveedor,
+    })
+
+    const resultado = await respuestaSegura.json().catch(() => null)
+
+    if (!respuestaSegura.ok) {
       return NextResponse.json(
-        {
-          error: 'El almacenamiento seguro de claves todavía no está habilitado en el servidor de ELINE.',
-          codigo: 'IA_SERVER_NOT_CONFIGURED',
-        },
-        { status: 503 }
+        { error: resultado?.error || 'No fue posible desconectar el proveedor.' },
+        { status: respuestaSegura.status }
       )
     }
 
-    const { data, error } = await admin.rpc('eline_ai_desconectar_proveedor', {
-      p_user_id: auth.user.id,
-      p_proveedor: body.proveedor,
-    })
-
-    if (error) {
-      return NextResponse.json({ error: 'No fue posible desconectar el proveedor.' }, { status: 500 })
-    }
-
-    return NextResponse.json({
-      ok: true,
-      desconectado: Boolean(data),
-      mensaje: 'Proveedor desconectado.',
-    })
+    return NextResponse.json(resultado)
   } catch {
     return NextResponse.json({ error: 'No fue posible desconectar el proveedor.' }, { status: 500 })
   }
