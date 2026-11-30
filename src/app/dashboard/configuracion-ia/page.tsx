@@ -95,7 +95,7 @@ export default function ConfiguracionIA() {
           const guardada = lista.find(item => item.proveedor === proveedor.id)
           siguiente[proveedor.id] = {
             ...siguiente[proveedor.id],
-            modelo: guardada?.modelo || siguiente[proveedor.id].modelo,
+            modelo: guardada ? (guardada.modelo ?? '') : siguiente[proveedor.id].modelo,
             predeterminado: guardada?.predeterminado ?? siguiente[proveedor.id].predeterminado,
           }
         }
@@ -149,7 +149,7 @@ export default function ConfiguracionIA() {
           proveedor,
           clave: estado.clave,
           modelo: estado.modelo,
-          predeterminado: estado.predeterminado,
+          predeterminado: configuraciones.find(c => c.proveedor === proveedor)?.predeterminado ?? estado.predeterminado,
         }),
       })
       const data = await response.json()
@@ -168,6 +168,27 @@ export default function ConfiguracionIA() {
         mensaje: error instanceof Error ? error.message : 'No fue posible completar la operación.',
         tipoMensaje: 'error',
       })
+    } finally {
+      actualizarEstado(proveedor, { procesando: false })
+    }
+  }
+
+  const editarPreferencia = async (proveedor: Proveedor, accion: 'predeterminar' | 'modelo') => {
+    actualizarEstado(proveedor, { procesando: true, mensaje: '', tipoMensaje: '' })
+    try {
+      const token = await obtenerToken()
+      if (!token) throw new Error('Tu sesión venció. Inicia sesión nuevamente.')
+      const response = await fetch('/api/ia/configuracion', {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ accion, proveedor, ...(accion === 'modelo' ? { modelo: estados[proveedor].modelo } : {}) }),
+      })
+      const data = await response.json()
+      if (!response.ok) throw new Error(data.error || 'No fue posible actualizar la configuración.')
+      await cargarConfiguraciones()
+      actualizarEstado(proveedor, { mensaje: data.mensaje, tipoMensaje: 'ok' })
+    } catch (error) {
+      actualizarEstado(proveedor, { mensaje: error instanceof Error ? error.message : 'No fue posible actualizar la configuración.', tipoMensaje: 'error' })
     } finally {
       actualizarEstado(proveedor, { procesando: false })
     }
@@ -289,7 +310,7 @@ export default function ConfiguracionIA() {
                 </label>
               </div>
 
-              <label className="mt-4 flex items-center gap-2 text-sm text-slate-700">
+              {!guardada ? <label className="mt-4 flex items-center gap-2 text-sm text-slate-700">
                 <input
                   type="checkbox"
                   checked={estado.predeterminado}
@@ -297,7 +318,7 @@ export default function ConfiguracionIA() {
                   className="h-4 w-4 rounded border-slate-300"
                 />
                 Usar como proveedor predeterminado para las observaciones
-              </label>
+              </label> : null}
 
               {estado.mensaje ? (
                 <div
@@ -312,10 +333,24 @@ export default function ConfiguracionIA() {
               ) : null}
 
               <div className="mt-5 flex flex-wrap gap-2">
+                {guardada && !guardada.predeterminado ? (
+                  <button type="button" onClick={() => editarPreferencia(proveedor.id, 'predeterminar')}
+                    disabled={Object.values(estados).some(e => e.procesando)}
+                    className="inline-flex h-10 items-center rounded-lg bg-slate-900 px-4 text-sm font-semibold text-white disabled:opacity-50">
+                    Establecer como predeterminado
+                  </button>
+                ) : null}
+                {guardada ? (
+                  <button type="button" onClick={() => editarPreferencia(proveedor.id, 'modelo')}
+                    disabled={Object.values(estados).some(e => e.procesando)}
+                    className="inline-flex h-10 items-center rounded-lg border border-slate-300 px-4 text-sm font-semibold text-slate-700 disabled:opacity-50">
+                    Guardar modelo
+                  </button>
+                ) : null}
                 <button
                   type="button"
                   onClick={() => enviar(proveedor.id, 'probar')}
-                  disabled={estado.procesando}
+                  disabled={Object.values(estados).some(e => e.procesando)}
                   className="inline-flex h-10 items-center justify-center rounded-lg border border-slate-300 bg-white px-4 text-sm font-semibold text-slate-700 transition hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-50"
                 >
                   {estado.procesando ? 'Procesando...' : 'Probar conexión'}
@@ -324,17 +359,17 @@ export default function ConfiguracionIA() {
                 <button
                   type="button"
                   onClick={() => enviar(proveedor.id, 'guardar')}
-                  disabled={estado.procesando}
+                  disabled={Object.values(estados).some(e => e.procesando)}
                   className="inline-flex h-10 items-center justify-center rounded-lg bg-slate-900 px-4 text-sm font-semibold text-white transition hover:bg-slate-800 disabled:cursor-not-allowed disabled:opacity-50"
                 >
-                  Guardar conexión
+                  {guardada ? 'Reemplazar clave API' : 'Guardar conexión'}
                 </button>
 
                 {guardada ? (
                   <button
                     type="button"
                     onClick={() => desconectar(proveedor.id)}
-                    disabled={estado.procesando}
+                    disabled={Object.values(estados).some(e => e.procesando)}
                     className="inline-flex h-10 items-center justify-center rounded-lg border border-rose-200 bg-white px-4 text-sm font-semibold text-rose-700 transition hover:bg-rose-50 disabled:cursor-not-allowed disabled:opacity-50"
                   >
                     Desconectar
