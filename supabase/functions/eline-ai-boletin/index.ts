@@ -123,42 +123,80 @@ const MODELOS_PREDETERMINADOS: Record<Proveedor, string> = {
   anthropic: 'claude-haiku-5-5',
 }
 
+type Categoria = 'cuota_facturacion' | 'limite_temporal' | 'cuota_o_limite' | 'autorizacion' | 'modelo' | 'parametros' | 'saturacion' | 'error_proveedor' | 'red' | 'timeout' | 'respuesta_invalida'
+const CODIGOS_SEGUROS = new Set(["insufficient_quota","billing_hard_limit_reached","billing_not_active","organization_usage_limit_exceeded","organization_spend_limit_exceeded","project_spend_limit_exceeded","rate_limit_exceeded","rate_limit_error","slow_down","invalid_api_key","authentication_error","permission_error","model_not_found","not_found_error","invalid_request_error","unsupported_parameter","invalid_parameter","server_error","api_error","overloaded_error","RESOURCE_EXHAUSTED","UNAVAILABLE","INVALID_ARGUMENT","PERMISSION_DENIED","UNAUTHENTICATED","NOT_FOUND","DEADLINE_EXCEEDED","INTERNAL","FAILED_PRECONDITION","API_KEY_INVALID","QUOTA_EXCEEDED","RATE_LIMIT_EXCEEDED","billing_error","insufficient_credits","credit_balance_too_low"])
+function codigoSeguro(valor: unknown) {
+  if (typeof valor === 'number' && Number.isInteger(valor) && valor >= 100 && valor <= 599) return String(valor)
+  return typeof valor === 'string' && CODIGOS_SEGUROS.has(valor) ? valor : null
+}
+function clasificarError(status: number, payload: any, esperaMs: number | null) {
+  const e = payload?.error
+  const razon = Array.isArray(e?.details) ? e.details.map((d: any) => codigoSeguro(d?.reason)).find(Boolean) || null : null
+  const codigo = codigoSeguro(e?.code) || razon
+  const tipo = codigoSeguro(e?.type) || codigoSeguro(e?.status)
+  const mensaje = typeof e?.message === 'string' ? e.message.slice(0, 3000) : ''
+  const claves = [codigo, tipo, razon].join(' ')
+  let categoria: Categoria
+  if (/insufficient_quota|billing|spend_limit|usage_limit|insufficient_credits|credit_balance|QUOTA_EXCEEDED/.test(claves) ||
+    /insufficient (?:quota|credits)|credit balance|billing|spend (?:cap|limit)|monthly (?:usage|spend)|daily (?:quota|limit)|per.day|quota.*(?:limit: 0|exhausted for the day)/i.test(mensaje) || status === 402) categoria = 'cuota_facturacion'
+  else if (status === 401 || status === 403 || /API_KEY_INVALID|invalid_api_key|UNAUTHENTICATED/.test(claves)) categoria = 'autorizacion'
+  else if (status === 404 || /model_not_found/.test(claves)) categoria = 'modelo'
+  else if (status === 429) categoria = /rate_limit_exceeded|slow_down|RATE_LIMIT_EXCEEDED/.test(claves) || /per.minute|per.second|requests per minute|tokens per minute/i.test(mensaje) ? 'limite_temporal' : 'cuota_o_limite'
+  else if (status === 503 || status === 529 || /overloaded_error/.test(claves)) categoria = 'saturacion'
+  else if (status === 408 || status === 504) categoria = 'timeout'
+  else if (status >= 500) categoria = 'error_proveedor'
+  else categoria = 'parametros'
+  return {categoria,status,codigo,tipo,razon,esperaMs}
+}
 class ErrorProveedor extends Error {
-  status: number
-  temporal: boolean
-
-  constructor(message: string, status: number, temporal = false) {
-    super(message)
-    this.status = status
-    this.temporal = temporal
+  constructor(public categoria: Categoria, public status: number | null, public codigo: string | null = null,
+    public tipo: string | null = null, public razon: string | null = null, public esperaMs: number | null = null) {
+    super(categoria)
   }
 }
-
-function errorTemporal(status: number, mensaje = '') {
-  return status === 408 ||
-    status === 429 ||
-    status >= 500 ||
-    /high demand|overload|temporar|timeout|timed out|rate.?limit|capacity|unavailable/i.test(mensaje)
+function retryAfterMs(valor: string | null): number | null {
+  if (!valor) return null
+  const n = Number(valor)
+  const ms = Number.isFinite(n) ? n * 1000 : Date.parse(valor) - Date.now()
+  return Number.isFinite(ms) ? Math.max(0, ms) : null
 }
-
-function mensajeErrorProveedor(proveedor: Proveedor, status: number, mensaje = '') {
-  const nombre = NOMBRES_PROVEEDOR[proveedor]
-
-  if (errorTemporal(status, mensaje)) {
-    return `${nombre} está temporalmente ocupado o no disponible. ELINE intentó nuevamente una vez. Puedes volver a intentarlo o cambiar el proveedor predeterminado en Configuración IA.`
+async function solicitarProveedor(url: string, init: RequestInit) {
+  let status: number | null = null
+  const signal = AbortSignal.timeout(12000)
+  try {
+    const response = await fetch(url, { ...init, signal })
+    status = response.status
+    const payload = await response.json().catch(() => null)
+    if (!response.ok) {
+      const d = clasificarError(response.status, payload, retryAfterMs(response.headers.get('retry-after')))
+      throw new ErrorProveedor(d.categoria, d.status, d.codigo, d.tipo, d.razon, d.esperaMs)
+    }
+    if (signal.aborted) throw new ErrorProveedor('timeout', status)
+    return payload
+  } catch (error) {
+    if (error instanceof ErrorProveedor) throw error
+    throw new ErrorProveedor(signal.aborted ? 'timeout' : 'red', status)
   }
-
-  if (status === 401 || status === 403) {
-    return `La clave API de ${nombre} fue rechazada. Revisa la conexión en Configuración IA.`
-  }
-
-  if (status === 404 || /model|modelo/i.test(mensaje) && /not found|not available|unsupported|retired|deprecated/i.test(mensaje)) {
-    return `El modelo configurado para ${nombre} no está disponible. Deja el campo Modelo vacío para usar el predeterminado de ELINE o selecciona uno vigente.`
-  }
-
-  return `No fue posible generar la observación con ${nombre}. Revisa la configuración del proveedor e inténtalo nuevamente.`
 }
-
+function mensajeDiagnostico(proveedor: Proveedor, categoria: Categoria) {
+  const mensajes: Record<Categoria, string> = {
+    cuota_facturacion: 'Revisa créditos, facturación y límites de consumo de la API.',
+    limite_temporal: 'Se alcanzó un límite temporal de solicitudes. Espera antes de volver a intentar.',
+    cuota_o_limite: 'La solicitud fue rechazada por cuota o límite de uso. Revisa el panel de consumo.',
+    autorizacion: 'Revisa la clave API y los permisos del proyecto.',
+    modelo: 'El modelo solicitado no está disponible para esta cuenta. Revisa Configuración IA.',
+    parametros: 'El proveedor rechazó los parámetros de la solicitud. Se requiere revisión técnica.',
+    saturacion: 'El servicio o modelo está temporalmente indisponible.',
+    error_proveedor: 'El proveedor devolvió un error de servidor.',
+    red: 'No se pudo completar la comunicación con el proveedor.',
+    timeout: 'Se agotó el tiempo de espera de la solicitud.',
+    respuesta_invalida: 'El proveedor no devolvió una observación utilizable.',
+  }
+  return NOMBRES_PROVEEDOR[proveedor] + ': ' + mensajes[categoria]
+}
+function modeloSeguro(proveedor: Proveedor, modelo: string) {
+  return modelo === MODELOS_PREDETERMINADOS[proveedor] ? modelo : 'personalizado'
+}
 function promptEvidencia(evidencia: Record<string, unknown>) {
   return `Genera una observación de boletín de 45 a 80 palabras usando esta evidencia JSON. Devuelve únicamente la observación, sin títulos ni listas:\n${JSON.stringify(evidencia)}`
 }
@@ -175,7 +213,7 @@ async function generarConGemini(clave: string, modelo: string, evidencia: Record
     required: ['observacion'],
   }
 
-  const response = await fetch('https://generativelanguage.googleapis.com/v1beta/interactions', {
+  const payload = await solicitarProveedor('https://generativelanguage.googleapis.com/v1beta/interactions', {
     method: 'POST',
     headers: {
       'x-goog-api-key': clave,
@@ -202,15 +240,6 @@ async function generarConGemini(clave: string, modelo: string, evidencia: Record
     }),
   })
 
-  const payload = await response.json().catch(() => null)
-  if (!response.ok) {
-    const proveedorMensaje = payload?.error?.message || ''
-    throw new ErrorProveedor(
-      mensajeErrorProveedor('gemini', response.status, proveedorMensaje),
-      response.status,
-      errorTemporal(response.status, proveedorMensaje)
-    )
-  }
 
   let text = ''
   if (typeof payload?.output_text === 'string') text = payload.output_text
@@ -228,7 +257,7 @@ async function generarConGemini(clave: string, modelo: string, evidencia: Record
     text = textos.join('')
   }
 
-  if (!text.trim()) throw new ErrorProveedor('Gemini no devolvió una observación utilizable.', 502)
+  if (!text.trim()) throw new ErrorProveedor('respuesta_invalida', 200)
 
   try {
     const parsed = JSON.parse(text)
@@ -237,12 +266,12 @@ async function generarConGemini(clave: string, modelo: string, evidencia: Record
     }
     return parsed.observacion.trim()
   } catch {
-    throw new ErrorProveedor('No fue posible interpretar la respuesta de Gemini.', 502)
+    throw new ErrorProveedor('respuesta_invalida', 200)
   }
 }
 
 async function generarConOpenAI(clave: string, modelo: string, evidencia: Record<string, unknown>) {
-  const response = await fetch('https://api.openai.com/v1/responses', {
+  const payload = await solicitarProveedor('https://api.openai.com/v1/responses', {
     method: 'POST',
     headers: {
       Authorization: `Bearer ${clave}`,
@@ -258,15 +287,6 @@ async function generarConOpenAI(clave: string, modelo: string, evidencia: Record
     }),
   })
 
-  const payload = await response.json().catch(() => null)
-  if (!response.ok) {
-    const proveedorMensaje = payload?.error?.message || ''
-    throw new ErrorProveedor(
-      mensajeErrorProveedor('openai', response.status, proveedorMensaje),
-      response.status,
-      errorTemporal(response.status, proveedorMensaje)
-    )
-  }
 
   let text = typeof payload?.output_text === 'string' ? payload.output_text : ''
   if (!text) {
@@ -280,12 +300,12 @@ async function generarConOpenAI(clave: string, modelo: string, evidencia: Record
     text = textos.join('')
   }
 
-  if (!text.trim()) throw new ErrorProveedor('OpenAI no devolvió una observación utilizable.', 502)
+  if (!text.trim()) throw new ErrorProveedor('respuesta_invalida', 200)
   return text.trim()
 }
 
 async function generarConAnthropic(clave: string, modelo: string, evidencia: Record<string, unknown>) {
-  const response = await fetch('https://api.anthropic.com/v1/messages', {
+  const payload = await solicitarProveedor('https://api.anthropic.com/v1/messages', {
     method: 'POST',
     headers: {
       'x-api-key': clave,
@@ -305,15 +325,6 @@ async function generarConAnthropic(clave: string, modelo: string, evidencia: Rec
     }),
   })
 
-  const payload = await response.json().catch(() => null)
-  if (!response.ok) {
-    const proveedorMensaje = payload?.error?.message || ''
-    throw new ErrorProveedor(
-      mensajeErrorProveedor('anthropic', response.status, proveedorMensaje),
-      response.status,
-      errorTemporal(response.status, proveedorMensaje)
-    )
-  }
 
   const text = (payload?.content || [])
     .filter((part: any) => part?.type === 'text' && typeof part?.text === 'string')
@@ -321,7 +332,7 @@ async function generarConAnthropic(clave: string, modelo: string, evidencia: Rec
     .join('')
     .trim()
 
-  if (!text) throw new ErrorProveedor('Claude no devolvió una observación utilizable.', 502)
+  if (!text) throw new ErrorProveedor('respuesta_invalida', 200)
   return text
 }
 
@@ -336,19 +347,29 @@ async function generarConProveedor(
   return generarConAnthropic(clave, modelo, evidencia)
 }
 
-async function generarConReintento(
-  proveedor: Proveedor,
-  clave: string,
-  modelo: string,
-  evidencia: Record<string, unknown>
-) {
-  try {
-    return await generarConProveedor(proveedor, clave, modelo, evidencia)
-  } catch (error) {
-    if (!(error instanceof ErrorProveedor) || !error.temporal) throw error
-    await new Promise(resolve => setTimeout(resolve, 900))
-    return generarConProveedor(proveedor, clave, modelo, evidencia)
+async function generarConReintento(proveedor: Proveedor, clave: string, modelo: string, evidencia: Record<string, unknown>, referencia: string) {
+  for (let intento = 1; intento <= 2; intento++) {
+    const inicio = Date.now()
+    try {
+      const texto = await generarConProveedor(proveedor, clave, modelo, evidencia)
+      console.info(JSON.stringify({ evento: 'eline_ia_proveedor', referencia, proveedor, modelo: modeloSeguro(proveedor, modelo), intento, resultado: 'ok', duracion_ms: Date.now() - inicio }))
+      return texto
+    } catch (error) {
+      const fallo = error instanceof ErrorProveedor ? error : new ErrorProveedor('respuesta_invalida', null)
+      const espera = fallo.esperaMs ?? 1500
+      const reintentar = intento === 1 && espera <= 3000 &&
+        ['limite_temporal','saturacion','error_proveedor'].includes(fallo.categoria)
+      const diagnostico = {
+        referencia, proveedor, modelo: modeloSeguro(proveedor, modelo),
+        http_proveedor: fallo.status, codigo_proveedor: fallo.codigo, tipo_proveedor: fallo.tipo, razon_proveedor: fallo.razon,
+        categoria: fallo.categoria, intento, duracion_ms: Date.now() - inicio, reintentar,
+      }
+      console.warn(JSON.stringify({ evento: 'eline_ia_proveedor', ...diagnostico }))
+      if (!reintentar) throw { diagnostico, mensaje: mensajeDiagnostico(proveedor, fallo.categoria) }
+      await new Promise(resolve => setTimeout(resolve, espera))
+    }
   }
+  throw new Error('Intentos agotados')
 }
 
 Deno.serve(async (req: Request) => {
@@ -471,13 +492,19 @@ Deno.serve(async (req: Request) => {
     }
 
     const modelo = config.modelo?.trim() || MODELOS_PREDETERMINADOS[config.proveedor]
+    const referencia = crypto.randomUUID()
     let observacion: string
     try {
-      observacion = await generarConReintento(config.proveedor, clave, modelo, evidencia)
+      observacion = await generarConReintento(config.proveedor, clave, modelo, evidencia, referencia)
     } catch (error) {
-      const mensaje = error instanceof Error ? error.message : 'Error al generar la observación.'
-      const status = error instanceof ErrorProveedor ? (error.temporal ? 503 : 502) : 502
-      return json({ error: mensaje, proveedor: config.proveedor }, status)
+      const fallo = error as { diagnostico?: Record<string, unknown>; mensaje?: string }
+      if (fallo.diagnostico && fallo.mensaje) {
+        const d = fallo.diagnostico
+        const detalle = [d.http_proveedor == null ? 'sin respuesta HTTP' : 'HTTP ' + d.http_proveedor, d.codigo_proveedor, d.tipo_proveedor, d.razon_proveedor, 'intentos: ' + d.intento].filter(Boolean).join(' / ')
+        return json({ error: fallo.mensaje + ' (' + detalle + '). Referencia: ' + referencia, codigo: 'IA_PROVEEDOR', diagnostico: d }, 502)
+      }
+      console.warn(JSON.stringify({ evento: 'eline_ia_error_interno', referencia }))
+      return json({ error: 'Error interno de generación. Referencia: ' + referencia, codigo: 'IA_INTERNO', diagnostico: { referencia } }, 500)
     }
 
     const ahora = new Date().toISOString()
