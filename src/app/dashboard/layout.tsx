@@ -14,6 +14,7 @@ const menuItems = [
   { label: 'Boletines', ruta: '/dashboard/boletines', clave: 'boletines', requiereSeccion: true, icono: 'file' },
   { label: 'Plantillas', ruta: '/dashboard/plantillas', clave: 'plantillas', requiereSeccion: false, icono: 'download' },
   { label: 'Secciones', ruta: '/dashboard/secciones', clave: 'secciones', requiereSeccion: false, icono: 'layers' },
+  { label: 'Configuración IA', ruta: '/dashboard/configuracion-ia', clave: 'configuracion-ia', requiereSeccion: false, icono: 'sparkles' },
   { label: 'Perfil', ruta: '/dashboard/perfil', clave: 'perfil', requiereSeccion: false, icono: 'user' },
 ]
 
@@ -25,6 +26,7 @@ function Icono({ tipo }: { tipo: string }) {
   if (tipo === 'report') return <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M7 3h7l5 5v13a1 1 0 0 1-1 1H7a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2Zm7 1v5h5M9 13h6M9 17h6" />
   if (tipo === 'file') return <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M8 3h7l5 5v13H8a4 4 0 0 1-4-4V7a4 4 0 0 1 4-4Zm7 0v6h5" />
   if (tipo === 'download') return <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 3v11m0 0 4-4m-4 4-4-4M5 19h14" />
+  if (tipo === 'sparkles') return <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="m12 3 .9 2.7a4 4 0 0 0 2.5 2.5L18 9l-2.6.8a4 4 0 0 0-2.5 2.5L12 15l-.9-2.7a4 4 0 0 0-2.5-2.5L6 9l2.6-.8a4 4 0 0 0 2.5-2.5L12 3Zm6 11 .5 1.5A2.3 2.3 0 0 0 20 17l-1.5.5A2.3 2.3 0 0 0 17 19l-.5-1.5A2.3 2.3 0 0 0 15 16l1.5-.5A2.3 2.3 0 0 0 18 14Z" />
   if (tipo === 'user') return <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15.75 7.5a3.75 3.75 0 1 1-7.5 0 3.75 3.75 0 0 1 7.5 0ZM4.5 21a7.5 7.5 0 0 1 15 0" />
   return <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 7.5 12 3l8 4.5v9L12 21l-8-4.5v-9Z" />
 }
