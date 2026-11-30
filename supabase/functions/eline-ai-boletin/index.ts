@@ -230,7 +230,7 @@ Deno.serve(async (req: Request) => {
       if (estado in asistenciaPeriodo) asistenciaPeriodo[estado as keyof typeof asistenciaPeriodo] += 1
     }
 
-    const variacion = anterior?.promedio_general !== null && actual.promedio_general !== null
+    const variacion = anterior && anterior.promedio_general !== null && actual.promedio_general !== null
       ? Math.round((actual.promedio_general - anterior.promedio_general) * 10) / 10
       : null
 
