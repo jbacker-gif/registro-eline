@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { createClient } from '@supabase/supabase-js'
 
 type ProveedorIA = 'openai' | 'gemini' | 'anthropic'
-type AccionConfiguracion = 'probar' | 'guardar'
+type AccionConfiguracion = 'probar' | 'guardar' | 'predeterminar' | 'modelo'
 
 const PROVEEDORES: ProveedorIA[] = ['openai', 'gemini', 'anthropic']
 
@@ -195,6 +195,16 @@ export async function POST(request: NextRequest) {
     const accion = body?.accion === 'guardar' ? 'guardar' : 'probar'
     if (!esProveedorIA(body?.proveedor)) {
       return NextResponse.json({ error: 'Proveedor de IA no válido.' }, { status: 400 })
+    }
+
+    if (body?.accion === 'predeterminar' || body?.accion === 'modelo') {
+      const token = obtenerToken(request)
+      if (!token) return NextResponse.json({ error: 'Sesión requerida.' }, { status: 401 })
+      const modelo = typeof body.modelo === 'string' ? body.modelo.trim() || null : null
+      if (modelo && !/^[A-Za-z0-9._:/-]{1,120}$/.test(modelo)) return NextResponse.json({ error: 'Modelo no válido.' }, { status: 400 })
+      const respuesta = await llamarConfiguracionSegura(token, 'POST', { accion: body.accion, proveedor: body.proveedor, modelo })
+      const resultado = await respuesta.json().catch(() => null)
+      return NextResponse.json(resultado || { error: 'No fue posible actualizar la configuración.' }, { status: respuesta.status })
     }
 
     const clave = typeof body?.clave === 'string' ? body.clave.trim() : ''
