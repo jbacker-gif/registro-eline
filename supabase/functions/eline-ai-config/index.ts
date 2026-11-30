@@ -155,6 +155,17 @@ Deno.serve(async (req: Request) => {
       })
     }
 
+    if (body?.accion === 'predeterminar' || body?.accion === 'modelo') {
+      const modelo = typeof body.modelo === 'string' ? body.modelo.trim() || null : null
+      if (modelo && !/^[A-Za-z0-9._:/-]{1,120}$/.test(modelo)) return json({ error: 'Modelo no válido.' }, 400)
+      const { data, error } = await admin.rpc('eline_ai_editar_configuracion', {
+        p_user_id: user.id, p_proveedor: body.proveedor, p_accion: body.accion, p_modelo: modelo,
+      })
+      if (error) return json({ error: 'No fue posible actualizar la configuración.' }, 500)
+      if (!data) return json({ error: 'Conecta primero este proveedor.' }, 409)
+      return json({ ok: true, mensaje: body.accion === 'predeterminar' ? 'Proveedor predeterminado actualizado.' : 'Modelo actualizado.' })
+    }
+
     const clave = typeof body?.clave === 'string' ? body.clave.trim() : ''
     if (clave.length < 10) {
       return json({ error: 'Introduce una clave API válida.' }, 400)
