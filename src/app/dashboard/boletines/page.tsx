@@ -3,6 +3,7 @@
 import { useEffect, useState, type ReactNode } from 'react'
 import { supabase } from '../../../lib/supabase'
 import GeneracionMasivaIA from './generacion-masiva-ia'
+import Link from 'next/link'
 
 type Periodo = 'P1' | 'P2' | 'P3' | 'P4'
 type Competencia = 'C1' | 'C2' | 'C3'
@@ -842,6 +843,14 @@ export default function GeneradorBoletines() {
             No hay una plantilla especifica para {infoSeccion.grado}; se usara el formato de 1er grado como vista preliminar.
           </div>
         )}
+
+        <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-violet-200 bg-white p-4 shadow-sm">
+          <div><h2 className="font-bold text-slate-800">Revisión y aprobación por lote</h2><p className="text-sm text-slate-600">Consulta, edita y aprueba observaciones de toda la sección sin consumir créditos IA.</p></div>
+          <Link href={'/dashboard/boletines/revision-ia' + (seccionIA?.id ? '?seccion_id=' + encodeURIComponent(seccionIA.id) + '&periodo=' + periodoIA : '')}
+            onClick={e => { if (ocupadoIA || cargandoBoletin) e.preventDefault() }}
+            aria-disabled={ocupadoIA || cargandoBoletin}
+            className="rounded-lg bg-violet-700 px-4 py-2.5 text-sm font-bold text-white aria-disabled:opacity-50">Revisar observaciones de la sección</Link>
+        </div>
 
         <GeneracionMasivaIA
           alumnos={estudiantesActivos}
