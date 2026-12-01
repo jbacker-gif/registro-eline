@@ -168,7 +168,7 @@ function normalizar(proveedor: Proveedor, payload: any, modelo: string, fecha: s
  if(!u||typeof u!=='object')return {};
  let entrada: number | null=null,salida: number | null=null,lectura: number | null=null,escritura: number | null=null,razonamiento: number | null=null,total: number | null=null;
  if(proveedor==='openai'){
-   entrada=n(u.input_tokens);salida=n(u.output_tokens);lectura=n(u.input_tokens_details?.cached_tokens);escritura=n(u.input_tokens_details?.cache_write_tokens);razonamiento=n(u.output_tokens_details?.reasoning_tokens);total=n(u.total_tokens);
+   entrada=n(u.input_tokens);salida=n(u.output_tokens);lectura=n(u.input_tokens_details?.cached_tokens);escritura=n(u.input_tokens_details?.cache_write_tokens)??0;razonamiento=n(u.output_tokens_details?.reasoning_tokens);total=n(u.total_tokens);
  }else if(proveedor==='gemini'){
    entrada=n(u.total_input_tokens);lectura=n(u.total_cached_tokens);razonamiento=n(u.total_thought_tokens);const visible=n(u.total_output_tokens);salida=visible!==null&&razonamiento!==null?n(visible+razonamiento):null;total=n(u.total_tokens);
  }else if(proveedor==='anthropic'){
