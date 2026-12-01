@@ -35,7 +35,7 @@ export async function POST(request: NextRequest) {
     const resultado = await respuesta.json().catch(() => null)
     if (!respuesta.ok) {
       return NextResponse.json(
-        { error: resultado?.error || 'No fue posible generar la observación.' },
+        { error: resultado?.error || 'No fue posible generar la observación.', codigo: resultado?.codigo || null, diagnostico: resultado?.diagnostico || null },
         { status: respuesta.status }
       )
     }
