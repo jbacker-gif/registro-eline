@@ -1141,9 +1141,9 @@ function BoletinDocumento({ boletin }: { boletin: BoletinGenerado }) {
 }
 
 // Coordenadas de las celdas de observaciones de las plantillas oficiales (página 2).
-// Primero y segundo comparten la estructura P1–P4; validar la alineación de 1ro en Preview.
+// Primer grado: límites medidos en la captura de la plantilla de ELINE; validar en Preview.
 const filasObservaciones: Record<GradoBoletin, number[]> = {
-  '1ro': [535, 608, 680, 752, 825],
+  '1ro': [545, 601, 658, 715, 772],
   '2do': [538, 609, 681, 752, 824],
   '3ro': [543, 613, 683, 753, 824],
   '4to': [591, 649, 707, 766, 824],
@@ -1172,7 +1172,18 @@ function prepararObservacionesImpresas(grado: GradoBoletin, aprobadas: Observaci
         else linea = siguiente
       }
       if (linea) lineas.push(linea)
-      if (cabe && lineas.length * tamano * 1.12 <= bordes[i + 1] - bordes[i] - 9) {
+      if (grado === '1ro') {
+        // Centrar el bloque por sus métricas reales, manteniendo margen de las líneas divisorias.
+        const medidas = lineas.map(linea => ctx.measureText(linea))
+        const ascenso = Math.max(tamano * 0.8, ...medidas.map(m => m.actualBoundingBoxAscent || 0))
+        const descenso = Math.max(tamano * 0.22, ...medidas.map(m => m.actualBoundingBoxDescent || 0))
+        const altoTexto = ascenso + descenso + Math.max(0, lineas.length - 1) * tamano * 1.12
+        const altoFila = bordes[i + 1] - bordes[i]
+        if (cabe && lineas.length > 0 && altoTexto <= altoFila - 8) {
+          ajuste = { periodo, y: bordes[i] + (altoFila - altoTexto) / 2 + ascenso, tamano, lineas }
+          break
+        }
+      } else if (cabe && lineas.length * tamano * 1.12 <= bordes[i + 1] - bordes[i] - 9) {
         ajuste = { periodo, y: bordes[i] + tamano + 3, tamano, lineas }
         break
       }
@@ -1180,7 +1191,7 @@ function prepararObservacionesImpresas(grado: GradoBoletin, aprobadas: Observaci
     if (ajuste) celdas.push(ajuste)
     else {
       anexos.push({ periodo, texto })
-      celdas.push({ periodo, y: bordes[i] + 20, tamano: 16, lineas: ['Ver observación aprobada completa en el anexo.'] })
+      celdas.push({ periodo, y: grado === '1ro' ? (bordes[i] + bordes[i + 1]) / 2 + 5 : bordes[i] + 20, tamano: 16, lineas: ['Ver observación aprobada completa en el anexo.'] })
     }
   }
   return { celdas, anexos }
