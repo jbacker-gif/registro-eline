@@ -160,13 +160,44 @@ function retryAfterMs(valor: string | null): number | null {
   const ms = Number.isFinite(n) ? n * 1000 : Date.parse(valor) - Date.now()
   return Number.isFinite(ms) ? Math.max(0, ms) : null
 }
-async function solicitarProveedor(url: string, init: RequestInit) {
+type Medicion = ReturnType<typeof normalizar>
+type Capturar = (payload: any, status: number) => void
+function normalizar(proveedor: Proveedor, payload: any, modelo: string, fecha: string) {
+ const n=(v: unknown): number | null =>typeof v==='number'&&Number.isSafeInteger(v)&&v>=0&&v<=2147483647?v:null;
+ const u=payload?.usage??payload?.interaction?.usage;
+ if(!u||typeof u!=='object')return {};
+ let entrada: number | null=null,salida: number | null=null,lectura: number | null=null,escritura: number | null=null,razonamiento: number | null=null,total: number | null=null;
+ if(proveedor==='openai'){
+   entrada=n(u.input_tokens);salida=n(u.output_tokens);lectura=n(u.input_tokens_details?.cached_tokens);escritura=n(u.input_tokens_details?.cache_write_tokens);razonamiento=n(u.output_tokens_details?.reasoning_tokens);total=n(u.total_tokens);
+ }else if(proveedor==='gemini'){
+   entrada=n(u.total_input_tokens);lectura=n(u.total_cached_tokens);razonamiento=n(u.total_thought_tokens);const visible=n(u.total_output_tokens);salida=visible!==null&&razonamiento!==null?n(visible+razonamiento):null;total=n(u.total_tokens);
+ }else if(proveedor==='anthropic'){
+   const base=n(u.input_tokens);lectura=n(u.cache_read_input_tokens)??0;escritura=n(u.cache_creation_input_tokens)??0;
+   entrada=base===null?null:n(base+lectura+escritura);salida=n(u.output_tokens);
+ }
+ if(total===null&&entrada!==null&&salida!==null&&proveedor!=='gemini')total=n(entrada+salida);
+ let costo: number | null=null,version: string | null=null;
+ // Standard, text only. Reasoning already included in salida. Unknown components/rates remain null.
+ if(entrada!==null&&salida!==null&&total===entrada+salida&&lectura!==null&&lectura<=entrada){
+   if(proveedor==='openai'&&modelo==='gpt-6-luna'&&entrada<=272000&&escritura===0&&(!payload.service_tier||['default','standard','auto'].includes(payload.service_tier))){
+     costo=((entrada-lectura)*.10+lectura*.01+salida*.50)/1000000;version='openai-standard-2026-12-01';
+   }else if(proveedor==='gemini'&&modelo==='gemini-3.8-flash'&&lectura===0&&n(u.total_tool_use_tokens)===0&&fecha<'2027-01-01'&&(!payload.service_tier||payload.service_tier==='standard')){
+     costo=(entrada*.75+salida*3.75)/1000000;version='gemini-paid-standard-2026-12-01';
+   }else if(proveedor==='anthropic'&&modelo==='claude-haiku-5-5'&&entrada<=100000&&escritura===0){
+     costo=((entrada-lectura)*.10+lectura*.01+salida*.50)/1000000;version='anthropic-standard-2026-12-01';
+   }
+ }
+ return {entrada_tokens:entrada,salida_tokens:salida,cache_lectura_tokens:lectura,cache_escritura_tokens:escritura,razonamiento_tokens:razonamiento,total_tokens:total,costo_estimado_usd:costo===null?null:Number(costo.toFixed(10)),tarifa_version:version};
+}
+
+async function solicitarProveedor(url: string, init: RequestInit, capturar: Capturar) {
   let status: number | null = null
   const signal = AbortSignal.timeout(12000)
   try {
     const response = await fetch(url, { ...init, signal })
     status = response.status
     const payload = await response.json().catch(() => null)
+    capturar(payload, response.status)
     if (!response.ok) {
       const d = clasificarError(response.status, payload, retryAfterMs(response.headers.get('retry-after')))
       throw new ErrorProveedor(d.categoria, d.status, d.codigo, d.tipo, d.razon, d.esperaMs)
@@ -201,7 +232,7 @@ function promptEvidencia(evidencia: Record<string, unknown>) {
   return `Genera una observación de boletín de 45 a 80 palabras usando esta evidencia JSON. Devuelve únicamente la observación, sin títulos ni listas:\n${JSON.stringify(evidencia)}`
 }
 
-async function generarConGemini(clave: string, modelo: string, evidencia: Record<string, unknown>) {
+async function generarConGemini(clave: string, modelo: string, evidencia: Record<string, unknown>, capturar: Capturar) {
   const schema = {
     type: 'object',
     properties: {
@@ -238,7 +269,7 @@ async function generarConGemini(clave: string, modelo: string, evidencia: Record
         schema,
       },
     }),
-  })
+  }, capturar)
 
 
   let text = ''
@@ -270,7 +301,7 @@ async function generarConGemini(clave: string, modelo: string, evidencia: Record
   }
 }
 
-async function generarConOpenAI(clave: string, modelo: string, evidencia: Record<string, unknown>) {
+async function generarConOpenAI(clave: string, modelo: string, evidencia: Record<string, unknown>, capturar: Capturar) {
   const payload = await solicitarProveedor('https://api.openai.com/v1/responses', {
     method: 'POST',
     headers: {
@@ -285,7 +316,7 @@ async function generarConOpenAI(clave: string, modelo: string, evidencia: Record
       reasoning: { effort: 'low' },
       store: false,
     }),
-  })
+  }, capturar)
 
 
   let text = typeof payload?.output_text === 'string' ? payload.output_text : ''
@@ -304,7 +335,7 @@ async function generarConOpenAI(clave: string, modelo: string, evidencia: Record
   return text.trim()
 }
 
-async function generarConAnthropic(clave: string, modelo: string, evidencia: Record<string, unknown>) {
+async function generarConAnthropic(clave: string, modelo: string, evidencia: Record<string, unknown>, capturar: Capturar) {
   const payload = await solicitarProveedor('https://api.anthropic.com/v1/messages', {
     method: 'POST',
     headers: {
@@ -323,7 +354,7 @@ async function generarConAnthropic(clave: string, modelo: string, evidencia: Rec
         },
       ],
     }),
-  })
+  }, capturar)
 
 
   const text = (payload?.content || [])
@@ -340,24 +371,35 @@ async function generarConProveedor(
   proveedor: Proveedor,
   clave: string,
   modelo: string,
-  evidencia: Record<string, unknown>
+  evidencia: Record<string, unknown>,
+  capturar: Capturar
 ) {
-  if (proveedor === 'gemini') return generarConGemini(clave, modelo, evidencia)
-  if (proveedor === 'openai') return generarConOpenAI(clave, modelo, evidencia)
-  return generarConAnthropic(clave, modelo, evidencia)
+  if (proveedor === 'gemini') return generarConGemini(clave, modelo, evidencia, capturar)
+  if (proveedor === 'openai') return generarConOpenAI(clave, modelo, evidencia, capturar)
+  return generarConAnthropic(clave, modelo, evidencia, capturar)
 }
 
-async function generarConReintento(proveedor: Proveedor, clave: string, modelo: string, evidencia: Record<string, unknown>, referencia: string) {
+async function generarConReintento(proveedor: Proveedor, clave: string, modelo: string, evidencia: Record<string, unknown>, referencia: string,
+  iniciar: (intento: number) => Promise<void>,
+  finalizar: (intento: number, datos: Record<string, unknown>) => Promise<boolean>) {
   for (let intento = 1; intento <= 2; intento++) {
+    await iniciar(intento)
     const inicio = Date.now()
+    let medicion: Medicion = {}
+    let http: number | null = null
     try {
-      const texto = await generarConProveedor(proveedor, clave, modelo, evidencia)
+      const texto = await generarConProveedor(proveedor, clave, modelo, evidencia, (payload, status) => {
+        http = status
+        medicion = normalizar(proveedor, payload, modelo, new Date().toISOString().slice(0, 10))
+      })
       console.info(JSON.stringify({ evento: 'eline_ia_proveedor', referencia, proveedor, modelo: modeloSeguro(proveedor, modelo), intento, resultado: 'ok', duracion_ms: Date.now() - inicio }))
-      return texto
+      const registrado = await finalizar(intento, { ...medicion, estado: 'respondido', http_proveedor: http, duracion_ms: Date.now() - inicio })
+      return { texto, intento, registrado }
     } catch (error) {
       const fallo = error instanceof ErrorProveedor ? error : new ErrorProveedor('respuesta_invalida', null)
       const espera = fallo.esperaMs ?? 1500
-      const reintentar = intento === 1 && espera <= 3000 &&
+      const registrado = await finalizar(intento, { ...medicion, estado: 'error', guardado: 'no_aplica', http_proveedor: http ?? fallo.status, categoria_error: fallo.categoria, duracion_ms: Date.now() - inicio })
+      const reintentar = registrado && intento === 1 && espera <= 3000 &&
         ['limite_temporal','saturacion','error_proveedor'].includes(fallo.categoria)
       const diagnostico = {
         referencia, proveedor, modelo: modeloSeguro(proveedor, modelo),
@@ -492,10 +534,31 @@ Deno.serve(async (req: Request) => {
     }
 
     const modelo = config.modelo?.trim() || MODELOS_PREDETERMINADOS[config.proveedor]
+    if (!/^[A-Za-z0-9._:/-]{1,120}$/.test(modelo)) return json({ error: 'Identificador de modelo no válido.' }, 400)
     const referencia = crypto.randomUUID()
+    const finalizar = async (intento: number, datos: Record<string, unknown>) => {
+      try {
+        const { error } = await admin.from('ia_consumo').update(datos).eq('referencia', referencia).eq('intento', intento).eq('user_id', user.id).select('id').single()
+        if (!error) return true
+      } catch { /* No repetir una generación por un fallo de auditoría. */ }
+      console.warn(JSON.stringify({ evento: 'eline_ia_consumo_no_actualizado', referencia, intento }))
+      return false
+    }
+    const iniciar = async (intento: number) => {
+      const { error } = await admin.from('ia_consumo').insert({
+        referencia, intento, user_id: user.id, estudiante_id: estudianteId, seccion_id: seccion.id,
+        ano_escolar: seccion.ano_escolar, periodo, proveedor: config.proveedor, modelo, origen: 'byok',
+      })
+      if (error) throw new Error('No fue posible iniciar el registro de consumo.')
+    }
     let observacion: string
+    let intentoExitoso: number
+    let consumoRegistrado: boolean
     try {
-      observacion = await generarConReintento(config.proveedor, clave, modelo, evidencia, referencia)
+      const resultado = await generarConReintento(config.proveedor, clave, modelo, evidencia, referencia, iniciar, finalizar)
+      observacion = resultado.texto
+      intentoExitoso = resultado.intento
+      consumoRegistrado = resultado.registrado
     } catch (error) {
       const fallo = error as { diagnostico?: Record<string, unknown>; mensaje?: string }
       if (fallo.diagnostico && fallo.mensaje) {
@@ -532,7 +595,8 @@ Deno.serve(async (req: Request) => {
       .select('observacion_ia,observacion_final,estado,proveedor_ia,modelo_ia,generado_en')
       .single()
 
-    if (guardarError) return json({ error: 'La observación se generó, pero no pudo guardarse en ELINE.' }, 500)
+    const guardadoRegistrado = await finalizar(intentoExitoso, { guardado: guardarError ? 'fallido' : 'guardado' })
+    if (guardarError) return json({ error: 'La observación se generó, pero no pudo guardarse en ELINE. Referencia: ' + referencia }, 500)
 
     return json({
       ok: true,
@@ -540,7 +604,7 @@ Deno.serve(async (req: Request) => {
       registro: guardada,
       proveedor: config.proveedor,
       modelo,
-      mensaje: `Observación generada con ${NOMBRES_PROVEEDOR[config.proveedor]} como sugerencia. Revísala antes de aprobarla.`,
+      mensaje: `Observación generada con ${NOMBRES_PROVEEDOR[config.proveedor]} como sugerencia. Revísala antes de aprobarla.` + (!consumoRegistrado || !guardadoRegistrado ? ' El registro de consumo requiere revisión. Referencia: ' + referencia : ''),
     })
   } catch {
     return json({ error: 'No fue posible generar la observación del boletín.' }, 500)
