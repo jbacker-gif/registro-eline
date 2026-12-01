@@ -438,7 +438,7 @@ Deno.serve(async (req: Request) => {
     const { data: { user }, error: userError } = await userClient.auth.getUser(token)
     if (userError || !user) return json({ error: 'Sesión inválida o vencida.' }, 401)
 
-    const body = await req.json().catch(() => null) as { estudiante_id?: unknown; periodo?: unknown } | null
+    const body = await req.json().catch(() => null) as { estudiante_id?: unknown; periodo?: unknown; seccion_id?: unknown; ano_escolar?: unknown; solo_pendiente?: unknown; regenerar?: unknown; version?: unknown; proveedor?: unknown; modelo?: unknown } | null
     const estudianteId = typeof body?.estudiante_id === 'string' ? body.estudiante_id : ''
     const periodo = typeof body?.periodo === 'string' && PERIODOS.includes(body.periodo as Periodo) ? body.periodo as Periodo : null
     if (!estudianteId || !periodo) return json({ error: 'Estudiante y período son requeridos.' }, 400)
@@ -451,6 +451,21 @@ Deno.serve(async (req: Request) => {
     const { data: seccion, error: seccionError } = await userClient
       .from('secciones').select('id,grado,nivel,ano_escolar').eq('id', estudiante.seccion_id).eq('user_id', user.id).maybeSingle()
     if (seccionError || !seccion?.ano_escolar) return json({ error: 'No se encontró la sección o el año escolar.' }, 404)
+    if (String(seccion.nivel).toLowerCase() !== 'primaria' || !['1ro','2do','3ro','4to','5to','6to'].includes(seccion.grado)) return json({error:'La generación está disponible para primaria.'},422)
+    if ((body?.seccion_id !== undefined && body.seccion_id !== seccion.id) || (body?.ano_escolar !== undefined && body.ano_escolar !== seccion.ano_escolar)) return json({error:'La sección o el año escolar cambió. Actualiza la selección.'},409)
+    const hoyRD = new Intl.DateTimeFormat('en-CA',{timeZone:'America/Santo_Domingo',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date())
+    const {data: cerrado,error: errorCierre} = await admin.rpc('eline_ano_escolar_cerrado',{ano:seccion.ano_escolar,fecha:hoyRD})
+    if(errorCierre || typeof cerrado !== 'boolean') return json({error:'No se pudo verificar el año escolar.'},500)
+    if(cerrado) return json({error:'El año escolar está cerrado.',codigo:'ANO_CERRADO'},409)
+    const referencia = crypto.randomUUID()
+    const {data: bloqueo,error: errorBloqueo} = await admin.rpc('eline_ia_adquirir_bloqueo',{p_user_id:user.id,p_estudiante_id:estudianteId,p_seccion_id:seccion.id,p_ano_escolar:seccion.ano_escolar,p_periodo:periodo,p_referencia:referencia})
+    if(errorBloqueo) return json({error:'No se pudo reservar la generación.'},500)
+    if(!bloqueo) return json({error:'Existe otra generación en curso o la sección cambió.',codigo:'EN_CURSO'},409)
+    try {
+    const {data: previa,error: errorPrevia} = await userClient.from('boletin_observaciones').select('id,estado,actualizado_en').eq('estudiante_id',estudianteId).eq('seccion_id',seccion.id).eq('user_id',user.id).eq('ano_escolar',seccion.ano_escolar).eq('periodo',periodo).maybeSingle()
+    if(errorPrevia) return json({error:'No se pudo verificar la observación existente.'},500)
+    if(previa && (body?.solo_pendiente===true || previa.estado==='aprobada' || body?.regenerar!==true || body?.version!==previa.actualizado_en)) return json({error:'Se conserva la observación existente. Revísala individualmente.',codigo:'OBSERVACION_EXISTENTE'},409)
+
 
     const { data: configuraciones, error: configError } = await userClient
       .from('ia_configuraciones').select('proveedor,modelo,activo,predeterminado')
@@ -458,6 +473,8 @@ Deno.serve(async (req: Request) => {
     if (configError || !configuraciones?.length) return json({ error: 'Conecta primero un proveedor de IA en Configuración IA.' }, 409)
 
     const config = configuraciones[0] as { proveedor: Proveedor; modelo: string | null; activo: boolean; predeterminado: boolean }
+    const modelo = config.modelo?.trim() || MODELOS_PREDETERMINADOS[config.proveedor]
+    if ((body?.proveedor!==undefined && body.proveedor!==config.proveedor) || (body?.modelo!==undefined && body.modelo!==modelo)) return json({error:'El proveedor o modelo cambió. Revisa la configuración antes de continuar.',codigo:'PROVEEDOR_CAMBIO'},409)
 
     const { data: clave, error: claveError } = await admin.rpc('eline_ai_obtener_clave', {
       p_user_id: user.id,
@@ -472,13 +489,14 @@ Deno.serve(async (req: Request) => {
     const { data: notas, error: notasError } = await userClient
       .from('calificaciones').select('asignatura_id,periodo,competencia,nota')
       .eq('estudiante_id', estudianteId).eq('seccion_id', estudiante.seccion_id).eq('user_id', user.id)
-      .in('periodo', periodosConsulta)
+      .eq('ano_escolar',seccion.ano_escolar).eq('nivel','Primaria').in('periodo', periodosConsulta)
     if (notasError) return json({ error: 'No fue posible leer las calificaciones del período.' }, 500)
 
     const asignaturaIds = [...new Set((notas || []).map((n: any) => n.asignatura_id).filter(Boolean))]
     const asignaturas = new Map<string, string>()
     if (asignaturaIds.length) {
-      const { data: filasAsignaturas } = await admin.from('asignaturas').select('id,nombre').in('id', asignaturaIds)
+      const { data: filasAsignaturas,error: errorAsignaturas } = await admin.from('asignaturas').select('id,nombre').in('id', asignaturaIds)
+      if(errorAsignaturas) return json({error:'No se pudieron verificar las asignaturas.'},500)
       for (const item of filasAsignaturas || []) asignaturas.set(item.id, item.nombre)
     }
 
@@ -495,11 +513,12 @@ Deno.serve(async (req: Request) => {
     const inicio = matchAno ? Number(matchAno[1]) : new Date().getFullYear()
     const fin = matchAno ? Number(matchAno[2]) : inicio + 1
 
-    const { data: asistencia } = await userClient
+    const { data: asistencia,error: errorAsistencia } = await userClient
       .from('asistencia').select('fecha,estado').eq('estudiante_id', estudianteId)
       .eq('seccion_id', estudiante.seccion_id).eq('user_id', user.id)
       .gte('fecha', `${inicio}-08-01`).lte('fecha', `${fin}-06-30`)
 
+    if(errorAsistencia) return json({error:'No se pudo verificar la asistencia.'},500)
     const asistenciaPeriodo = { P: 0, A: 0, E: 0, T: 0 }
     for (const registro of asistencia || []) {
       if (periodoAsistencia(String(registro.fecha)) !== periodo) continue
@@ -533,9 +552,7 @@ Deno.serve(async (req: Request) => {
       },
     }
 
-    const modelo = config.modelo?.trim() || MODELOS_PREDETERMINADOS[config.proveedor]
     if (!/^[A-Za-z0-9._:/-]{1,120}$/.test(modelo)) return json({ error: 'Identificador de modelo no válido.' }, 400)
-    const referencia = crypto.randomUUID()
     const finalizar = async (intento: number, datos: Record<string, unknown>) => {
       try {
         const { error } = await admin.from('ia_consumo').update(datos).eq('referencia', referencia).eq('intento', intento).eq('user_id', user.id).select('id').single()
@@ -571,29 +588,28 @@ Deno.serve(async (req: Request) => {
     }
 
     const ahora = new Date().toISOString()
-    const { data: guardada, error: guardarError } = await userClient
-      .from('boletin_observaciones')
-      .upsert({
-        estudiante_id: estudianteId,
-        seccion_id: estudiante.seccion_id,
-        user_id: user.id,
-        ano_escolar: seccion.ano_escolar,
-        periodo,
-        observacion_ia: observacion,
-        observacion_final: null,
-        estado: 'sugerida',
-        datos_fuente: evidencia,
-        proveedor_ia: config.proveedor,
-        modelo_ia: modelo,
-        generado_en: ahora,
-        aprobado_en: null,
-        aprobado_por: null,
-        actualizado_en: ahora,
-      }, {
-        onConflict: 'estudiante_id,seccion_id,user_id,ano_escolar,periodo',
-      })
-      .select('observacion_ia,observacion_final,estado,proveedor_ia,modelo_ia,generado_en')
-      .single()
+    const registroNuevo = {
+      estudiante_id: estudianteId,
+      seccion_id: seccion.id,
+      user_id: user.id,
+      ano_escolar: seccion.ano_escolar,
+      periodo,
+      observacion_ia: observacion,
+      observacion_final: null,
+      estado: 'sugerida',
+      datos_fuente: evidencia,
+      proveedor_ia: config.proveedor,
+      modelo_ia: modelo,
+      generado_en: ahora,
+      aprobado_en: null,
+      aprobado_por: null,
+      actualizado_en: ahora,
+    }
+    // Insert-only for new observations; optimistic version guard for explicit individual regeneration.
+    const campos = 'observacion_ia,observacion_final,estado,proveedor_ia,modelo_ia,generado_en,actualizado_en'
+    const { data: guardada, error: guardarError } = previa
+      ? await userClient.from('boletin_observaciones').update(registroNuevo).eq('id',previa.id).eq('user_id',user.id).eq('actualizado_en',previa.actualizado_en).neq('estado','aprobada').select(campos).single()
+      : await userClient.from('boletin_observaciones').insert(registroNuevo).select(campos).single()
 
     const guardadoRegistrado = await finalizar(intentoExitoso, { guardado: guardarError ? 'fallido' : 'guardado' })
     if (guardarError) return json({ error: 'La observación se generó, pero no pudo guardarse en ELINE. Referencia: ' + referencia }, 500)
@@ -604,8 +620,13 @@ Deno.serve(async (req: Request) => {
       registro: guardada,
       proveedor: config.proveedor,
       modelo,
+      referencia,
+      consumo_registrado: consumoRegistrado && guardadoRegistrado,
       mensaje: `Observación generada con ${NOMBRES_PROVEEDOR[config.proveedor]} como sugerencia. Revísala antes de aprobarla.` + (!consumoRegistrado || !guardadoRegistrado ? ' El registro de consumo requiere revisión. Referencia: ' + referencia : ''),
     })
+    } finally {
+      try { await admin.from('ia_generacion_bloqueos').delete().eq('user_id',user.id).eq('referencia',referencia) } catch { /* Expira automáticamente. */ }
+    }
   } catch {
     return json({ error: 'No fue posible generar la observación del boletín.' }, 500)
   }
