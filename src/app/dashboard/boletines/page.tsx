@@ -1141,8 +1141,9 @@ function BoletinDocumento({ boletin }: { boletin: BoletinGenerado }) {
 }
 
 // Coordenadas de las celdas de observaciones de las plantillas oficiales (página 2).
-// El primer grado usa anexo hasta verificar visualmente su plantilla.
-const filasObservaciones: Partial<Record<GradoBoletin, number[]>> = {
+// Primero y segundo comparten la estructura P1–P4; validar la alineación de 1ro en Preview.
+const filasObservaciones: Record<GradoBoletin, number[]> = {
+  '1ro': [535, 608, 680, 752, 825],
   '2do': [538, 609, 681, 752, 824],
   '3ro': [543, 613, 683, 753, 824],
   '4to': [591, 649, 707, 766, 824],
