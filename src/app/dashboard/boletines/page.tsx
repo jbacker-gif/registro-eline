@@ -2,6 +2,7 @@
 
 import { useEffect, useState, type ReactNode } from 'react'
 import { supabase } from '../../../lib/supabase'
+import GeneracionMasivaIA from './generacion-masiva-ia'
 
 type Periodo = 'P1' | 'P2' | 'P3' | 'P4'
 type Competencia = 'C1' | 'C2' | 'C3'
@@ -293,6 +294,9 @@ export default function GeneradorBoletines() {
   const [mensajeIA, setMensajeIA] = useState('')
   const [generandoIA, setGenerandoIA] = useState(false)
   const [guardandoIA, setGuardandoIA] = useState(false)
+  const [loteActivo, setLoteActivo] = useState(false)
+  const [revisionObservacion, setRevisionObservacion] = useState(0)
+  const [versionObservacion, setVersionObservacion] = useState<string | null>(null)
 
   useEffect(() => {
     const cargarEstudiantes = async () => {
@@ -343,11 +347,12 @@ export default function GeneradorBoletines() {
   const claveObservacion = estudianteSeleccionado && seccionIA?.ano_escolar
     ? [estudianteSeleccionado, seccionIA.id, seccionIA.ano_escolar, periodoIA].join('|') : ''
   const observacionLista = Boolean(claveObservacion && observacionCargada === claveObservacion)
-  const ocupadoIA = generandoIA || guardandoIA
+  const ocupadoIA = generandoIA || guardandoIA || loteActivo
 
   useEffect(() => {
     let vigente = true
     setObservacionCargada('')
+    setVersionObservacion(null)
     setObservacionIA('')
     setEstadoObservacionIA('')
     setMensajeIA('')
@@ -355,7 +360,7 @@ export default function GeneradorBoletines() {
       if (!userId || !claveObservacion || !seccionIA?.ano_escolar) return
       const { data, error } = await supabase
         .from('boletin_observaciones')
-        .select('observacion_ia,observacion_final,estado')
+        .select('observacion_ia,observacion_final,estado,actualizado_en')
         .eq('estudiante_id', estudianteSeleccionado)
         .eq('seccion_id', seccionIA.id)
         .eq('user_id', userId)
@@ -369,11 +374,12 @@ export default function GeneradorBoletines() {
       }
       setObservacionIA(data?.observacion_final || data?.observacion_ia || '')
       setEstadoObservacionIA(data?.estado || '')
+      setVersionObservacion(data?.actualizado_en || null)
       setObservacionCargada(claveObservacion)
     }
     void cargarObservacion()
     return () => { vigente = false }
-  }, [claveObservacion, userId, estudianteSeleccionado, periodoIA, seccionIA?.id, seccionIA?.ano_escolar])
+  }, [claveObservacion, userId, estudianteSeleccionado, periodoIA, seccionIA?.id, seccionIA?.ano_escolar, revisionObservacion])
 
   const actualizarObservacionImprimible = (periodo: Periodo, texto: string | null) => {
     setBoletinIndividual(actual => {
@@ -600,6 +606,8 @@ export default function GeneradorBoletines() {
 
   const generarObservacionIA = async () => {
     if (!estudianteSeleccionado || !observacionLista || ocupadoIA || estadoObservacionIA === 'aprobada') return
+    if (!seccionIA?.ano_escolar) return
+    if (estadoObservacionIA && (!versionObservacion || !window.confirm('¿Regenerar esta sugerencia? Se reemplazará la observación no aprobada y se utilizarán créditos API.'))) return
     setGenerandoIA(true)
     setMensajeIA('')
 
@@ -619,6 +627,10 @@ export default function GeneradorBoletines() {
         body: JSON.stringify({
           estudiante_id: estudianteSeleccionado,
           periodo: periodoIA,
+          seccion_id: seccionIA.id,
+          ano_escolar: seccionIA.ano_escolar,
+          regenerar: Boolean(estadoObservacionIA),
+          version: versionObservacion,
         }),
       })
 
@@ -630,6 +642,7 @@ export default function GeneradorBoletines() {
 
       setObservacionIA(resultado?.observacion || '')
       setEstadoObservacionIA('sugerida')
+      setVersionObservacion(resultado?.registro?.actualizado_en || null)
       actualizarObservacionImprimible(periodoIA, null)
       setMensajeIA(resultado?.mensaje || 'Observación generada. Revísala antes de aprobarla.')
     } catch {
@@ -672,7 +685,7 @@ export default function GeneradorBoletines() {
       .eq('user_id', userId)
       .eq('ano_escolar', seccionIA.ano_escolar)
       .eq('periodo', periodoIA)
-      .select('estado,observacion_final')
+      .select('estado,observacion_final,actualizado_en')
       .maybeSingle()
 
     if (error || !data) {
@@ -683,6 +696,7 @@ export default function GeneradorBoletines() {
 
     actualizarObservacionImprimible(periodoIA, data.estado === 'aprobada' ? data.observacion_final : null)
     setEstadoObservacionIA(data.estado || (aprobar ? 'aprobada' : 'revisada'))
+    setVersionObservacion(data.actualizado_en || null)
     setMensajeIA(aprobar ? 'Observación aprobada por el docente.' : 'Revisión guardada.')
     setGuardandoIA(false)
   }
@@ -828,6 +842,21 @@ export default function GeneradorBoletines() {
             No hay una plantilla especifica para {infoSeccion.grado}; se usara el formato de 1er grado como vista preliminar.
           </div>
         )}
+
+        <GeneracionMasivaIA
+          alumnos={estudiantesActivos}
+          userId={userId}
+          deshabilitado={generandoIA || guardandoIA || cargandoBoletin}
+          onBusy={setLoteActivo}
+          onDone={() => { setRevisionObservacion(v => v + 1) }}
+          onReview={(id, periodo) => {
+            setModoSeccionCompleta(false)
+            setBoletinesSeccion([])
+            setEstudianteSeleccionado(id)
+            setPeriodoIA(periodo)
+            setRevisionObservacion(v => v + 1)
+          }}
+        />
 
         {estudianteSeleccionado && (
           <div className="mt-4 rounded-xl border border-violet-200 bg-white p-4 shadow-sm">
