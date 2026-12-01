@@ -378,6 +378,8 @@ export default function ConfiguracionIA() {
         </div>
       ) : null}
 
+      <PanelConsumoIA />
+
       <div className="space-y-4">
         {proveedores.map(proveedor => {
           const guardada = configuraciones.find(item => item.proveedor === proveedor.id && item.activo)
