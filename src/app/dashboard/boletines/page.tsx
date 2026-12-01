@@ -78,7 +78,9 @@ type ResumenAsistencia = Record<Periodo, { asistencia: number; ausencia: number;
 
 type ObservacionesAprobadas = Partial<Record<Periodo, string>>
 
+type InformePortada = { periodo: Periodo; tipo: 'observacion_general' | 'condicion_final'; situacion: string | null; observacion_final: string }
 type BoletinGenerado = {
+  informesPortada: InformePortada[]
   observacionesAprobadas: ObservacionesAprobadas
   estudiante: Estudiante
   filasBoletin: FilaBoletin[]
@@ -437,6 +439,17 @@ export default function GeneradorBoletines() {
         }
       }
 
+      let informesPortada: InformePortada[] = []
+      if (['3ro','4to','5to','6to'].includes(seccion.grado || '')) {
+        const {data,error} = await supabase.from('boletin_informes')
+          .select('periodo,tipo,situacion,observacion_final')
+          .eq('user_id',userId).eq('estudiante_id',idEstudiante).eq('seccion_id',seccion.id)
+          .eq('ano_escolar',seccion.ano_escolar).eq('estado','aprobada')
+          .in('tipo',['observacion_general','condicion_final'])
+        if(error) throw new Error('No fue posible consultar los informes aprobados de portada.')
+        informesPortada = (data || []).filter(i => typeof i.observacion_final === 'string' && i.observacion_final.trim()) as InformePortada[]
+      }
+
       let colegio: Colegio | null = contexto?.colegio || null
       if (!contexto) {
         const colegioRelacionado = perfil?.colegio_id || estudiante?.colegio_id
@@ -570,6 +583,7 @@ export default function GeneradorBoletines() {
 
       return {
         estudiante,
+        informesPortada,
         observacionesAprobadas,
         filasBoletin: filas,
         asistenciaResumen: resumen,
@@ -852,6 +866,13 @@ export default function GeneradorBoletines() {
             className="rounded-lg bg-violet-700 px-4 py-2.5 text-sm font-bold text-white aria-disabled:opacity-50">Revisar observaciones de la sección</Link>
         </div>
 
+        <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-violet-200 bg-white p-4 shadow-sm">
+          <div><h2 className="font-bold text-slate-800">Informes de portada · 3.º a 6.º</h2><p className="text-sm text-slate-600">Observaciones generales acumulativas y condición final, con aprobación docente.</p></div>
+          <Link href={'/dashboard/boletines/informes-ia'+(seccionIA?.id?'?seccion_id='+encodeURIComponent(seccionIA.id):'')}
+            onClick={e=>{if(ocupadoIA||cargandoBoletin)e.preventDefault()}} aria-disabled={ocupadoIA||cargandoBoletin}
+            className="rounded-lg bg-violet-700 px-4 py-2.5 text-sm font-bold text-white aria-disabled:opacity-50">Generar y revisar informes de portada</Link>
+        </div>
+
         <GeneracionMasivaIA
           alumnos={estudiantesActivos}
           userId={userId}
@@ -1123,6 +1144,7 @@ function BoletinDocumento({ boletin }: { boletin: BoletinGenerado }) {
   const layoutPortada = obtenerLayoutPortada(gradoActual)
   const totalesAsistencia = calcularTotalesAsistencia(boletin.asistenciaResumen)
   const observaciones = prepararObservacionesImpresas(gradoActual, boletin.observacionesAprobadas)
+  const portada = prepararInformesPortada(gradoActual, boletin.informesPortada)
 
   return (
     <>
@@ -1144,6 +1166,12 @@ function BoletinDocumento({ boletin }: { boletin: BoletinGenerado }) {
         <TemplateText {...layoutPortada.regional}>{boletin.infoColegio?.regional_educacion}</TemplateText>
         <TemplateText {...layoutPortada.provincia}>{boletin.infoColegio?.provincia}</TemplateText>
         <TemplateText {...layoutPortada.municipio}>{boletin.infoColegio?.municipio}</TemplateText>
+        <svg className="observaciones-impresas" viewBox="0 0 1408 1086" aria-label="Informes aprobados de portada">
+          {portada.marca && <path d={portada.marca} fill="none" stroke="#111827" strokeWidth={3} strokeLinecap="round" strokeLinejoin="round"/>}
+          {portada.bloques.map(b=><text key={b.titulo} x={b.x} y={b.y} fontSize={b.tamano}>
+            {b.lineas.map((linea,i)=><tspan key={i} x={b.x} dy={i===0?0:b.paso}>{linea}</tspan>)}
+          </text>)}
+        </svg>
       </section>
 
       <section className="boletin-page official-template-page official-grades-page bg-white shadow-sm print:shadow-none">
@@ -1167,15 +1195,60 @@ function BoletinDocumento({ boletin }: { boletin: BoletinGenerado }) {
           ))}
         </svg>
       </section>
-      {observaciones.anexos.length > 0 && (
+      {(observaciones.anexos.length > 0 || portada.anexos.length > 0) && (
         <section className="boletin-anexo bg-white p-8 text-slate-900">
           <h2 className="text-lg font-bold">Anexo de observaciones aprobadas — {etiquetaGrado[gradoActual]}</h2>
           <p className="mb-4 text-sm">Estudiante: {boletin.estudiante.nombre_completo || [boletin.estudiante.nombres, boletin.estudiante.apellidos].filter(Boolean).join(' ')} · Sección: {boletin.infoSeccion?.identificador} · Año: {anoEscolar.texto}</p>
+          {portada.anexos.map(item=><div key={item.titulo} className="mb-4"><h3 className="font-bold">{item.titulo}</h3><p className="whitespace-pre-wrap break-words">{item.texto}</p></div>)}
           {observaciones.anexos.map(item => <div key={item.periodo} className="mb-4"><h3 className="font-bold">{item.periodo}</h3><p className="whitespace-pre-wrap break-words">{item.texto}</p></div>)}
         </section>
       )}
     </>
   )
+}
+
+// Portada: coordenadas en el mismo sistema 1408 × 1086 que la plantilla oficial.
+type CajaPortada = {x:number; ancho:number; primeraLinea:number; paso:number; filas:number}
+type BloquePortada = {titulo:string;x:number;y:number;tamano:number;paso:number;lineas:string[]}
+const cajasPortada: Partial<Record<GradoBoletin,{general:CajaPortada;final:CajaPortada;marcaY:number;marcaX:number[]}>> = {
+  '3ro': {general:{x:63,ancho:590,primeraLinea:617,paso:26.5,filas:12},final:{x:63,ancho:590,primeraLinea:499,paso:29,filas:2},marcaY:389,marcaX:[89,284,481]},
+  '4to': {general:{x:69,ancho:592,primeraLinea:619,paso:26.5,filas:12},final:{x:69,ancho:592,primeraLinea:500,paso:29,filas:2},marcaY:390,marcaX:[95,291,488]},
+  '5to': {general:{x:72,ancho:592,primeraLinea:640,paso:26.5,filas:12},final:{x:72,ancho:592,primeraLinea:521,paso:28,filas:2},marcaY:410,marcaX:[98,294,491]},
+  '6to': {general:{x:73,ancho:592,primeraLinea:620,paso:26.5,filas:12},final:{x:73,ancho:592,primeraLinea:502,paso:28,filas:2},marcaY:392,marcaX:[99,295,492]},
+}
+function prepararInformesPortada(grado:GradoBoletin,informes:InformePortada[]){
+  const bloques:BloquePortada[]=[]
+  const anexos:{titulo:string;texto:string}[]=[]
+  let marca:string|null=null
+  const caja=cajasPortada[grado]
+  if(!caja)return {bloques,anexos,marca}
+  const general=informes.filter(i=>i.tipo==='observacion_general').sort((a,b)=>periodos.indexOf(b.periodo)-periodos.indexOf(a.periodo))[0]
+  const final=informes.find(i=>i.tipo==='condicion_final'&&i.periodo==='P4'&&['Promovido','Aplazado','Repitente'].includes(i.situacion||''))
+  const ctx=typeof document==='undefined'?null:document.createElement('canvas').getContext('2d')
+  const colocar=(titulo:string,texto:string,z:CajaPortada)=>{
+    for(const tamano of [17,16,15,14,13]){
+      if(!ctx)break
+      ctx.font=tamano+'px Arial'
+      const lineas:string[]=[]
+      let linea='',valido=true
+      for(const palabra of texto.trim().split(/\s+/)){
+        if(ctx.measureText(palabra).width>z.ancho){valido=false;break}
+        const siguiente=linea?linea+' '+palabra:palabra
+        if(ctx.measureText(siguiente).width>z.ancho){lineas.push(linea);linea=palabra}else linea=siguiente
+      }
+      if(linea)lineas.push(linea)
+      if(valido&&lineas.length<=z.filas){bloques.push({titulo,x:z.x,y:z.primeraLinea,tamano,paso:z.paso,lineas});return}
+    }
+    anexos.push({titulo,texto})
+    bloques.push({titulo,x:z.x,y:z.primeraLinea,tamano:14,paso:z.paso,lineas:['Ver informe aprobado completo en el anexo.']})
+  }
+  if(general)colocar('Observaciones generales · '+general.periodo,general.observacion_final,caja.general)
+  if(final){
+    colocar('Condición final',final.observacion_final,caja.final)
+    const indice=['Promovido','Aplazado','Repitente'].indexOf(final.situacion||'')
+    if(indice>=0){const x=caja.marcaX[indice],y=caja.marcaY;marca='M '+(x-5)+' '+y+' l 5 5 l 9 -11'}
+  }
+  return {bloques,anexos,marca}
 }
 
 // Coordenadas de las celdas de observaciones de las plantillas oficiales (página 2).
