@@ -2,6 +2,7 @@
 
 import { useState } from 'react'
 import Image from 'next/image'
+import { hero, eline, trabajo, impresion } from './adsp-photo-assets'
 import { useRouter } from 'next/navigation'
 import { supabase } from '../lib/supabase'
 
@@ -136,61 +137,6 @@ function ServiceArt({ kind }: { kind: number }) {
     <g key="school"><rect x="23" y="17" width="114" height="66" rx="6" fill="#142037"/><rect x="30" y="24" width="100" height="52" rx="2" fill="#fff"/><rect x="35" y="29" width="23" height="42" rx="2" fill="#087e68"/><rect x="64" y="30" width="59" height="9" rx="2" fill="#d5e8df"/>{[46,55,64].map(y=><path key={y} d={'M65 '+y+'h57'} stroke="#b4c9bf" strokeWidth="3"/>)}<path d="M14 83h132l-6 8H20Z" fill="#9cb9af"/></g>,
   ]
   return <svg viewBox="0 0 160 106" className="h-full w-full max-w-[190px] drop-shadow-[0_9px_8px_rgba(20,32,55,0.15)] transition-transform duration-500 motion-safe:group-hover:scale-110 motion-safe:group-hover:-rotate-2" aria-hidden="true"><ellipse cx="80" cy="98" rx="57" ry="5" fill="#142037" opacity=".09"/>{paths[kind] ?? paths[0]}</svg>
-}
-
-function HeroArtwork() {
-  return <svg viewBox="0 0 540 390" className="relative w-full overflow-visible" role="img" aria-label="Ilustración de impresora, libros encuadernados y computadora con registro escolar">
-    <defs>
-      <linearGradient id="adsp-paper" x1="0" y1="0" x2="1" y2="1"><stop stopColor="#fff"/><stop offset="1" stopColor="#d9e8df"/></linearGradient>
-      <linearGradient id="adsp-cover" x1="0" y1="0" x2="1" y2="1"><stop stopColor="#28ad8f"/><stop offset="1" stopColor="#087e68"/></linearGradient>
-      <linearGradient id="adsp-printer" x1="0" y1="0" x2="0" y2="1"><stop stopColor="#eef4ef"/><stop offset="1" stopColor="#a8c0b6"/></linearGradient>
-      <radialGradient id="adsp-glow"><stop stopColor="#38b69a" stopOpacity=".35"/><stop offset="1" stopColor="#38b69a" stopOpacity="0"/></radialGradient>
-      <filter id="adsp-shadow" x="-35%" y="-35%" width="180%" height="190%"><feDropShadow dx="0" dy="13" stdDeviation="12" floodColor="#031b17" floodOpacity=".42"/></filter>
-    </defs>
-    <ellipse cx="270" cy="190" rx="260" ry="180" fill="url(#adsp-glow)"/>
-    <circle cx="270" cy="183" r="149" fill="none" stroke="#9ce3cc" strokeOpacity=".15" strokeDasharray="3 9"/>
-    <circle cx="270" cy="183" r="118" fill="none" stroke="#9ce3cc" strokeOpacity=".16"/>
-    <path d="M37 302 280 220 506 293 273 379Z" fill="#1a5249" opacity=".65"/>
-    <path d="M37 302v14l236 76 233-84v-15L273 379Z" fill="#0b2925"/>
-    <g className="adsp-float-slow" filter="url(#adsp-shadow)">
-      <path d="M207 89q0-10 10-10h249q10 0 10 10v167H207Z" fill="#17283a" stroke="#93bcb1" strokeWidth="2"/>
-      <rect x="219" y="91" width="245" height="153" rx="5" fill="#f7faf7"/>
-      <rect x="219" y="91" width="55" height="153" rx="5" fill="#087e68"/>
-      <text x="228" y="109" fontSize="10" fontWeight="700" fill="white">ELINE</text>
-      {[126,142,158,174,190].map(y=><rect key={y} x="229" y={y} width="32" height="5" rx="2" fill="#9ce3cc" opacity=".7"/>)}
-      <text x="286" y="110" fontSize="12" fontWeight="700" fill="#142037">Registro escolar</text>
-      <rect x="286" y="119" width="76" height="34" rx="5" fill="#e0eee8"/><rect x="371" y="119" width="80" height="34" rx="5" fill="#e0eee8"/>
-      <path d="M296 141h8v-9h-8zm13 0h8v-15h-8zm13 0h8v-20h-8z" fill="#087e68"/>
-      <path d="M380 136h61M380 142h43" stroke="#66b59e" strokeWidth="4" strokeLinecap="round"/>
-      {[166,181,196,211,226].map(y=><g key={y}><rect x="286" y={y} width="165" height="10" rx="2" fill="#e5ece7"/><rect x="402" y={y+2} width="42" height="6" rx="3" fill="#82c7b0"/></g>)}
-      <path d="M192 254h298l-14 13H207Z" fill="#c6d5ce"/><path d="M312 254h64l-4 5h-56Z" fill="#809c92"/>
-    </g>
-    <g className="adsp-float" filter="url(#adsp-shadow)">
-      <path d="M53 168 211 151l41 27-159 20Z" fill="#dfece5"/>
-      <path d="M53 168v92l40 25v-87Z" fill="#b8cfc3"/>
-      <path d="m93 198 159-20v92L93 285Z" fill="url(#adsp-printer)"/>
-      <path d="m104 211 137-17v20l-137 18Z" fill="#17283a"/>
-      <path d="m112 232 105-13v50l-105 13Z" fill="#142037"/>
-      <path d="m124 236 80-10v54l-80 13Z" fill="url(#adsp-paper)"/>
-      <path d="m133 248 59-8m-59 16 48-7m-48 15 59-8" stroke="#92afa4" strokeWidth="3"/>
-      <path d="m84 172 119-14 22 14-119 15Z" fill="#839e91"/>
-      <path d="m103 168 1-55 93-11 1 57-93 12Z" fill="url(#adsp-paper)"/>
-      <path d="m116 127 67-8m-67 17 51-6m-51 17 67-9" stroke="#93b1a5" strokeWidth="3"/>
-      <circle cx="234" cy="203" r="4" fill="#087e68"/>
-    </g>
-    <g className="adsp-float-book" filter="url(#adsp-shadow)">
-      <path d="m271 286 133-35 87 32-134 40Z" fill="#142037"/>
-      <path d="m271 286 86 37v25l-86-37Z" fill="#eef4ec"/>
-      <path d="m357 323 134-40v25l-134 40Z" fill="#0c6656"/>
-      <path d="m269 309 88 38 136-40v7l-136 40-88-39Z" fill="#142037"/>
-      <path d="m281 265 133-35 74 30-134 37Z" fill="url(#adsp-cover)"/>
-      <path d="m281 265 73 32v24l-73-31Z" fill="#e9f1e8"/>
-      <path d="m354 297 134-37v24l-134 37Z" fill="#0b594a"/>
-      <path d="m280 289 74 31 135-37v7l-135 38-74-32Z" fill="#087e68"/>
-      <path d="m318 265 77-21 33 14-78 22Z" fill="#a1d9c5" opacity=".75"/>
-    </g>
-    <g fill="#c8f4e4"><path d="M36 102v24m-12-12h24" stroke="#c8f4e4" strokeWidth="2" strokeLinecap="round"/><circle cx="173" cy="63" r="3"/><circle cx="502" cy="113" r="4"/><path d="M487 191v20m-10-10h20" stroke="#c8f4e4" strokeWidth="2" strokeLinecap="round"/></g>
-  </svg>
 }
 
 export default function HomeInstitucional() {
@@ -432,7 +378,7 @@ export default function HomeInstitucional() {
             <div className="adsp-enter relative isolate overflow-hidden rounded-[2rem] bg-[radial-gradient(ellipse_at_top_right,#1a5249_0%,#102d2a_65%)] p-5 text-white shadow-[0_26px_70px_rgba(16,45,42,0.22)] sm:p-8">
               <div aria-hidden="true" className="absolute -right-20 -top-20 h-72 w-72 rounded-full border-[45px] border-white/5"/>
               <div className="relative flex items-center justify-between gap-2"><p className="text-[10px] font-semibold uppercase tracking-[0.18em] text-[#9ce3cc]">Ideas que toman forma</p><span className="rounded-full border border-white/15 bg-white/10 px-3 py-1 text-[10px]">ADSP · Estudio</span></div>
-              <HeroArtwork/>
+              <div className="relative my-5 aspect-[4/3] overflow-hidden rounded-2xl"><Image src={hero} alt="Composición ilustrativa de impresión profesional, libros empastados y encuadernaciones" fill unoptimized priority className="object-cover transition-transform duration-700 motion-safe:hover:scale-105"/></div>
               <div className="relative grid grid-cols-3 gap-2 rounded-2xl border border-white/15 bg-white/5 p-3 text-center sm:p-4">
                 {['Impresión','Asesoría','Tecnología'].map((item)=><span key={item} className="text-xs font-medium text-[#d6f4e8]">{item}</span>)}
               </div>
@@ -458,7 +404,7 @@ export default function HomeInstitucional() {
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
               {servicios.map((servicio, index) => (
                 <article key={servicio.titulo} className="adsp-reveal group flex flex-col overflow-hidden rounded-3xl border border-[#e3e5ea] bg-white p-5 shadow-[0_6px_25px_rgba(20,32,55,0.045)] transition duration-300 motion-safe:hover:-translate-y-1 hover:border-[#087e68]/50 hover:shadow-xl">
-                  <div className="relative mb-5 flex h-36 items-center justify-center overflow-hidden rounded-2xl bg-[radial-gradient(ellipse_at_center,#d6eee1,#f1f6ef)]"><span className="absolute left-3 top-3 text-[11px] font-semibold text-[#087e68]">{String(index + 1).padStart(2, '0')}</span><ServiceArt kind={index}/></div>
+                  <div className="relative mb-5 flex h-36 items-center justify-center overflow-hidden rounded-2xl bg-[radial-gradient(ellipse_at_center,#d6eee1,#f1f6ef)]"><span className="absolute left-3 top-3 z-10 rounded-full bg-white/90 px-2 py-1 text-[11px] font-semibold text-[#087e68]">{String(index + 1).padStart(2, '0')}</span>{index < 3 ? <Image src={index === 1 ? impresion : trabajo} alt={servicio.titulo + " — trabajo de ADSP"} fill unoptimized className="object-cover transition-transform duration-500 motion-safe:group-hover:scale-105"/> : <ServiceArt kind={index}/>}</div>
                   <h3 className="mb-3 text-xl font-semibold">{servicio.titulo}</h3>
                   <p className="flex-1 text-sm leading-relaxed text-[#5b6472]">{servicio.descripcion}</p>
                   <a href={"https://wa.me/18496297248?text="+encodeURIComponent("Hola ADSP, deseo cotizar "+servicio.titulo)} target="_blank" rel="noopener noreferrer" className="mt-6 self-start rounded-full bg-[#e0eee8] px-4 py-2 text-sm font-semibold text-[#087e68] transition-colors hover:bg-[#087e68] hover:text-white">Consultar servicio ↗</a>
@@ -505,7 +451,14 @@ export default function HomeInstitucional() {
             </div>
 
             <div className="grid gap-3">
-              <div className="adsp-reveal relative overflow-hidden rounded-3xl border border-white/15 bg-[#183347] p-5"><div className="mb-3 flex gap-1.5"><span className="h-2 w-2 rounded-full bg-[#9ce3cc]"/><span className="h-2 w-2 rounded-full bg-white/30"/><span className="h-2 w-2 rounded-full bg-white/30"/></div><div className="grid grid-cols-[72px_1fr] gap-3 rounded-xl bg-[#f4f8f4] p-3 text-[#142037] sm:grid-cols-[100px_1fr]"><div className="rounded-lg bg-[#087e68] p-2 text-white"><p className="mb-4 text-sm font-bold">ELINE</p>{['Inicio','Asistencia','Notas','Boletines'].map(x=><p key={x} className="mb-3 text-[9px] text-white/90">{x}</p>)}</div><div><p className="mb-3 text-sm font-semibold">Resumen académico</p><div className="mb-3 grid grid-cols-2 gap-2">{['Asistencia','Calificaciones'].map(x=><div key={x} className="rounded-lg bg-[#e0eee8] p-2 text-[9px] font-semibold text-[#087e68]">{x}<div className="mt-2 h-2 w-3/4 rounded-full bg-[#77c1a9]"/></div>)}</div><div className="rounded-lg border border-[#e0eee8] bg-white p-2">{[0,1,2,3].map(i=><div key={i} className="flex items-center gap-2 border-b border-[#edf2ed] py-2"><span className="h-4 w-4 rounded-full bg-[#d4e8dd]"/><span className="h-2 flex-1 rounded-full bg-[#e0eee8]"/><span className="h-2 w-1/4 rounded-full bg-[#a7d6c3]"/></div>)}</div></div></div><p className="mt-3 text-[10px] text-white/60">Representación ilustrativa del registro escolar</p></div>
+              <figure className="adsp-reveal overflow-hidden rounded-3xl border border-white/15 bg-[#183347]">
+                <div className="relative aspect-[16/9] overflow-hidden">
+                  <Image src={eline} alt="Imagen promocional ilustrativa de ELINE para docentes" fill unoptimized className="object-cover"/>
+                  <div className="absolute left-0 top-0 flex h-[15%] w-[17%] items-center justify-center bg-[#fafaf7] p-1"><Image src="/logo_adsp.png" alt="AD Soluciones Profesionales" width={387} height={120} className="h-full w-full object-contain"/></div>
+                  <div className="absolute left-[50%] top-0 flex h-[17%] w-[39%] items-center justify-center gap-2 bg-[#fafaf7] p-1"><Image src="/logo.png" alt="Logo original de ELINE" width={54} height={54} className="h-full w-auto object-contain"/><span className="text-[clamp(12px,2.4vw,28px)] font-bold text-[#142037]">ELINE</span></div>
+                </div>
+                <figcaption className="px-4 py-3 text-xs text-white/70">Imagen promocional ilustrativa. La interfaz mostrada no es una captura del sistema.</figcaption>
+              </figure>
               {funcionesRegistro.map((item, index) => (
                 <div key={item} className="flex items-center gap-4 rounded-xl border border-white/15 bg-white/5 px-5 py-3 text-white transition-colors hover:bg-white/10">
                   <span className="font-sans text-[10px] text-[#9ce3cc]">{String(index + 1).padStart(2, '0')}</span>
