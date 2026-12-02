@@ -6,6 +6,7 @@ import { useRouter } from 'next/navigation'
 import { supabase } from '../lib/supabase'
 
 const servicios = [
+  { titulo: 'Empastado', descripcion: 'Acabados resistentes y presentación profesional para libros, tesis y documentos.' },
   {
     titulo: 'Impresiones y copias',
     descripcion: 'Material académico, documentos institucionales y trabajos listos para entregar con terminación profesional.',
@@ -109,6 +110,7 @@ const canalesContacto = [
 ]
 
 const serviciosContacto = [
+  'Empastado',
   'Impresiones y copias',
   'Encuadernación',
   'Diagramación',
@@ -135,7 +137,7 @@ export default function HomeInstitucional() {
     nombre: '',
     correo: '',
     telefono: '',
-    servicio: serviciosContacto[0],
+    servicio: 'Impresiones y copias',
     detalle: '',
   })
 
@@ -239,7 +241,7 @@ export default function HomeInstitucional() {
     const section = document.getElementById(id)
     if (!section) return
 
-    const navOffset = window.innerWidth >= 768 ? 140 : 104
+    const navOffset = window.innerWidth >= 768 ? 88 : 80
     const top = section.getBoundingClientRect().top + window.scrollY - navOffset
     window.scrollTo({ top, behavior: 'smooth' })
   }
@@ -260,9 +262,9 @@ export default function HomeInstitucional() {
   }
 
   return (
-    <div className="min-h-screen bg-[#f6f7f9] text-[#142037] selection:bg-[#efd9a8]">
-      <nav className="fixed z-50 w-full border-b border-[#e3e5ea] bg-[#f6f7f9]/95 backdrop-blur-sm">
-        <div className="mx-auto flex h-[104px] max-w-6xl items-center justify-between px-5 md:h-[140px] md:px-6">
+    <div className="min-h-screen bg-[#fafaf7] text-[#142037] selection:bg-[#efd9a8]">
+      <nav className="fixed z-50 w-full border-b border-[#e3e5ea] bg-[#fafaf7]/95 backdrop-blur-sm">
+        <div className="mx-auto flex h-[80px] max-w-6xl items-center justify-between px-5 md:h-[88px] md:px-6">
           <button
             className="flex items-center gap-3"
             onClick={() => window.scrollTo({ top: 0, behavior: 'smooth' })}
@@ -273,12 +275,12 @@ export default function HomeInstitucional() {
               alt="AD Soluciones Profesionales"
               width={387}
               height={120}
-              className="h-[72px] w-[128px] object-contain md:h-[120px] md:w-auto"
+              className="h-[52px] w-[128px] object-contain md:h-[64px] md:w-auto"
               priority
             />
           </button>
 
-          <div className="hidden gap-6 font-mono text-[14px] font-medium uppercase tracking-[0.12em] text-[#5b6472] md:flex">
+          <div className="hidden gap-6 font-sans text-[14px] font-medium uppercase tracking-[0.12em] text-[#5b6472] md:flex">
             <button onClick={() => scrollToSection('nosotros')} className="transition-colors hover:text-[#142037]">Nosotros</button>
             <button onClick={() => scrollToSection('servicios')} className="transition-colors hover:text-[#142037]">Servicios</button>
             <button onClick={() => scrollToSection('registro')} className="transition-colors hover:text-[#142037]">Eline</button>
@@ -302,7 +304,7 @@ export default function HomeInstitucional() {
 
             <button
               onClick={abrirLogin}
-              className="border border-[#142037] px-3 py-2.5 font-mono text-[11px] font-medium uppercase transition-colors hover:bg-[#142037] hover:text-[#f6f7f9] sm:px-4 sm:text-[12px] md:px-6 md:py-3 md:text-[14px]"
+              className="rounded-full border border-[#142037] px-3 py-2.5 font-sans text-[11px] font-medium uppercase transition-colors hover:bg-[#142037] hover:text-[#fafaf7] sm:px-4 sm:text-[12px] md:px-6 md:py-3 md:text-[14px]"
             >
               <span className="sm:hidden">Acceso</span>
               <span className="hidden sm:inline">Acceso docente</span>
@@ -311,13 +313,13 @@ export default function HomeInstitucional() {
         </div>
 
         {mostrarMenuMovil && (
-          <div id="menu-movil" className="border-t border-[#e3e5ea] bg-[#f6f7f9] px-5 py-5 shadow-[0_14px_28px_rgba(20,32,55,0.12)] md:hidden">
-            <div className="mx-auto grid max-w-6xl gap-px bg-[#d7dbe2] font-mono text-[13px] font-medium uppercase text-[#142037]">
-              <button onClick={() => scrollToSection('nosotros')} className="bg-[#f6f7f9] px-4 py-3.5 text-left">Nosotros</button>
-              <button onClick={() => scrollToSection('servicios')} className="bg-[#f6f7f9] px-4 py-3.5 text-left">Servicios</button>
-              <button onClick={() => scrollToSection('registro')} className="bg-[#f6f7f9] px-4 py-3.5 text-left">Eline</button>
-              <button onClick={() => scrollToSection('faq')} className="bg-[#f6f7f9] px-4 py-3.5 text-left">Preguntas frecuentes</button>
-              <button onClick={() => scrollToSection('contacto')} className="bg-[#f6f7f9] px-4 py-3.5 text-left">Contacto</button>
+          <div id="menu-movil" className="border-t border-[#e3e5ea] bg-[#fafaf7] px-5 py-5 shadow-[0_14px_28px_rgba(20,32,55,0.12)] md:hidden">
+            <div className="mx-auto grid max-w-6xl gap-px bg-[#d7dbe2] font-sans text-[13px] font-medium uppercase text-[#142037]">
+              <button onClick={() => scrollToSection('nosotros')} className="bg-[#fafaf7] px-4 py-3.5 text-left">Nosotros</button>
+              <button onClick={() => scrollToSection('servicios')} className="bg-[#fafaf7] px-4 py-3.5 text-left">Servicios</button>
+              <button onClick={() => scrollToSection('registro')} className="bg-[#fafaf7] px-4 py-3.5 text-left">Eline</button>
+              <button onClick={() => scrollToSection('faq')} className="bg-[#fafaf7] px-4 py-3.5 text-left">Preguntas frecuentes</button>
+              <button onClick={() => scrollToSection('contacto')} className="bg-[#fafaf7] px-4 py-3.5 text-left">Contacto</button>
               <a
                 href="https://adsp-tienda-libros.vercel.app"
                 target="_blank"
@@ -333,69 +335,25 @@ export default function HomeInstitucional() {
       </nav>
 
       <main>
-        <section className="flex min-h-[78vh] items-center justify-center bg-[linear-gradient(135deg,#0056b3_0%,#00a8cc_100%)] px-6 pb-24 pt-44 text-center text-white md:pt-56 lg:pt-64">
-          <div className="mx-auto w-full max-w-[900px]">
-            <span className="mb-5 block font-mono text-[14px] font-bold uppercase tracking-[0.22em] text-[#ffc107]">
-              AD Soluciones Profesionales
-            </span>
-
-            <h1 className="mx-auto mb-6 max-w-3xl text-4xl font-black leading-[1.1] tracking-tight md:text-5xl">
-              Estudia, enseña y gestiona con mayor eficiencia y menos estrés.
-            </h1>
-
-            <p className="mx-auto mb-10 max-w-3xl text-lg font-light leading-relaxed text-[#e0f2f1] md:text-xl">
-              Brindamos soporte profesional y servicios académicos para estudiantes e instituciones. Para los docentes, presentamos <strong className="font-bold text-white">ELINE</strong>: el sistema definitivo que organiza tus plantillas escolares y reportes de notas sin complicaciones.
-            </p>
-
-            <div className="mb-11 flex flex-wrap justify-center gap-4">
-              {['Cálculo Automático', 'Control de Asistencia', 'Generación de Boletines'].map((item) => (
-                <span key={item} className="rounded-full border border-white/30 bg-white/15 px-5 py-2.5 text-sm font-semibold text-white backdrop-blur-sm">
-                  {item}
-                </span>
-              ))}
+        <section className="bg-[#fafaf7] px-6 pb-20 pt-40 md:pt-48">
+          <div className="mx-auto grid max-w-6xl items-center gap-12 lg:grid-cols-2">
+            <div>
+              <p className="mb-6 text-xs font-semibold uppercase tracking-[0.2em] text-[#087e68]">AD Soluciones Profesionales · Santo Domingo</p>
+              <h1 className="text-5xl font-semibold leading-[1.05] tracking-[-0.05em] text-[#142037] sm:text-6xl lg:text-7xl">Tus proyectos.<br/><span className="text-[#087e68]">Nuestra pasión.</span></h1>
+              <p className="mt-6 max-w-lg text-lg leading-relaxed text-[#5b6472]">Impresión, acabados profesionales, asesoría académica y tecnología educativa. Todo lo que necesitas para llevar tus ideas más lejos.</p>
+              <div className="mt-8 flex flex-wrap gap-3">
+                <a href="https://wa.me/18496297248" target="_blank" rel="noopener noreferrer" className="rounded-full bg-[#087e68] px-7 py-4 font-semibold text-white transition hover:bg-[#066352]">Solicitar cotización ↗</a>
+                <button onClick={()=>scrollToSection('servicios')} className="rounded-full border border-[#142037]/20 px-7 py-4 font-semibold transition hover:bg-white">Explorar servicios ↓</button>
+              </div>
+              <p className="mt-7 text-sm text-[#5b6472]">Atención personalizada · Calidad profesional · Precios asequibles</p>
             </div>
-
-            <div className="mx-auto flex max-w-3xl flex-col justify-center gap-4 sm:flex-row sm:flex-wrap">
-              <button
-                onClick={abrirLogin}
-                className="rounded-lg bg-[#ff9800] px-9 py-4 text-base font-bold text-white shadow-lg transition hover:-translate-y-0.5 hover:bg-[#e68a00]"
-              >
-                Acceso docente
-              </button>
-              <button
-                onClick={() => scrollToSection('servicios')}
-                className="rounded-lg border-2 border-white px-9 py-4 text-base font-bold text-white transition hover:-translate-y-0.5 hover:bg-white/10"
-              >
-                Ver servicios
-              </button>
-              <a
-                href="https://adsp-tienda-libros.vercel.app"
-                target="_blank"
-                rel="noopener noreferrer"
-                className="rounded-lg border-2 border-[#ffc107] bg-[#ffc107] px-9 py-4 text-base font-bold text-[#142037] transition hover:-translate-y-0.5 hover:bg-[#ffd04a]"
-              >
-                Visitar tienda
-              </a>
-            </div>
-          </div>
-        </section>
-
-        <section id="nosotros" className="border-y border-[#e3e5ea] px-6 py-24">
-          <div className="mx-auto max-w-6xl">
-            <div className="mb-16 max-w-2xl">
-              <p className="mb-3 font-mono text-[11px] uppercase tracking-[0.2em] text-[#5c4419]">Identidad institucional</p>
-              <h2 className="font-serif text-3xl font-medium leading-snug md:text-[2.25rem]">
-                ADSP combina atención profesional, soluciones académicas y herramientas digitales.
-              </h2>
-            </div>
-
-            <div className="grid divide-y divide-[#e3e5ea] border-t border-[#e3e5ea] md:grid-cols-3 md:divide-x md:divide-y-0">
-              {valores.map((valor) => (
-                <div key={valor.titulo} className="px-0 py-8 first:pl-0 md:px-10 md:py-0">
-                  <p className="mb-4 font-mono text-[11px] uppercase tracking-[0.16em] text-[#5c4419]">{valor.titulo}</p>
-                  <p className="text-[14px] leading-relaxed text-[#5b6472]">{valor.texto}</p>
-                </div>
-              ))}
+            <div className="relative overflow-hidden rounded-[2rem] bg-[#102d2a] p-7 text-white sm:p-10">
+              <div aria-hidden="true" className="absolute -right-20 -top-20 h-72 w-72 rounded-full border-[45px] border-white/5"/>
+              <p className="relative text-xs uppercase tracking-[0.2em] text-[#9ce3cc]">Ideas que toman forma</p>
+              <div className="relative my-9 grid gap-3">
+                { [['01','Impresión y acabados','Copias · Encuadernación · Empastado'],['02','Soluciones académicas','Tesis · Diagramación · Datos'],['03','Tecnología educativa','ELINE · Registro escolar digital']].map(([n,t,d]) => <div key={n} className="flex gap-4 rounded-2xl border border-white/15 bg-white/5 p-5"><span className="text-sm text-[#9ce3cc]">{n}</span><div><h2 className="text-xl font-semibold">{t}</h2><p className="mt-2 text-sm text-white/75">{d}</p></div></div>)}
+              </div>
+              <a href="https://adsp-tienda-libros.vercel.app" target="_blank" rel="noopener noreferrer" className="relative text-sm font-semibold text-[#9ce3cc] hover:underline">Visitar tienda de libros ↗</a>
             </div>
           </div>
         </section>
@@ -404,8 +362,8 @@ export default function HomeInstitucional() {
           <div className="mx-auto max-w-6xl">
             <div className="mb-14 flex flex-col justify-between gap-6 md:flex-row md:items-end">
               <div>
-                <p className="mb-3 font-mono text-[11px] uppercase tracking-[0.2em] text-[#5c4419]">Servicios ADSP</p>
-                <h2 className="font-serif text-3xl font-medium leading-snug md:text-[2.25rem]">
+                <p className="mb-3 font-sans text-[11px] uppercase tracking-[0.2em] text-[#087e68]">Servicios ADSP</p>
+                <h2 className="font-sans text-3xl font-medium leading-snug md:text-[2.25rem]">
                   Soluciones integrales para estudiantes, docentes e instituciones.
                 </h2>
               </div>
@@ -414,13 +372,34 @@ export default function HomeInstitucional() {
               </p>
             </div>
 
-            <div className="grid grid-cols-1 border-l border-t border-[#e3e5ea] bg-[#f6f7f9] sm:grid-cols-2 lg:grid-cols-4">
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
               {servicios.map((servicio, index) => (
-                <article key={servicio.titulo} className="border-b border-r border-[#e3e5ea] bg-white px-6 py-7 transition-colors hover:bg-[#f6f7f9]">
-                  <p className="mb-5 font-mono text-[11px] text-[#5b6472]">{String(index + 1).padStart(2, '0')}</p>
-                  <h3 className="mb-2 font-serif text-[16px] font-medium">{servicio.titulo}</h3>
-                  <p className="text-[13px] leading-relaxed text-[#5b6472]">{servicio.descripcion}</p>
+                <article key={servicio.titulo} className="group flex flex-col rounded-3xl border border-[#e3e5ea] bg-[#fafaf7] p-7 transition hover:-translate-y-1 hover:border-[#087e68]/50 hover:shadow-lg">
+                  <p className="mb-8 flex h-12 w-12 items-center justify-center rounded-2xl bg-[#e0eee8] text-sm font-semibold text-[#087e68]">{String(index + 1).padStart(2, '0')}</p>
+                  <h3 className="mb-3 text-xl font-semibold">{servicio.titulo}</h3>
+                  <p className="flex-1 text-sm leading-relaxed text-[#5b6472]">{servicio.descripcion}</p>
+                  <a href={"https://wa.me/18496297248?text="+encodeURIComponent("Hola ADSP, deseo cotizar "+servicio.titulo)} target="_blank" rel="noopener noreferrer" className="mt-6 text-sm font-semibold text-[#087e68]">Consultar servicio ↗</a>
                 </article>
+              ))}
+            </div>
+          </div>
+        </section>
+
+        <section id="nosotros" className="border-y border-[#e3e5ea] px-6 py-24">
+          <div className="mx-auto max-w-6xl">
+            <div className="mb-16 max-w-2xl">
+              <p className="mb-3 font-sans text-[11px] uppercase tracking-[0.2em] text-[#087e68]">Identidad institucional</p>
+              <h2 className="font-sans text-3xl font-medium leading-snug md:text-[2.25rem]">
+                ADSP combina atención profesional, soluciones académicas y herramientas digitales.
+              </h2>
+            </div>
+
+            <div className="grid divide-y divide-[#e3e5ea] border-t border-[#e3e5ea] md:grid-cols-3 md:divide-x md:divide-y-0">
+              {valores.map((valor) => (
+                <div key={valor.titulo} className="px-0 py-8 first:pl-0 md:px-10 md:py-0">
+                  <p className="mb-4 font-sans text-[11px] uppercase tracking-[0.16em] text-[#087e68]">{valor.titulo}</p>
+                  <p className="text-[14px] leading-relaxed text-[#5b6472]">{valor.texto}</p>
+                </div>
               ))}
             </div>
           </div>
@@ -429,22 +408,23 @@ export default function HomeInstitucional() {
         <section id="registro" className="bg-[#101b31] px-6 py-24 text-white">
           <div className="mx-auto grid max-w-6xl gap-14 lg:grid-cols-[0.85fr_1.15fr] lg:items-center">
             <div>
-              <p className="mb-3 font-mono text-[11px] uppercase tracking-[0.2em] text-[#ffc107]">Aplicación destacada</p>
+              <p className="mb-3 font-sans text-[11px] uppercase tracking-[0.2em] text-[#ffc107]">Aplicación destacada</p>
               <div className="mb-5 flex items-center gap-4">
                 <span className="flex h-16 w-16 items-center justify-center rounded-2xl bg-white">
                   <Image src="/logo.png" alt="Logo del registro escolar" width={54} height={54} className="object-contain" />
                 </span>
-                <h2 className="font-serif text-3xl font-medium leading-snug md:text-[2.25rem]">ELINE para maestros</h2>
+                <h2 className="font-sans text-3xl font-medium leading-snug md:text-[2.25rem]">ELINE para maestros</h2>
               </div>
-              <p className="max-w-md text-[15px] leading-relaxed text-white/72">
+              <p className="max-w-md text-[15px] leading-relaxed text-white/80">
                 Herramienta de ADSP para registrar datos escolares, consultar información por sección y mantener organizado el proceso académico.
               </p>
+              <button onClick={abrirLogin} className="mt-7 rounded-full bg-white px-7 py-4 font-semibold text-[#142037]">Entrar a ELINE ↗</button>
             </div>
 
             <div className="grid gap-3">
               {funcionesRegistro.map((item, index) => (
                 <div key={item} className="flex items-center gap-4 border border-white/12 bg-white px-6 py-4 text-[#142037] shadow-[0_18px_50px_rgba(0,0,0,0.18)]">
-                  <span className="font-mono text-[10px] text-[#5c4419]">{String(index + 1).padStart(2, '0')}</span>
+                  <span className="font-sans text-[10px] text-[#087e68]">{String(index + 1).padStart(2, '0')}</span>
                   <span className="text-[14px] font-semibold">{item}</span>
                 </div>
               ))}
@@ -455,15 +435,15 @@ export default function HomeInstitucional() {
         <section id="faq" className="border-y border-[#dfe6ec] bg-[#f4f8fb] px-6 py-24">
           <div className="mx-auto grid max-w-6xl gap-12 lg:grid-cols-[0.82fr_1.18fr] lg:items-start">
             <div className="lg:sticky lg:top-40">
-              <p className="mb-3 font-mono text-[11px] uppercase tracking-[0.2em] text-[#007f99]">Preguntas frecuentes</p>
-              <h2 className="mb-5 font-serif text-3xl font-medium leading-snug text-[#142037] md:text-[2.25rem]">
+              <p className="mb-3 font-sans text-[11px] uppercase tracking-[0.2em] text-[#007f99]">Preguntas frecuentes</p>
+              <h2 className="mb-5 font-sans text-3xl font-medium leading-snug text-[#142037] md:text-[2.25rem]">
                 Respuestas claras antes de solicitar un servicio.
               </h2>
               <p className="max-w-md text-[15px] leading-relaxed text-[#5b6472]">
                 Reunimos las dudas más comunes sobre el acceso docente, los servicios académicos y el acompañamiento de ADSP para que puedas avanzar con confianza.
               </p>
               <div className="mt-8 border-l-2 border-[#00a8cc] bg-white px-5 py-4 shadow-[0_18px_45px_rgba(20,32,55,0.08)]">
-                <p className="font-mono text-[10px] uppercase tracking-[0.16em] text-[#007f99]">Soporte directo</p>
+                <p className="font-sans text-[10px] uppercase tracking-[0.16em] text-[#007f99]">Soporte directo</p>
                 <p className="mt-2 text-[14px] leading-relaxed text-[#142037]">
                   Si tu caso necesita revisión personalizada, puedes escribirnos desde el formulario de contacto.
                 </p>
@@ -474,9 +454,9 @@ export default function HomeInstitucional() {
               {preguntas.map((item, index) => (
                 <details key={item.pregunta} className="group border border-[#dfe6ec] bg-white shadow-[0_18px_45px_rgba(20,32,55,0.07)] transition-colors open:border-[#00a8cc]">
                   <summary className="grid cursor-pointer list-none grid-cols-[auto_1fr_auto] items-center gap-4 px-5 py-5 text-left">
-                    <span className="font-mono text-[11px] font-semibold text-[#007f99]">{String(index + 1).padStart(2, '0')}</span>
+                    <span className="font-sans text-[11px] font-semibold text-[#007f99]">{String(index + 1).padStart(2, '0')}</span>
                     <span className="text-[15px] font-semibold leading-snug text-[#142037]">{item.pregunta}</span>
-                    <span className="flex h-8 w-8 items-center justify-center border border-[#dfe6ec] font-mono text-[18px] leading-none text-[#007f99] transition-colors group-open:border-[#00a8cc] group-open:bg-[#00a8cc] group-open:text-white">
+                    <span className="flex h-8 w-8 items-center justify-center border border-[#dfe6ec] font-sans text-[18px] leading-none text-[#007f99] transition-colors group-open:border-[#00a8cc] group-open:bg-[#00a8cc] group-open:text-white">
                       <span className="group-open:hidden">+</span>
                       <span className="hidden group-open:block">-</span>
                     </span>
@@ -491,7 +471,7 @@ export default function HomeInstitucional() {
                 <p className="text-[14px] font-medium text-[#142037]">¿Tienes otra pregunta o necesitas cotizar un servicio?</p>
                 <button
                   onClick={() => scrollToSection('contacto')}
-                  className="border border-[#142037] px-5 py-3 font-mono text-[11px] font-semibold uppercase tracking-[0.12em] text-[#142037] transition-colors hover:bg-[#142037] hover:text-white"
+                  className="border border-[#142037] px-5 py-3 font-sans text-[11px] font-semibold uppercase tracking-[0.12em] text-[#142037] transition-colors hover:bg-[#142037] hover:text-white"
                 >
                   Ir a contacto
                 </button>
@@ -502,8 +482,8 @@ export default function HomeInstitucional() {
         <section id="contacto" className="border-t border-[#e3e5ea] bg-white px-6 py-24">
           <div className="mx-auto grid max-w-6xl gap-14 lg:grid-cols-[0.85fr_1.15fr]">
             <div>
-              <p className="mb-3 font-mono text-[11px] uppercase tracking-[0.2em] text-[#5c4419]">Contacto y solicitudes</p>
-              <h2 className="mb-5 font-serif text-3xl font-medium leading-snug md:text-[2.25rem]">
+              <p className="mb-3 font-sans text-[11px] uppercase tracking-[0.2em] text-[#087e68]">Contacto y solicitudes</p>
+              <h2 className="mb-5 font-sans text-3xl font-medium leading-snug md:text-[2.25rem]">
                 Hablemos de tu proyecto académico, institucional o escolar.
               </h2>
               <p className="mb-10 max-w-md text-[15px] leading-relaxed text-[#5b6472]">
@@ -513,7 +493,7 @@ export default function HomeInstitucional() {
               <div className="grid border-l border-t border-[#e3e5ea] sm:grid-cols-2">
                 {canalesContacto.map((canal) => (
                   <div key={canal.titulo} className="border-b border-r border-[#e3e5ea] p-5">
-                    <p className="mb-2 font-mono text-[10px] uppercase tracking-[0.16em] text-[#5c4419]">{canal.titulo}</p>
+                    <p className="mb-2 font-sans text-[10px] uppercase tracking-[0.16em] text-[#087e68]">{canal.titulo}</p>
                     {canal.href ? (
                       <a href={canal.href} target="_blank" rel="noreferrer" className="text-[14px] font-semibold text-[#142037] underline-offset-4 hover:underline">
                         {canal.valor}
@@ -526,10 +506,10 @@ export default function HomeInstitucional() {
               </div>
             </div>
 
-            <form onSubmit={manejarContacto} className="border border-[#e3e5ea] bg-[#f6f7f9] p-6 md:p-8">
+            <form onSubmit={manejarContacto} className="rounded-3xl border border-[#e3e5ea] bg-[#fafaf7] p-6 md:p-8">
               <div className="grid gap-5 md:grid-cols-2">
                 <div>
-                  <label className="mb-2 block font-mono text-[10px] uppercase tracking-[0.14em] text-[#5b6472]">Nombre</label>
+                  <label className="mb-2 block font-sans text-[10px] uppercase tracking-[0.14em] text-[#5b6472]">Nombre</label>
                   <input
                     required
                     value={contacto.nombre}
@@ -540,7 +520,7 @@ export default function HomeInstitucional() {
                 </div>
 
                 <div>
-                  <label className="mb-2 block font-mono text-[10px] uppercase tracking-[0.14em] text-[#5b6472]">Teléfono</label>
+                  <label className="mb-2 block font-sans text-[10px] uppercase tracking-[0.14em] text-[#5b6472]">Teléfono</label>
                   <input
                     value={contacto.telefono}
                     onChange={(e) => setContacto({ ...contacto, telefono: e.target.value })}
@@ -550,7 +530,7 @@ export default function HomeInstitucional() {
                 </div>
 
                 <div>
-                  <label className="mb-2 block font-mono text-[10px] uppercase tracking-[0.14em] text-[#5b6472]">Correo</label>
+                  <label className="mb-2 block font-sans text-[10px] uppercase tracking-[0.14em] text-[#5b6472]">Correo</label>
                   <input
                     type="email"
                     required
@@ -562,7 +542,7 @@ export default function HomeInstitucional() {
                 </div>
 
                 <div>
-                  <label className="mb-2 block font-mono text-[10px] uppercase tracking-[0.14em] text-[#5b6472]">Servicio</label>
+                  <label className="mb-2 block font-sans text-[10px] uppercase tracking-[0.14em] text-[#5b6472]">Servicio</label>
                   <select
                     value={contacto.servicio}
                     onChange={(e) => setContacto({ ...contacto, servicio: e.target.value })}
@@ -576,7 +556,7 @@ export default function HomeInstitucional() {
               </div>
 
               <div className="mt-5">
-                <label className="mb-2 block font-mono text-[10px] uppercase tracking-[0.14em] text-[#5b6472]">Mensaje</label>
+                <label className="mb-2 block font-sans text-[10px] uppercase tracking-[0.14em] text-[#5b6472]">Mensaje</label>
                 <textarea
                   required
                   rows={5}
@@ -590,13 +570,13 @@ export default function HomeInstitucional() {
               <div className="mt-6 flex flex-col gap-3 sm:flex-row">
                 <button
                   type="submit"
-                  className="bg-[#142037] px-7 py-3.5 font-mono text-[12px] font-medium uppercase tracking-[0.12em] text-white transition-colors hover:bg-[#26344f]"
+                  className="bg-[#142037] px-7 py-3.5 font-sans text-[12px] font-medium uppercase tracking-[0.12em] text-white transition-colors hover:bg-[#26344f]"
                 >
                   Enviar por WhatsApp
                 </button>
                 <a
                   href="mailto:info@adsp.com.do"
-                  className="border border-[#142037] px-7 py-3.5 text-center font-mono text-[12px] font-medium uppercase tracking-[0.12em] text-[#142037] transition-colors hover:bg-white"
+                  className="border border-[#142037] px-7 py-3.5 text-center font-sans text-[12px] font-medium uppercase tracking-[0.12em] text-[#142037] transition-colors hover:bg-white"
                 >
                   Escribir por correo
                 </a>
@@ -606,7 +586,8 @@ export default function HomeInstitucional() {
         </section>
       </main>
 
-      <footer className="bg-[#142037] text-[#f6f7f9]">
+      <a href="https://wa.me/18496297248" target="_blank" rel="noopener noreferrer" className="fixed bottom-5 right-5 z-40 rounded-full bg-[#087e68] px-5 py-3 text-sm font-semibold text-white shadow-lg">WhatsApp ↗</a>
+      <footer className="bg-[#142037] text-[#fafaf7]">
         <div className="mx-auto flex max-w-6xl flex-col items-start justify-between gap-10 px-6 py-16 md:flex-row md:items-end">
           <div className="flex items-center gap-3">
             <Image
@@ -618,9 +599,9 @@ export default function HomeInstitucional() {
             />
           </div>
           <div className="text-left md:text-right">
-            <p className="mb-2 font-mono text-[12px] text-white/70">Tel/WhatsApp (849) 629-7248 · info@adsp.com.do · @adsp_rd</p>
-            <p className="font-mono text-[10px] uppercase tracking-[0.14em] text-white/50">Desarrollado por AD Soluciones Profesionales</p>
-            <p className="mt-1 font-mono text-[10px] text-white/30">
+            <p className="mb-2 font-sans text-[12px] text-white/70">Tel/WhatsApp (849) 629-7248 · info@adsp.com.do · @adsp_rd</p>
+            <p className="font-sans text-[10px] uppercase tracking-[0.14em] text-white/50">Desarrollado por AD Soluciones Profesionales</p>
+            <p className="mt-1 font-sans text-[10px] text-white/30">
               &copy; {new Date().getFullYear()} ADSP S.R.L. Dr. Dolores Alfonseca, #5, Distrito Nacional, Ciudad Universitaria.
             </p>
           </div>
@@ -629,16 +610,16 @@ export default function HomeInstitucional() {
 
       {mostrarLogin && (
         <div className="fixed inset-0 z-[60] flex items-center justify-center bg-[#142037]/70 p-4 backdrop-blur-sm" role="dialog" aria-modal="true" aria-label="Acceso docente">
-          <div className="w-full max-w-md border border-[#e3e5ea] bg-white">
+          <div className="w-full max-w-md rounded-3xl border border-[#e3e5ea] bg-white shadow-2xl">
             <div className="flex items-start justify-between gap-4 border-b border-[#e3e5ea] px-7 pb-6 pt-7">
               <div>
                 <span className="mb-4 flex h-11 w-11 items-center justify-center rounded-full border border-[#142037]">
-                  <span className="font-mono text-[10px]">EL</span>
+                  <span className="font-sans text-[10px]">EL</span>
                 </span>
-                <h2 className="font-serif text-xl font-medium">
+                <h2 className="font-sans text-xl font-medium">
                   {modoAcceso === 'login' ? 'Acceso docente' : 'Recuperar contraseña'}
                 </h2>
-                <p className="mt-1 font-mono text-[10px] uppercase tracking-[0.14em] text-[#5b6472]">
+                <p className="mt-1 font-sans text-[10px] uppercase tracking-[0.14em] text-[#5b6472]">
                   {modoAcceso === 'login' ? 'Registro escolar digital' : 'Enlace seguro por correo'}
                 </p>
               </div>
@@ -648,7 +629,7 @@ export default function HomeInstitucional() {
                   setModoAcceso('login')
                   setMensaje({ texto: '', tipo: '' })
                 }}
-                className="font-mono text-lg text-[#5b6472] transition-colors hover:text-[#142037]"
+                className="font-sans text-lg text-[#5b6472] transition-colors hover:text-[#142037]"
                 aria-label="Cerrar acceso docente"
               >
                 ×
@@ -658,7 +639,7 @@ export default function HomeInstitucional() {
             {modoAcceso === 'login' ? (
             <form className="space-y-5 px-7 py-7" onSubmit={manejarLogin}>
               <div>
-                <label className="mb-2 block font-mono text-[10px] uppercase tracking-[0.14em] text-[#5b6472]">Email institucional</label>
+                <label className="mb-2 block font-sans text-[10px] uppercase tracking-[0.14em] text-[#5b6472]">Email institucional</label>
                 <input
                   type="email"
                   required
@@ -671,7 +652,7 @@ export default function HomeInstitucional() {
               </div>
 
               <div>
-                <label className="mb-2 block font-mono text-[10px] uppercase tracking-[0.14em] text-[#5b6472]">Contraseña</label>
+                <label className="mb-2 block font-sans text-[10px] uppercase tracking-[0.14em] text-[#5b6472]">Contraseña</label>
                 <div className="relative">
                   <input
                     type={verPassword ? 'text' : 'password'}
@@ -685,7 +666,7 @@ export default function HomeInstitucional() {
                   <button
                     type="button"
                     onClick={() => setVerPassword(!verPassword)}
-                    className="absolute right-4 top-1/2 -translate-y-1/2 font-mono text-[10px] uppercase tracking-[0.12em] text-[#5b6472] hover:text-[#142037]"
+                    className="absolute right-4 top-1/2 -translate-y-1/2 font-sans text-[10px] uppercase tracking-[0.12em] text-[#5b6472] hover:text-[#142037]"
                   >
                     {verPassword ? 'Ocultar' : 'Ver'}
                   </button>
@@ -705,7 +686,7 @@ export default function HomeInstitucional() {
               <button
                 type="submit"
                 disabled={cargando}
-                className="w-full bg-[#142037] py-3.5 font-mono text-[12px] uppercase tracking-[0.14em] text-[#f6f7f9] transition-colors hover:bg-[#26344f] disabled:cursor-not-allowed disabled:bg-[#5b6472]"
+                className="w-full bg-[#142037] py-3.5 font-sans text-[12px] uppercase tracking-[0.14em] text-[#fafaf7] transition-colors hover:bg-[#26344f] disabled:cursor-not-allowed disabled:bg-[#5b6472]"
               >
                 {cargando ? 'Cargando...' : 'Entrar al registro'}
               </button>
@@ -713,7 +694,7 @@ export default function HomeInstitucional() {
               <button
                 type="button"
                 onClick={abrirRecuperacion}
-                className="w-full text-center font-mono text-[11px] uppercase tracking-[0.12em] text-[#5b6472] underline-offset-4 transition-colors hover:text-[#142037] hover:underline"
+                className="w-full text-center font-sans text-[11px] uppercase tracking-[0.12em] text-[#5b6472] underline-offset-4 transition-colors hover:text-[#142037] hover:underline"
               >
                 Olvidé mi contraseña
               </button>
@@ -721,7 +702,7 @@ export default function HomeInstitucional() {
             ) : (
             <form className="space-y-5 px-7 py-7" onSubmit={manejarRecuperacion}>
               <div>
-                <label className="mb-2 block font-mono text-[10px] uppercase tracking-[0.14em] text-[#5b6472]">Email institucional</label>
+                <label className="mb-2 block font-sans text-[10px] uppercase tracking-[0.14em] text-[#5b6472]">Email institucional</label>
                 <input
                   type="email"
                   required
@@ -746,7 +727,7 @@ export default function HomeInstitucional() {
               <button
                 type="submit"
                 disabled={cargando}
-                className="w-full bg-[#142037] py-3.5 font-mono text-[12px] uppercase tracking-[0.14em] text-[#f6f7f9] transition-colors hover:bg-[#26344f] disabled:cursor-not-allowed disabled:bg-[#5b6472]"
+                className="w-full bg-[#142037] py-3.5 font-sans text-[12px] uppercase tracking-[0.14em] text-[#fafaf7] transition-colors hover:bg-[#26344f] disabled:cursor-not-allowed disabled:bg-[#5b6472]"
               >
                 {cargando ? 'Enviando...' : 'Enviar enlace'}
               </button>
@@ -757,7 +738,7 @@ export default function HomeInstitucional() {
                   setModoAcceso('login')
                   setMensaje({ texto: '', tipo: '' })
                 }}
-                className="w-full text-center font-mono text-[11px] uppercase tracking-[0.12em] text-[#5b6472] underline-offset-4 transition-colors hover:text-[#142037] hover:underline"
+                className="w-full text-center font-sans text-[11px] uppercase tracking-[0.12em] text-[#5b6472] underline-offset-4 transition-colors hover:text-[#142037] hover:underline"
               >
                 Volver al acceso
               </button>
