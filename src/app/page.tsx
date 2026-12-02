@@ -363,26 +363,22 @@ export default function HomeInstitucional() {
         }
       `}</style>
       <main>
-        <section className="overflow-hidden bg-[radial-gradient(ellipse_at_top_left,#e6f1e9_0%,#fafaf7_55%)] px-6 pb-20 pt-32 md:pt-40">
-          <div className="mx-auto grid max-w-6xl items-center gap-12 lg:grid-cols-2">
-            <div className="adsp-enter">
-              <p className="mb-6 text-xs font-semibold uppercase tracking-[0.2em] text-[#087e68]">AD Soluciones Profesionales · Santo Domingo</p>
-              <h1 className="text-5xl font-semibold leading-[1.05] tracking-[-0.05em] text-[#142037] sm:text-6xl lg:text-7xl">Tus proyectos.<br/><span className="text-[#087e68]">Nuestra pasión.</span></h1>
-              <p className="mt-6 max-w-lg text-lg leading-relaxed text-[#5b6472]">Impresión, acabados profesionales, asesoría académica y tecnología educativa. Todo lo que necesitas para llevar tus ideas más lejos.</p>
+        <section className="bg-[#fafaf7] px-4 pb-14 pt-24 sm:px-6 md:pt-28 lg:pb-20">
+          <div className="adsp-enter relative isolate mx-auto grid max-w-[90rem] overflow-hidden rounded-[2rem] bg-[#102d2a] text-white shadow-[0_24px_65px_rgba(16,45,42,0.20)] lg:min-h-[580px] lg:grid-cols-[minmax(0,46%)_minmax(0,54%)]">
+            <figure className="relative order-1 aspect-[4/3] overflow-hidden lg:absolute lg:inset-y-0 lg:right-0 lg:w-[74%] lg:aspect-auto">
+              <Image src={hero} alt="Composición ilustrativa de impresión profesional, libros empastados y encuadernaciones" fill unoptimized priority sizes="(min-width: 1024px) 74vw, 100vw" className="object-cover object-right"/>
+              <div aria-hidden="true" className="pointer-events-none absolute inset-0 hidden bg-[linear-gradient(90deg,#102d2a_0%,rgba(16,45,42,0.95)_8%,rgba(16,45,42,0.65)_25%,rgba(16,45,42,0.16)_49%,transparent_66%)] lg:block"/>
+            </figure>
+            <div className="relative z-10 order-2 self-center px-6 py-9 sm:px-10 sm:py-12 lg:col-start-1 lg:row-start-1 lg:px-12 xl:px-16">
+              <p className="mb-5 text-xs font-semibold uppercase tracking-[0.16em] text-[#9ce3cc]">AD Soluciones Profesionales · Santo Domingo</p>
+              <h1 className="text-4xl font-semibold leading-[1.06] tracking-[-0.05em] sm:text-5xl xl:text-6xl">Tus proyectos.<br/><span className="text-[#9ce3cc]">Nuestra pasión.</span></h1>
+              <p className="mt-6 max-w-md text-base leading-relaxed text-[#e0eee8] sm:text-lg">Impresión, acabados profesionales, asesoría académica y tecnología educativa. Todo lo que necesitas para llevar tus ideas más lejos.</p>
               <div className="mt-8 flex flex-wrap gap-3">
-                <a href="https://wa.me/18496297248" target="_blank" rel="noopener noreferrer" className="rounded-full bg-[#087e68] px-7 py-4 font-semibold text-white transition hover:bg-[#066352]">Solicitar cotización ↗</a>
-                <button onClick={()=>scrollToSection('servicios')} className="rounded-full border border-[#142037]/20 px-7 py-4 font-semibold transition hover:bg-white">Explorar servicios ↓</button>
+                <a href="https://wa.me/18496297248" target="_blank" rel="noopener noreferrer" className="rounded-full bg-[#9ce3cc] px-6 py-3.5 font-semibold text-[#102d2a] transition hover:bg-white">Solicitar cotización ↗</a>
+                <button onClick={()=>scrollToSection('servicios')} className="rounded-full border border-white/40 px-6 py-3.5 font-semibold text-white transition hover:bg-white/10">Explorar servicios ↓</button>
               </div>
-              <p className="mt-7 text-sm text-[#5b6472]">Atención personalizada · Calidad profesional · Precios asequibles</p>
-            </div>
-            <div className="adsp-enter relative isolate overflow-hidden rounded-[2rem] bg-[radial-gradient(ellipse_at_top_right,#1a5249_0%,#102d2a_65%)] p-5 text-white shadow-[0_26px_70px_rgba(16,45,42,0.22)] sm:p-8">
-              <div aria-hidden="true" className="absolute -right-20 -top-20 h-72 w-72 rounded-full border-[45px] border-white/5"/>
-              <div className="relative flex items-center justify-between gap-2"><p className="text-[10px] font-semibold uppercase tracking-[0.18em] text-[#9ce3cc]">Ideas que toman forma</p><span className="rounded-full border border-white/15 bg-white/10 px-3 py-1 text-[10px]">ADSP · Estudio</span></div>
-              <div className="relative my-5 aspect-[4/3] overflow-hidden rounded-2xl"><Image src={hero} alt="Composición ilustrativa de impresión profesional, libros empastados y encuadernaciones" fill unoptimized priority className="object-cover transition-transform duration-700 motion-safe:hover:scale-105"/></div>
-              <div className="relative grid grid-cols-3 gap-2 rounded-2xl border border-white/15 bg-white/5 p-3 text-center sm:p-4">
-                {['Impresión','Asesoría','Tecnología'].map((item)=><span key={item} className="text-xs font-medium text-[#d6f4e8]">{item}</span>)}
-              </div>
-              <a href="https://adsp-tienda-libros.vercel.app" target="_blank" rel="noopener noreferrer" className="relative mt-5 inline-block text-sm font-semibold text-[#9ce3cc] hover:underline">Visitar tienda de libros ↗</a>
+              <p className="mt-6 text-sm leading-relaxed text-[#d6e8df]">Atención personalizada · Calidad profesional · Precios asequibles</p>
+              <a href="https://adsp-tienda-libros.vercel.app" target="_blank" rel="noopener noreferrer" className="mt-5 inline-block text-sm font-semibold text-[#9ce3cc] hover:underline">Visitar tienda de libros ↗</a>
             </div>
           </div>
         </section>
