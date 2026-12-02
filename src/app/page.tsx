@@ -446,8 +446,6 @@ export default function HomeInstitucional() {
               <figure className="adsp-reveal overflow-hidden rounded-3xl border border-white/15 bg-[#183347]">
                 <div className="relative aspect-[16/9] overflow-hidden">
                   <Image src={eline} alt="Imagen promocional ilustrativa de ELINE para docentes" fill unoptimized className="object-cover"/>
-                  <div className="absolute left-0 top-0 flex h-[15%] w-[17%] items-center justify-center bg-[#fafaf7] p-1"><Image src="/logo_adsp.png" alt="AD Soluciones Profesionales" width={387} height={120} className="h-full w-full object-contain"/></div>
-                  <div className="absolute left-[50%] top-0 flex h-[17%] w-[39%] items-center justify-center gap-2 bg-[#fafaf7] p-1"><Image src="/logo.png" alt="Logo original de ELINE" width={54} height={54} className="h-full w-auto object-contain"/><span className="text-[clamp(12px,2.4vw,28px)] font-bold text-[#142037]">ELINE</span></div>
                 </div>
                 <figcaption className="px-4 py-3 text-xs text-white/70">Imagen promocional ilustrativa. La interfaz mostrada no es una captura del sistema.</figcaption>
               </figure>
