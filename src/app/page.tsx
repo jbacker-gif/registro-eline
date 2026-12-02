@@ -341,15 +341,6 @@ export default function HomeInstitucional() {
               <button onClick={() => scrollToSection('servicios')} className="bg-[#fafaf7] px-4 py-3.5 text-left">Servicios</button>
               <button onClick={() => scrollToSection('registro')} className="bg-[#fafaf7] px-4 py-3.5 text-left">ELINE</button>
               <button onClick={() => scrollToSection('contacto')} className="bg-[#fafaf7] px-4 py-3.5 text-left">Contacto</button>
-              <a
-                href="https://adsp-tienda-libros.vercel.app"
-                target="_blank"
-                rel="noopener noreferrer"
-                className="bg-[#ffc107] px-4 py-3.5"
-                onClick={() => setMostrarMenuMovil(false)}
-              >
-                Tienda de libros
-              </a>
             </div>
           </div>
         )}
@@ -384,7 +375,6 @@ export default function HomeInstitucional() {
                 <button onClick={()=>scrollToSection('servicios')} className="rounded-full border border-white/40 px-6 py-3.5 font-semibold text-white transition hover:bg-white/10">Explorar servicios ↓</button>
               </div>
               <p className="mt-6 text-sm leading-relaxed text-[#d6e8df]">Atención personalizada · Calidad profesional · Precios asequibles</p>
-              <a href="https://adsp-tienda-libros.vercel.app" target="_blank" rel="noopener noreferrer" className="mt-5 inline-block text-sm font-semibold text-[#9ce3cc] hover:underline">Visitar tienda de libros ↗</a>
             </div>
           </div>
         </section>
