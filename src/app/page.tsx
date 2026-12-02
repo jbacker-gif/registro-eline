@@ -354,8 +354,7 @@ export default function HomeInstitucional() {
           <div className="hidden gap-6 font-sans text-[14px] font-medium uppercase tracking-[0.12em] text-[#5b6472] md:flex">
             <button onClick={() => scrollToSection('nosotros')} className="transition-colors hover:text-[#142037]">Nosotros</button>
             <button onClick={() => scrollToSection('servicios')} className="transition-colors hover:text-[#142037]">Servicios</button>
-            <button onClick={() => scrollToSection('registro')} className="transition-colors hover:text-[#142037]">Eline</button>
-            <button onClick={() => scrollToSection('faq')} className="transition-colors hover:text-[#142037]">Preguntas Frecuentes</button>
+            <button onClick={() => scrollToSection('registro')} className="transition-colors hover:text-[#142037]">ELINE</button>
             <button onClick={() => scrollToSection('contacto')} className="transition-colors hover:text-[#142037]">Contacto</button>
           </div>
 
@@ -388,8 +387,7 @@ export default function HomeInstitucional() {
             <div className="mx-auto grid max-w-6xl gap-px bg-[#d7dbe2] font-sans text-[13px] font-medium uppercase text-[#142037]">
               <button onClick={() => scrollToSection('nosotros')} className="bg-[#fafaf7] px-4 py-3.5 text-left">Nosotros</button>
               <button onClick={() => scrollToSection('servicios')} className="bg-[#fafaf7] px-4 py-3.5 text-left">Servicios</button>
-              <button onClick={() => scrollToSection('registro')} className="bg-[#fafaf7] px-4 py-3.5 text-left">Eline</button>
-              <button onClick={() => scrollToSection('faq')} className="bg-[#fafaf7] px-4 py-3.5 text-left">Preguntas frecuentes</button>
+              <button onClick={() => scrollToSection('registro')} className="bg-[#fafaf7] px-4 py-3.5 text-left">ELINE</button>
               <button onClick={() => scrollToSection('contacto')} className="bg-[#fafaf7] px-4 py-3.5 text-left">Contacto</button>
               <a
                 href="https://adsp-tienda-libros.vercel.app"
@@ -516,17 +514,38 @@ export default function HomeInstitucional() {
               ))}
             </div>
           </div>
-        </section>
+          <div className="mx-auto mt-20 max-w-6xl border-t border-white/15 pt-14">
+            <div className="max-w-3xl">
+              <p className="mb-3 text-xs font-semibold uppercase tracking-[0.2em] text-[#9ce3cc]">Experiencia real · Plan piloto</p>
+              <h3 className="text-3xl font-semibold tracking-tight md:text-4xl">Lo que dicen nuestros docentes</h3>
+              <p className="mt-4 max-w-2xl text-white/75">Más tiempo para enseñar, menos tiempo para gestionar. Una docente comparte su experiencia con ELINE durante el cierre del año escolar.</p>
+            </div>
+            <div className="mt-8 grid gap-4 md:grid-cols-2">
+              {[
+                { tema: 'Facilidad de uso', cita: 'La verdad es que me pareció bastante organizado y visualmente muy cómodo de usar. Me gustó mucho porque facilita bastante el proceso de evaluación y ahorra tiempo al momento de registrar las calificaciones.', fecha: '15 de mayo' },
+                { tema: 'Ahorro de tiempo', cita: 'La verdad es que gracias a ustedes y a todo el apoyo brindado durante este proceso, logré completar todo en tiempo récord.', fecha: '18 de junio' },
+                { tema: 'Acompañamiento personalizado', cita: 'Nunca nadie se había preocupado tanto por mí. ¡Gracias infinitas!', fecha: '2 de junio' },
+                { tema: 'Organización del trabajo', cita: 'La experiencia ha sido excelente y me ha permitido organizar mejor mi trabajo y ahorrar mucho tiempo en esta etapa tan demandante del año escolar.', fecha: '18 de junio' },
+              ].map(({ tema, cita, fecha }) => (
+                <figure key={tema} className="adsp-reveal flex flex-col rounded-3xl border border-white/15 bg-white/5 p-6 transition-colors hover:bg-white/10 sm:p-8">
+                  <span aria-hidden="true" className="text-5xl leading-none text-[#9ce3cc]">“</span>
+                  <blockquote className="mt-2 flex-1 text-base leading-relaxed text-white/90">«{cita}»</blockquote>
+                  <figcaption className="mt-6 border-t border-white/10 pt-4"><p className="font-semibold text-[#9ce3cc]">{tema}</p><p className="mt-1 text-xs text-white/65">Docente del plan piloto · {fecha}</p></figcaption>
+                </figure>
+              ))}
+            </div>
+            <p className="mt-5 text-xs leading-relaxed text-white/65">Fragmentos de una misma conversación de WhatsApp con una participante del plan piloto de ELINE. Identidad reservada.</p>
+          </div>
 
-        <section id="faq" className="border-y border-[#dfe6ec] bg-[#f4f8fb] px-6 py-24">
+          <div id="faq" className="mx-auto mt-16 max-w-6xl rounded-3xl bg-[#f4f8fb] px-5 py-12 text-[#142037] sm:px-9 lg:px-12">
           <div className="mx-auto grid max-w-6xl gap-12 lg:grid-cols-[0.82fr_1.18fr] lg:items-start">
             <div className="lg:sticky lg:top-40">
               <p className="mb-3 font-sans text-[11px] uppercase tracking-[0.2em] text-[#007f99]">Preguntas frecuentes</p>
               <h2 className="mb-5 font-sans text-3xl font-medium leading-snug text-[#142037] md:text-[2.25rem]">
-                Respuestas claras antes de solicitar un servicio.
+                Preguntas frecuentes sobre ELINE.
               </h2>
               <p className="max-w-md text-[15px] leading-relaxed text-[#5b6472]">
-                Reunimos las dudas más comunes sobre el acceso docente, los servicios académicos y el acompañamiento de ADSP para que puedas avanzar con confianza.
+                Conoce cómo acceder al registro escolar digital, gestionar calificaciones y asistencia, y recibir acompañamiento de nuestro equipo.
               </p>
               <div className="mt-8 border-l-2 border-[#00a8cc] bg-white px-5 py-4 shadow-[0_18px_45px_rgba(20,32,55,0.08)]">
                 <p className="font-sans text-[10px] uppercase tracking-[0.16em] text-[#007f99]">Soporte directo</p>
@@ -554,7 +573,7 @@ export default function HomeInstitucional() {
               ))}
 
               <div className="mt-2 flex flex-col justify-between gap-4 border border-[#c8e9ef] bg-[#e8f8fb] px-5 py-5 sm:flex-row sm:items-center">
-                <p className="text-[14px] font-medium text-[#142037]">¿Tienes otra pregunta o necesitas cotizar un servicio?</p>
+                <p className="text-[14px] font-medium text-[#142037]">¿Tienes otra pregunta sobre ELINE?</p>
                 <button
                   onClick={() => scrollToSection('contacto')}
                   className="border border-[#142037] px-5 py-3 font-sans text-[11px] font-semibold uppercase tracking-[0.12em] text-[#142037] transition-colors hover:bg-[#142037] hover:text-white"
@@ -563,6 +582,7 @@ export default function HomeInstitucional() {
                 </button>
               </div>
             </div>
+          </div>
           </div>
         </section>
         <section id="contacto" className="border-t border-[#e3e5ea] bg-white px-6 py-24">
