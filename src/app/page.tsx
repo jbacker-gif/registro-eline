@@ -2,10 +2,16 @@
 
 import { useState } from 'react'
 import Image from 'next/image'
-import { hero, eline, trabajo, impresion } from './adsp-photo-assets'
+import { hero, eline } from './adsp-photo-assets'
 import { useRouter } from 'next/navigation'
 import { supabase } from '../lib/supabase'
 
+const servicePhotos = [
+  { src: '/images/adsp/empastado.png', alt: 'Libros de tapa dura y acabados profesionales — imagen ilustrativa' },
+  { src: '/images/adsp/impresiones-copias.png', alt: 'Atención en un centro de copiado con impresora y documentos impresos — imagen ilustrativa' },
+  { src: '/images/adsp/encuadernacion.png', alt: 'Documentos con encuadernación en espiral junto a equipo de impresión — imagen ilustrativa' },
+]
+ 
 const servicios = [
   { titulo: 'Empastado', descripcion: 'Acabados resistentes y presentación profesional para libros, tesis y documentos.' },
   {
@@ -400,7 +406,7 @@ export default function HomeInstitucional() {
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
               {servicios.map((servicio, index) => (
                 <article key={servicio.titulo} className="adsp-reveal group flex flex-col overflow-hidden rounded-3xl border border-[#e3e5ea] bg-white p-5 shadow-[0_6px_25px_rgba(20,32,55,0.045)] transition duration-300 motion-safe:hover:-translate-y-1 hover:border-[#087e68]/50 hover:shadow-xl">
-                  <div className="relative mb-5 flex h-36 items-center justify-center overflow-hidden rounded-2xl bg-[radial-gradient(ellipse_at_center,#d6eee1,#f1f6ef)]"><span className="absolute left-3 top-3 z-10 rounded-full bg-white/90 px-2 py-1 text-[11px] font-semibold text-[#087e68]">{String(index + 1).padStart(2, '0')}</span>{index < 3 ? <Image src={index === 1 ? impresion : trabajo} alt={servicio.titulo + " — trabajo de ADSP"} fill unoptimized className="object-cover transition-transform duration-500 motion-safe:group-hover:scale-105"/> : <ServiceArt kind={index}/>}</div>
+                  <div className={`relative mb-5 flex items-center justify-center overflow-hidden rounded-2xl bg-[radial-gradient(ellipse_at_center,#d6eee1,#f1f6ef)] ${index < 3 ? "aspect-[4/3]" : "h-36"}`}><span className="absolute left-3 top-3 z-10 rounded-full bg-white/90 px-2 py-1 text-[11px] font-semibold text-[#087e68]">{String(index + 1).padStart(2, '0')}</span>{index < 3 ? <Image src={servicePhotos[index].src} alt={servicePhotos[index].alt} fill sizes="(min-width: 1024px) 340px, (min-width: 640px) 45vw, 90vw" className="object-cover transition-transform duration-500 motion-safe:group-hover:scale-105"/> : <ServiceArt kind={index}/>}</div>
                   <h3 className="mb-3 text-xl font-semibold">{servicio.titulo}</h3>
                   <p className="flex-1 text-sm leading-relaxed text-[#5b6472]">{servicio.descripcion}</p>
                   <a href={"https://wa.me/18496297248?text="+encodeURIComponent("Hola ADSP, deseo cotizar "+servicio.titulo)} target="_blank" rel="noopener noreferrer" className="mt-6 self-start rounded-full bg-[#e0eee8] px-4 py-2 text-sm font-semibold text-[#087e68] transition-colors hover:bg-[#087e68] hover:text-white">Consultar servicio ↗</a>
