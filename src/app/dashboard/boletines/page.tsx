@@ -842,6 +842,16 @@ export default function GeneradorBoletines() {
           />
         </div>
 
+        {admiteInformesPortada(gradoSeccion) && <details className="mt-4 rounded-xl border border-violet-200 bg-white p-4 shadow-sm">
+          <summary className="min-h-10 cursor-pointer font-bold text-slate-800">Más opciones: informes de portada de 3.º a 6.º</summary>
+          <p className="mt-2 text-sm text-slate-600">Observaciones acumulativas y condición final, con aprobación docente.</p>
+          <Link href={'/dashboard/boletines/informes-ia?' + paramsRevision.toString()}
+            onClick={impedirDuranteLote} aria-disabled={ocupadoIA || cargandoBoletin}
+            className="mt-3 inline-flex min-h-11 items-center rounded-lg bg-violet-700 px-4 py-2 text-sm font-bold text-white aria-disabled:opacity-50">
+            Generar y revisar informes de portada
+          </Link>
+        </details>}
+
         <section id="imprimir-boletines" aria-labelledby="titulo-imprimir-boletines" className="mt-5 scroll-mt-16 rounded-lg border border-slate-200 bg-white p-4 shadow-sm">
           <h2 id="titulo-imprimir-boletines" className="text-lg font-black text-slate-800">Preparar e imprimir</h2>
           <p className="mt-1 text-sm text-slate-600">Elige un estudiante o prepara todos los boletines de la sección activa.</p>
@@ -905,16 +915,6 @@ export default function GeneradorBoletines() {
             No hay una plantilla especifica para {infoSeccion.grado}; se usara el formato de 1er grado como vista preliminar.
           </div>
         )}
-
-        {admiteInformesPortada(gradoSeccion) && <details className="mt-4 rounded-xl border border-violet-200 bg-white p-4 shadow-sm">
-          <summary className="min-h-10 cursor-pointer font-bold text-slate-800">Más opciones: informes de portada de 3.º a 6.º</summary>
-          <p className="mt-2 text-sm text-slate-600">Observaciones acumulativas y condición final, con aprobación docente.</p>
-          <Link href={'/dashboard/boletines/informes-ia?' + paramsRevision.toString()}
-            onClick={impedirDuranteLote} aria-disabled={ocupadoIA || cargandoBoletin}
-            className="mt-3 inline-flex min-h-11 items-center rounded-lg bg-violet-700 px-4 py-2 text-sm font-bold text-white aria-disabled:opacity-50">
-            Generar y revisar informes de portada
-          </Link>
-        </details>}
 
         {estudianteSeleccionado && (
           <div className="mt-4 rounded-xl border border-violet-200 bg-white p-4 shadow-sm">
