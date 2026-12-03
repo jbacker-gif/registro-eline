@@ -2,6 +2,8 @@
 
 import { useCallback, useEffect, useId, useState } from 'react'
 import { supabase } from '../../../lib/supabase'
+import { MINIMO_CONTRASENA, ayudaContrasena } from '../../../lib/contrasena'
+import { campoAcceso as campoBase, labelAcceso as labelClase } from '../../../components/acceso-eline-ui'
 
 type Mensaje = { texto: string; tipo: 'info' | 'exito' | 'error' | '' }
 
@@ -17,8 +19,6 @@ type Colegio = {
   tanda?: string | null
 }
 
-const campoBase = 'min-h-11 w-full min-w-0 rounded-lg border border-slate-300 bg-white px-3 py-2 text-base text-slate-900 outline-none focus:border-blue-600 focus:ring-2 focus:ring-blue-100'
-const labelClase = 'mb-1.5 block text-sm font-semibold text-slate-800'
 const bloque = 'min-w-0 rounded-xl border border-slate-200 bg-white p-4 shadow-sm sm:p-6'
 const accion = 'inline-flex min-h-11 min-w-0 items-center justify-center rounded-lg px-4 py-2.5 text-center text-sm font-semibold focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-700 disabled:opacity-60'
 
@@ -157,9 +157,9 @@ export default function PerfilMaestro() {
     event.preventDefault()
     setMensajePassword({ texto: '', tipo: '' })
 
-    const actual = passwordActual.trim()
-    const nueva = passwordNueva.trim()
-    const confirmacion = passwordConfirmacion.trim()
+    const actual = passwordActual
+    const nueva = passwordNueva
+    const confirmacion = passwordConfirmacion
 
     if (!emailUsuario) {
       setMensajePassword({ texto: 'No se pudo confirmar el correo de la sesión activa.', tipo: 'error' })
@@ -171,8 +171,8 @@ export default function PerfilMaestro() {
       return
     }
 
-    if (nueva.length < 8) {
-      setMensajePassword({ texto: 'La nueva contraseña debe tener al menos 8 caracteres.', tipo: 'error' })
+    if (nueva.length < MINIMO_CONTRASENA) {
+      setMensajePassword({ texto: ayudaContrasena, tipo: 'error' })
       return
     }
 
@@ -286,7 +286,7 @@ export default function PerfilMaestro() {
       <form onSubmit={cambiarPassword} id="perfil-seguridad" hidden={vista !== 'seguridad'}>
         <section className={bloque} aria-labelledby="perfil-password">
           <h2 id="perfil-password" className="text-lg font-bold text-slate-950">Cambiar contraseña</h2>
-          <p className="mt-1 text-sm text-slate-600">Usa al menos 8 caracteres para tu nueva contraseña.</p>
+          <p className="mt-1 text-sm text-slate-600">{ayudaContrasena}</p>
           <input name="username" autoComplete="username" value={emailUsuario} readOnly type="email" tabIndex={-1} className="sr-only" aria-label="Correo de esta cuenta" />
           <div className="mt-4 grid gap-4 sm:grid-cols-2">
             <div className="sm:col-span-2">
@@ -338,7 +338,8 @@ function CampoPassword({ label, value, onChange, visible, onToggle, autoComplete
     <label htmlFor={id} className={labelClase}>{label}</label>
     <div className="flex min-w-0 gap-2">
       <input id={id} type={visible ? 'text' : 'password'} className={campoBase} value={value}
-        onChange={e => onChange(e.target.value)} autoComplete={autoComplete} autoCapitalize="none" spellCheck={false} />
+        onChange={e => onChange(e.target.value)} autoComplete={autoComplete} autoCapitalize="none" spellCheck={false}
+        minLength={autoComplete === "new-password" ? MINIMO_CONTRASENA : undefined} />
       <button type="button" aria-label={etiqueta} aria-controls={id} onClick={onToggle}
         className={accion + ' shrink-0 border border-slate-300 bg-white px-3 text-slate-700 hover:bg-slate-100'}>
         {visible ? 'Ocultar' : 'Mostrar'}

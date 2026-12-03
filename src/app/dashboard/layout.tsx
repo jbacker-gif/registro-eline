@@ -85,7 +85,16 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
       return
     }
 
-    router.push(requiereSeccion && seccionId ? `${ruta}?seccion_id=${seccionId}` : ruta)
+    if (requiereSeccion && seccionId) {
+      const destino = new URLSearchParams({ seccion_id: seccionId })
+      const periodo = params.get('periodo')
+      if (ruta === '/dashboard/boletines' && (pathname === ruta || pathname.startsWith(ruta + '/')) && periodo && /^P[1-4]$/.test(periodo)) {
+        destino.set('periodo', periodo)
+      }
+      router.push(ruta + '?' + destino.toString())
+    } else {
+      router.push(ruta)
+    }
     cerrarMenu()
   }
 
@@ -136,8 +145,8 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
   )
 
   return (
-    <div className="flex h-dvh min-h-0 flex-col overflow-hidden bg-slate-50 text-slate-900 xl:flex-row">
-      <header className="z-30 flex min-h-14 shrink-0 items-center justify-between gap-3 border-b border-slate-200 bg-white px-4 xl:hidden">
+    <div className="flex h-dvh min-h-0 flex-col overflow-hidden bg-slate-50 text-slate-900 xl:flex-row print:block print:h-auto print:overflow-visible print:bg-white">
+      <header className="z-30 flex min-h-14 shrink-0 items-center justify-between gap-3 border-b border-slate-200 bg-white px-4 xl:hidden print:hidden">
         <div className="flex min-w-0 items-center gap-2">
           <Image src="/logo.png" alt="" width={26} height={26} className="rounded-md object-contain" />
           <span className="text-sm font-semibold text-slate-950">ELINE</span>
@@ -154,7 +163,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
 
       <dialog id="menu-docente-movil" ref={menuMovil} onClose={() => setMenuAbierto(false)}
         aria-label="Menú docente" onClick={event => { if (event.target === event.currentTarget) cerrarMenu() }}
-        className="fixed inset-y-0 left-0 right-auto m-0 h-dvh max-h-none w-72 max-w-[calc(100vw-2rem)] border-0 bg-white p-0 text-slate-900 shadow-xl backdrop:bg-slate-950/40">
+        className="fixed inset-y-0 left-0 right-auto m-0 h-dvh max-h-none w-72 max-w-[calc(100vw-2rem)] border-0 bg-white p-0 text-slate-900 shadow-xl backdrop:bg-slate-950/40 print:hidden">
         <div className="flex h-full min-h-0 flex-col">
           <div className="flex shrink-0 items-center justify-between gap-2 border-b border-slate-200 p-3">
             {marca}
@@ -169,13 +178,13 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
         </div>
       </dialog>
 
-      <aside className="hidden min-h-0 w-64 shrink-0 flex-col border-r border-slate-200 bg-white xl:flex">
+      <aside className="hidden min-h-0 w-64 shrink-0 flex-col border-r border-slate-200 bg-white xl:flex print:hidden">
         <div className="shrink-0 border-b border-slate-200 px-4 py-5">{marca}</div>
         {enlaces}
         {salir}
       </aside>
 
-      <main className="min-h-0 min-w-0 flex-1 overflow-y-auto overflow-x-hidden">{children}</main>
+      <main className="min-h-0 min-w-0 flex-1 overflow-y-auto overflow-x-hidden print:block print:overflow-visible">{children}</main>
     </div>
   )
 }

@@ -2,7 +2,10 @@
 
 import { useEffect, useState, type ReactNode } from 'react'
 import { supabase } from '../../../lib/supabase'
+import { asignaturasDeSeccion, canonizarNotasParaInforme, ConflictoNotaInforme, normalizarAsignatura } from '../../../lib/asignaturas-notas'
+import { claveNota, leerNotasSeguras } from '../../../lib/notas-seguras'
 import GeneracionMasivaIA from './generacion-masiva-ia'
+import { admiteInformesPortada } from '../../../lib/contexto-informes'
 import Link from 'next/link'
 
 type Periodo = 'P1' | 'P2' | 'P3' | 'P4'
@@ -43,6 +46,7 @@ type Colegio = {
 type Seccion = {
   id: string
   grado?: string | null
+  nivel?: string | null
   identificador?: string | null
   ano_escolar?: string | null
   tanda?: string | null
@@ -53,12 +57,6 @@ type Asignatura = {
   nombre: string
 }
 
-type Calificacion = {
-  asignatura_id: string
-  periodo: Periodo | string
-  competencia: Competencia | `${Competencia}_RP` | string
-  nota: number | string | null
-}
 
 type RegistroAsistencia = {
   fecha: string
@@ -486,20 +484,19 @@ export default function GeneradorBoletines() {
         materias = (asignaturas || []) as Asignatura[]
       }
 
-      const { data: notas, error: errNotas } = await supabase
-        .from('calificaciones')
-        .select('*')
-        .eq('estudiante_id', idEstudiante)
-        .eq('user_id', userId)
-      if (errNotas) throw errNotas
-
       const gradoBoletin = obtenerGradoBoletin(seccion?.grado)
       const asignaturasOficiales = obtenerAsignaturasBoletin(gradoBoletin)
+      const asignaturasGrupo = asignaturasDeSeccion(materias, { grado: seccion.grado || gradoBoletin, nivel: seccion.nivel })
+      const gruposDelBoletin = asignaturasOficiales.map(oficial => asignaturasGrupo.find(grupo =>
+        oficial.aliases.some(alias => grupo.aliases.includes(normalizarAsignatura(alias)))))
+      const incluidas = gruposDelBoletin.filter(grupo => grupo !== undefined)
+      const notas = incluidas.length ? canonizarNotasParaInforme(incluidas,
+        await leerNotasSeguras(supabase, seccion.id, userId, seccion.ano_escolar, {
+          estudianteId: idEstudiante, asignaturas: incluidas.flatMap(materia => materia.ids),
+        })) : new Map<string, number | null>()
 
-      const filas = asignaturasOficiales.map(asignaturaOficial => {
-        const materia = materias.find(item =>
-          asignaturaOficial.aliases.some(alias => normalizar(alias) === normalizar(item.nombre))
-        )
+      const filas = asignaturasOficiales.map((asignaturaOficial, indice) => {
+        const materia = gruposDelBoletin[indice]
         const porCompetencia: Record<Competencia, Record<Periodo, number | null>> = {
           C1: { P1: null, P2: null, P3: null, P4: null },
           C2: { P1: null, P2: null, P3: null, P4: null },
@@ -513,21 +510,10 @@ export default function GeneradorBoletines() {
 
         competencias.forEach(competencia => {
           periodos.forEach(periodo => {
-            const nota = (notas as Calificacion[] | null)?.find(n =>
-              materia &&
-              n.asignatura_id === materia.id &&
-              n.periodo === periodo &&
-              n.competencia === competencia
-            )?.nota
-            porCompetencia[competencia][periodo] = nota === undefined || nota === null ? null : Number(nota)
-
-            const notaRP = (notas as Calificacion[] | null)?.find(n =>
-              materia &&
-              n.asignatura_id === materia.id &&
-              n.periodo === periodo &&
-              n.competencia === `${competencia}_RP`
-            )?.nota
-            recuperaciones[competencia][periodo] = notaRP === undefined || notaRP === null ? null : Number(notaRP)
+            if (!materia) return
+            const celda = { estudiante_id: idEstudiante, asignatura_id: materia.id, periodo, competencia }
+            porCompetencia[competencia][periodo] = notas.get(claveNota(celda)) ?? null
+            recuperaciones[competencia][periodo] = notas.get(claveNota({ ...celda, competencia: `${competencia}_RP` })) ?? null
           })
         })
 
@@ -629,8 +615,9 @@ export default function GeneradorBoletines() {
       setFilasBoletin(boletin.filasBoletin)
       setAsistenciaResumen(boletin.asistenciaResumen)
       setTotalDiasTrabajadosBoletin(boletin.totalDiasTrabajados)
-    } catch {
-      setErrorBoletin('No fue posible preparar el boletín con sus observaciones. Vuelve a seleccionar el estudiante.')
+    } catch (error) {
+      setErrorBoletin(error instanceof ConflictoNotaInforme ? error.message :
+        'No fue posible preparar el boletín. Vuelve a seleccionar el estudiante o intenta más tarde.')
     } finally {
       setCargandoBoletin(false)
     }
@@ -795,7 +782,9 @@ export default function GeneradorBoletines() {
     } catch (error) {
       console.error('No se pudo preparar la sección completa.')
       setBoletinesSeccion([])
-      setErrorBoletin('No se pudo preparar la sección completa. No se imprimirá un conjunto incompleto.')
+      setErrorBoletin(error instanceof ConflictoNotaInforme ?
+        error.message + ' No se imprimirá un conjunto incompleto.' :
+        'No se pudo preparar la sección completa. No se imprimirá un conjunto incompleto.')
       setProgresoSeccion('No se pudo preparar la seccion completa.')
     } finally {
       setCargandoBoletin(false)
@@ -917,15 +906,15 @@ export default function GeneradorBoletines() {
           </div>
         )}
 
-        <details className="mt-4 rounded-xl border border-violet-200 bg-white p-4 shadow-sm">
+        {admiteInformesPortada(gradoSeccion) && <details className="mt-4 rounded-xl border border-violet-200 bg-white p-4 shadow-sm">
           <summary className="min-h-10 cursor-pointer font-bold text-slate-800">Más opciones: informes de portada de 3.º a 6.º</summary>
           <p className="mt-2 text-sm text-slate-600">Observaciones acumulativas y condición final, con aprobación docente.</p>
-          <Link href={'/dashboard/boletines/informes-ia' + (seccionRevision ? '?seccion_id=' + encodeURIComponent(seccionRevision) : '')}
+          <Link href={'/dashboard/boletines/informes-ia?' + paramsRevision.toString()}
             onClick={impedirDuranteLote} aria-disabled={ocupadoIA || cargandoBoletin}
             className="mt-3 inline-flex min-h-11 items-center rounded-lg bg-violet-700 px-4 py-2 text-sm font-bold text-white aria-disabled:opacity-50">
             Generar y revisar informes de portada
           </Link>
-        </details>
+        </details>}
 
         {estudianteSeleccionado && (
           <div className="mt-4 rounded-xl border border-violet-200 bg-white p-4 shadow-sm">
@@ -1113,10 +1102,6 @@ export default function GeneradorBoletines() {
             visibility: visible !important;
           }
 
-          .h-screen {
-            height: auto !important;
-          }
-
           .overflow-hidden,
           .overflow-x-hidden,
           .overflow-y-auto {
@@ -1142,11 +1127,13 @@ export default function GeneradorBoletines() {
           }
 
           .boletin-page {
+            display: block;
             width: 11in;
             height: 8.5in;
             min-height: 8.5in;
             margin: 0;
             overflow: hidden !important;
+            break-inside: avoid;
             break-after: page;
             page-break-after: always;
             box-shadow: none !important;

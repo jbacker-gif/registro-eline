@@ -1,57 +1,80 @@
-const plantillas = [
-  {
-    nombre: 'Estudiantes',
-    descripcion: 'Alta y actualización de estudiantes por sección. Incluye datos académicos, contacto, salud y responsable principal.',
-    archivo: '/plantillas/plantilla_estudiantes.csv',
-    columnas: 'numero_orden, nombres, apellidos, sexo, nacionalidad, fecha_nacimiento o día/mes/año, sigerd_id, nombre_tutor, teléfono, estado, libro, folio, salud y responsable.',
-  },
-  {
-    nombre: 'Calificaciones',
-    descripcion: 'Matriz por período con una fila por estudiante y columnas por asignatura y competencia.',
-    archivo: '/plantillas/plantilla_calificaciones.csv',
-    columnas: 'numero_orden, sigerd_id, lengua_c1, lengua_c2, matematica_c1, sociales_c3, naturales_c1, etc.',
-  },
-  {
-    nombre: 'Asistencia',
-    descripcion: 'Carga asistencia mensual en formato matricial: una fila por estudiante y una columna por fecha del mes activo.',
-    archivo: '/plantillas/plantilla_asistencia.csv',
-    columnas: 'numero_orden, fechas del mes abierto como columnas. Solo se aplican días laborables. Usa P, A, E o T; también acepta minúsculas y las celdas vacías se ignoran.',
-  },
-]
+'use client'
+
+import { useState } from 'react'
+import Link from 'next/link'
+import { plantillaAsistencia, plantillaNotas } from '../../../lib/plantillas-docente'
+import { anoEscolarCerrado } from '../../../lib/ano-escolar'
+import { useSeccionCurricular } from '../use-seccion-curricular'
+
+const card = 'flex min-w-0 flex-col rounded-xl border border-slate-200 bg-white p-4 shadow-sm sm:p-5'
+const boton = 'inline-flex min-h-11 items-center justify-center rounded-lg bg-blue-700 px-4 py-2 text-center text-sm font-semibold text-white hover:bg-blue-800 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-700'
+const campo = 'min-h-11 min-w-0 w-full rounded-lg border border-slate-300 bg-white px-3 text-base text-slate-900 outline-none focus:border-blue-700 focus:ring-2 focus:ring-blue-100'
+const resumen = 'mt-1 text-sm leading-6 text-slate-600'
+const mesActual = () => new Intl.DateTimeFormat('sv-SE', {
+  timeZone: 'America/Santo_Domingo', year: 'numeric', month: '2-digit',
+}).format(new Date())
 
 export default function Plantillas() {
-  return (
-    <div className="min-h-full bg-slate-50">
-      <div className="mx-auto max-w-7xl px-4 py-6 md:px-8 md:py-8">
-        <header className="mb-6 rounded-lg border border-slate-200 bg-white p-5 shadow-sm">
-          <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">Recursos</p>
-          <h1 className="mt-1 text-2xl font-semibold tracking-tight text-slate-950">Plantillas CSV</h1>
-          <p className="mt-2 max-w-2xl text-sm leading-6 text-slate-500">
-            Formatos oficiales para importar información académica. Todos los archivos usan punto y coma como separador.
-          </p>
-        </header>
+  const { secciones, seccion, asignaturas, cargando, errorSecciones, errorCatalogo, reintentar, elegirSeccion } =
+    useSeccionCurricular('/dashboard/plantillas')
+  const [mes, setMes] = useState(mesActual)
+  const notas = plantillaNotas(asignaturas)
+  const asistencia = plantillaAsistencia(mes)
+  const listaNotas = !cargando && !errorCatalogo && !errorSecciones && seccion
 
-        <div className="grid gap-4 md:grid-cols-3">
-          {plantillas.map((plantilla, index) => (
-            <section key={plantilla.nombre} className="flex min-h-72 flex-col rounded-lg border border-slate-200 bg-white p-5 shadow-sm">
-              <div className="mb-5 flex h-10 w-10 items-center justify-center rounded-md bg-slate-900 font-mono text-xs font-semibold text-white">
-                {String(index + 1).padStart(2, '0')}
-              </div>
-              <h2 className="text-base font-semibold text-slate-950">{plantilla.nombre}</h2>
-              <p className="mt-2 text-sm leading-6 text-slate-500">{plantilla.descripcion}</p>
-              <p className="mt-4 rounded-md bg-slate-50 p-3 font-mono text-xs leading-5 text-slate-600">
-                {plantilla.columnas}
-              </p>
-              <a
-                href={plantilla.archivo}
-                download
-                className="mt-auto inline-flex h-10 w-full items-center justify-center rounded-md bg-slate-900 px-4 text-sm font-semibold text-white transition hover:bg-slate-700"
-              >
-                Descargar CSV
-              </a>
-            </section>
-          ))}
-        </div>
+  return (
+    <div className="mx-auto max-w-6xl space-y-5 p-4 md:p-8">
+      <header>
+        <p className="text-sm font-semibold text-blue-800">Recursos del docente</p>
+        <h1 className="text-2xl font-bold tracking-tight text-slate-950">Plantillas CSV</h1>
+        <p className={resumen}>Descarga formatos para importar a ELINE. Usa punto y coma como separador.</p>
+      </header>
+
+      <section className="rounded-xl border border-slate-200 bg-white p-4" aria-label="Sección para la plantilla de notas">
+        {cargando ? <p role="status" className={resumen}>Cargando tus secciones…</p> : errorSecciones ? <>
+          <p role="alert" className="text-sm font-semibold text-rose-900">No se pudieron cargar tus secciones.</p>
+          <button type="button" onClick={reintentar} className={'mt-3 ' + boton}>Reintentar</button>
+        </> : secciones.length ? <>
+          <label htmlFor="plantillas-seccion" className="mb-1 block text-sm font-semibold text-slate-900">Sección para calificaciones</label>
+          <select id="plantillas-seccion" className={campo + ' max-w-sm'} value={seccion?.id ?? ''} onChange={e => elegirSeccion(e.target.value)}>
+            {secciones.map(sec => <option key={sec.id} value={sec.id}>
+              {[sec.grado + ' ' + sec.identificador, sec.tanda, sec.ano_escolar, anoEscolarCerrado(sec.ano_escolar) && 'Año cerrado'].filter(Boolean).join(' · ')}
+            </option>)}
+          </select>
+        </> : <p className="text-sm text-slate-700">
+          Para generar una plantilla de notas, <Link href="/dashboard/secciones" className="font-semibold text-blue-800 underline">crea tu primera sección</Link>.
+        </p>}
+      </section>
+
+      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+        <section className={card}>
+          <h2 className="text-lg font-semibold text-slate-950">Calificaciones</h2>
+          <p className={resumen}>Una fila por estudiante. Las columnas corresponden a las asignaturas del grado seleccionado.</p>
+          {listaNotas && notas ? <p className="my-3 text-sm font-medium text-blue-800">
+            {seccion.grado} {seccion.identificador} · {asignaturas.length} {asignaturas.length === 1 ? 'asignatura' : 'asignaturas'}
+          </p> : !cargando && <p className="my-3 text-sm text-slate-600">
+            {errorSecciones || errorCatalogo ? 'La plantilla por grado no está disponible.' : !seccion ? 'Selecciona una sección para generarla.' : 'No hay asignaturas configuradas para este grado.'}
+          </p>}
+          {errorCatalogo && !errorSecciones && !cargando && <button type="button" onClick={reintentar} className={boton + ' mt-auto'}>Reintentar asignaturas</button>}
+          {listaNotas && notas && <a href={notas} download="plantilla_calificaciones.csv" className={boton + ' mt-auto'}>Descargar CSV de calificaciones</a>}
+        </section>
+
+        <section className={card}>
+          <h2 className="text-lg font-semibold text-slate-950">Asistencia</h2>
+          <p className={resumen}>Una fila por estudiante y una columna por día de lunes a viernes. Usa P, A, E o T. Importa el archivo desde el mismo mes en Asistencia.</p>
+          <div className="my-3">
+            <label htmlFor="plantillas-mes" className="mb-1 block text-sm font-semibold text-slate-900">Mes de asistencia</label>
+            <input id="plantillas-mes" type="month" className={campo} value={mes} onChange={e => setMes(e.target.value)} />
+          </div>
+          {asistencia ? <a href={asistencia} download={'plantilla_asistencia_' + mes + '.csv'} className={boton + ' mt-auto'}>Descargar CSV de asistencia</a>
+            : <p role="status" className="text-sm text-slate-600">Elige un mes válido para descargar.</p>}
+        </section>
+
+        <section className={card}>
+          <h2 className="text-lg font-semibold text-slate-950">Estudiantes</h2>
+          <p className={resumen + ' mb-3'}>Importa o actualiza la lista de una sección con datos académicos, de contacto y del responsable.</p>
+          <a href="/plantillas/plantilla_estudiantes.csv" download className={boton + ' mt-auto'}>Descargar CSV de estudiantes</a>
+        </section>
       </div>
     </div>
   )

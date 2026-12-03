@@ -1,9 +1,10 @@
 'use client'
 
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import Image from 'next/image'
 import { useRouter } from 'next/navigation'
 import { supabase } from '../lib/supabase'
+import { AvisoAcceso, CampoContrasena, campoAcceso, labelAcceso, principalAcceso, secundarioAcceso } from '../components/acceso-eline-ui'
 
 const servicios = [
   {
@@ -125,9 +126,9 @@ export default function HomeInstitucional() {
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   const [emailRecuperacion, setEmailRecuperacion] = useState('')
-  const [verPassword, setVerPassword] = useState(false)
   const [cargando, setCargando] = useState(false)
-  const [mostrarLogin, setMostrarLogin] = useState(false)
+  const dialogoAcceso = useRef<HTMLDialogElement>(null)
+  const [accesoAbierto, setAccesoAbierto] = useState(false)
   const [mostrarMenuMovil, setMostrarMenuMovil] = useState(false)
   const [modoAcceso, setModoAcceso] = useState<'login' | 'recuperacion'>('login')
   const [mensaje, setMensaje] = useState({ texto: '', tipo: '' })
@@ -139,8 +140,37 @@ export default function HomeInstitucional() {
     detalle: '',
   })
 
+  useEffect(() => {
+    const parametros = new URLSearchParams(window.location.search)
+    if (parametros.get('acceso') === 'docente') {
+      if (!dialogoAcceso.current?.open) dialogoAcceso.current?.showModal()
+      const frame = requestAnimationFrame(() => {
+        setAccesoAbierto(true)
+        document.getElementById('acceso-correo')?.focus()
+      })
+      return () => cancelAnimationFrame(frame)
+    }
+  }, [])
+
+  const limpiarAcceso = () => {
+    setAccesoAbierto(false)
+    setModoAcceso('login')
+    setMensaje({ texto: '', tipo: '' })
+    setPassword('')
+    const url = new URL(window.location.href)
+    if (url.searchParams.get('acceso') === 'docente') {
+      url.searchParams.delete('acceso')
+      window.history.replaceState(window.history.state, '', url.pathname + url.search + url.hash)
+    }
+  }
+
+  const enfocarCorreo = (id: string) => requestAnimationFrame(() => {
+    if (dialogoAcceso.current?.open) document.getElementById(id)?.focus()
+  })
+
   const manejarLogin = async (e: React.FormEvent) => {
     e.preventDefault()
+    if (cargando) return
     setCargando(true)
     setMensaje({ texto: 'Autenticando...', tipo: 'info' })
 
@@ -148,15 +178,17 @@ export default function HomeInstitucional() {
       const { error } = await supabase.auth.signInWithPassword({ email, password })
       if (error) throw error
       setMensaje({ texto: 'Acceso concedido.', tipo: 'exito' })
+      setPassword('')
       router.push('/dashboard')
     } catch {
-      setMensaje({ texto: 'Credenciales incorrectas.', tipo: 'error' })
+      setMensaje({ texto: 'No pudimos iniciar sesión. Revisa tu correo y contraseña o recupera el acceso.', tipo: 'error' })
       setCargando(false)
     }
   }
 
   const manejarRecuperacion = async (e: React.FormEvent) => {
     e.preventDefault()
+    if (cargando) return
     setCargando(true)
     setMensaje({ texto: 'Enviando enlace de recuperación...', tipo: 'info' })
 
@@ -169,52 +201,13 @@ export default function HomeInstitucional() {
         tipo: 'exito',
       })
     } catch (error) {
-      const authError = error as {
-        message?: string
-        name?: string
-        status?: number
-        code?: string
-        cause?: { message?: string }
-      }
-      const detalle = authError.message || String(error || '')
-      const detalleNormalizado = detalle.toLowerCase()
-      const diagnostico = [
-        authError.name ? `tipo: ${authError.name}` : null,
-        typeof authError.status === 'number' ? `status: ${authError.status}` : null,
-        authError.code ? `codigo: ${authError.code}` : null,
-        authError.cause?.message ? `causa: ${authError.cause.message}` : null,
-      ].filter(Boolean).join(' | ')
-
-      if (authError.status === 0 || detalle === '0') {
-        setMensaje({
-          texto: 'Error de conexión con Supabase Auth. Revisa que NEXT_PUBLIC_SUPABASE_URL y NEXT_PUBLIC_SUPABASE_ANON_KEY estén configuradas en Vercel para esta rama y vuelve a desplegar.',
-          tipo: 'error',
-        })
-      } else if (detalleNormalizado.includes('not authorized')) {
-        setMensaje({
-          texto: 'Supabase gratis solo envía correos a miembros del equipo del proyecto. Agrega ese correo al equipo o configura SMTP propio.',
-          tipo: 'error',
-        })
-      } else if (detalleNormalizado.includes('rate limit')) {
-        setMensaje({
-          texto: 'Se alcanzó el límite de correos de Supabase gratis. Espera una hora o configura SMTP propio.',
-          tipo: 'error',
-        })
-      } else if (detalleNormalizado.includes('redirect')) {
-        setMensaje({
-          texto: 'La URL de recuperación no está autorizada en Supabase. Agrégala en Authentication > URL Configuration > Redirect URLs.',
-          tipo: 'error',
-        })
-      } else {
-        setMensaje({
-          texto: diagnostico
-            ? `${detalle || 'No pudimos enviar el enlace.'} (${diagnostico})`
-            : detalle || 'No pudimos enviar el enlace. Revisa la configuración de correo en Supabase Auth.',
-          tipo: 'error',
-        })
-      }
-
-      console.error('Error enviando recuperación de contraseña:', error)
+      const detalle = error as { code?: string; status?: number }
+      setMensaje({
+        texto: detalle?.status === 429 || detalle?.code === 'over_email_send_rate_limit'
+          ? 'Espera unos minutos antes de pedir otro enlace.'
+          : 'No pudimos enviar el enlace. Intenta más tarde. Si el problema continúa, contacta a soporte de ELINE.',
+        tipo: 'error',
+      })
     } finally {
       setCargando(false)
     }
@@ -224,7 +217,9 @@ export default function HomeInstitucional() {
     setMostrarMenuMovil(false)
     setModoAcceso('login')
     setMensaje({ texto: '', tipo: '' })
-    setMostrarLogin(true)
+    if (!dialogoAcceso.current?.open) dialogoAcceso.current?.showModal()
+    setAccesoAbierto(true)
+    enfocarCorreo('acceso-correo')
   }
 
   const abrirRecuperacion = () => {
@@ -232,6 +227,7 @@ export default function HomeInstitucional() {
     setEmailRecuperacion(email)
     setPassword('')
     setMensaje({ texto: '', tipo: '' })
+    enfocarCorreo('acceso-recuperacion-correo')
   }
 
   const scrollToSection = (id: string) => {
@@ -301,7 +297,7 @@ export default function HomeInstitucional() {
             </button>
 
             <button
-              onClick={abrirLogin}
+              onClick={abrirLogin} aria-haspopup="dialog" aria-controls="dialogo-acceso-eline" aria-expanded={accesoAbierto}
               className="border border-[#142037] px-3 py-2.5 font-mono text-[11px] font-medium uppercase transition-colors hover:bg-[#142037] hover:text-[#f6f7f9] sm:px-4 sm:text-[12px] md:px-6 md:py-3 md:text-[14px]"
             >
               <span className="sm:hidden">Acceso</span>
@@ -357,7 +353,7 @@ export default function HomeInstitucional() {
 
             <div className="mx-auto flex max-w-3xl flex-col justify-center gap-4 sm:flex-row sm:flex-wrap">
               <button
-                onClick={abrirLogin}
+                onClick={abrirLogin} aria-haspopup="dialog" aria-controls="dialogo-acceso-eline" aria-expanded={accesoAbierto}
                 className="rounded-lg bg-[#ff9800] px-9 py-4 text-base font-bold text-white shadow-lg transition hover:-translate-y-0.5 hover:bg-[#e68a00]"
               >
                 Acceso docente
@@ -627,145 +623,64 @@ export default function HomeInstitucional() {
         </div>
       </footer>
 
-      {mostrarLogin && (
-        <div className="fixed inset-0 z-[60] flex items-center justify-center bg-[#142037]/70 p-4 backdrop-blur-sm" role="dialog" aria-modal="true" aria-label="Acceso docente">
-          <div className="w-full max-w-md border border-[#e3e5ea] bg-white">
-            <div className="flex items-start justify-between gap-4 border-b border-[#e3e5ea] px-7 pb-6 pt-7">
-              <div>
-                <span className="mb-4 flex h-11 w-11 items-center justify-center rounded-full border border-[#142037]">
-                  <span className="font-mono text-[10px]">EL</span>
-                </span>
-                <h2 className="font-serif text-xl font-medium">
-                  {modoAcceso === 'login' ? 'Acceso docente' : 'Recuperar contraseña'}
-                </h2>
-                <p className="mt-1 font-mono text-[10px] uppercase tracking-[0.14em] text-[#5b6472]">
-                  {modoAcceso === 'login' ? 'Registro escolar digital' : 'Enlace seguro por correo'}
-                </p>
+      <dialog id="dialogo-acceso-eline" ref={dialogoAcceso} aria-labelledby="titulo-acceso-eline"
+        onClose={limpiarAcceso}
+        onCancel={e => { if (cargando) e.preventDefault() }}
+        onClick={e => { if (e.target === e.currentTarget && !cargando) dialogoAcceso.current?.close() }}
+        className="fixed inset-0 m-auto max-h-[calc(100dvh-2rem)] w-[calc(100%-2rem)] max-w-md overflow-y-auto rounded-2xl border border-slate-200 bg-white p-0 text-slate-950 shadow-xl backdrop:bg-slate-950/60">
+        <div>
+          <div className="flex items-start justify-between gap-3 border-b border-slate-200 p-4 sm:p-6">
+            <div>
+              <div className="mb-2 flex items-center gap-2 text-sm font-semibold text-blue-800">
+                <Image src="/logo.png" alt="" width={26} height={26} className="rounded-md" />
+                ELINE
               </div>
-              <button
-                onClick={() => {
-                  setMostrarLogin(false)
-                  setModoAcceso('login')
-                  setMensaje({ texto: '', tipo: '' })
-                }}
-                className="font-mono text-lg text-[#5b6472] transition-colors hover:text-[#142037]"
-                aria-label="Cerrar acceso docente"
-              >
-                ×
-              </button>
+              <h2 id="titulo-acceso-eline" className="text-xl font-bold tracking-tight">
+                {modoAcceso === 'login' ? 'Acceso docente' : 'Recuperar contraseña'}
+              </h2>
+              <p className="mt-1 text-sm text-slate-600">
+                {modoAcceso === 'login' ? 'Ingresa a tu registro escolar.' : 'Te enviaremos un enlace para recuperar el acceso.'}
+              </p>
             </div>
+            <button type="button" disabled={cargando} aria-label="Cerrar acceso docente"
+              onClick={() => dialogoAcceso.current?.close()} className={secundarioAcceso + ' size-11 shrink-0 px-0 text-xl'}>×</button>
+          </div>
 
-            {modoAcceso === 'login' ? (
-            <form className="space-y-5 px-7 py-7" onSubmit={manejarLogin}>
+          {modoAcceso === 'login' ? (
+            <form className="space-y-4 p-4 sm:p-6" onSubmit={manejarLogin}>
               <div>
-                <label className="mb-2 block font-mono text-[10px] uppercase tracking-[0.14em] text-[#5b6472]">Email institucional</label>
-                <input
-                  type="email"
-                  required
-                  value={email}
-                  onChange={(e) => setEmail(e.target.value)}
-                  className="w-full border border-[#e3e5ea] bg-transparent px-4 py-3 text-[14px] outline-none transition-colors focus:border-[#142037]"
-                  placeholder="usuario@adsp.com.do"
-                  disabled={cargando}
-                />
+                <label htmlFor="acceso-correo" className={labelAcceso}>Correo de acceso</label>
+                <input id="acceso-correo" type="email" autoComplete="username" required value={email} disabled={cargando}
+                  onChange={e => setEmail(e.target.value)} className={campoAcceso} />
               </div>
-
-              <div>
-                <label className="mb-2 block font-mono text-[10px] uppercase tracking-[0.14em] text-[#5b6472]">Contraseña</label>
-                <div className="relative">
-                  <input
-                    type={verPassword ? 'text' : 'password'}
-                    required
-                    value={password}
-                    onChange={(e) => setPassword(e.target.value)}
-                    className="w-full border border-[#e3e5ea] bg-transparent px-4 py-3 pr-20 text-[14px] outline-none transition-colors focus:border-[#142037]"
-                    placeholder="********"
-                    disabled={cargando}
-                  />
-                  <button
-                    type="button"
-                    onClick={() => setVerPassword(!verPassword)}
-                    className="absolute right-4 top-1/2 -translate-y-1/2 font-mono text-[10px] uppercase tracking-[0.12em] text-[#5b6472] hover:text-[#142037]"
-                  >
-                    {verPassword ? 'Ocultar' : 'Ver'}
-                  </button>
-                </div>
-              </div>
-
-              {mensaje.texto && (
-                <div className={`border px-4 py-3 text-[12px] font-medium ${
-                  mensaje.tipo === 'error'
-                    ? 'border-red-200 bg-red-50 text-red-700'
-                    : 'border-emerald-200 bg-emerald-50 text-emerald-700'
-                }`}>
-                  {mensaje.texto}
-                </div>
-              )}
-
-              <button
-                type="submit"
-                disabled={cargando}
-                className="w-full bg-[#142037] py-3.5 font-mono text-[12px] uppercase tracking-[0.14em] text-[#f6f7f9] transition-colors hover:bg-[#26344f] disabled:cursor-not-allowed disabled:bg-[#5b6472]"
-              >
-                {cargando ? 'Cargando...' : 'Entrar al registro'}
+              <CampoContrasena label="Contraseña" value={password} onChange={setPassword} autoComplete="current-password" disabled={cargando} />
+              <AvisoAcceso {...mensaje} />
+              <button type="submit" disabled={cargando} className={principalAcceso + ' w-full'}>
+                {cargando ? 'Entrando…' : 'Entrar al registro'}
               </button>
-
-              <button
-                type="button"
-                onClick={abrirRecuperacion}
-                className="w-full text-center font-mono text-[11px] uppercase tracking-[0.12em] text-[#5b6472] underline-offset-4 transition-colors hover:text-[#142037] hover:underline"
-              >
+              <button type="button" disabled={cargando} onClick={abrirRecuperacion} className={secundarioAcceso + ' w-full'}>
                 Olvidé mi contraseña
               </button>
             </form>
-            ) : (
-            <form className="space-y-5 px-7 py-7" onSubmit={manejarRecuperacion}>
+          ) : (
+            <form className="space-y-4 p-4 sm:p-6" onSubmit={manejarRecuperacion}>
               <div>
-                <label className="mb-2 block font-mono text-[10px] uppercase tracking-[0.14em] text-[#5b6472]">Email institucional</label>
-                <input
-                  type="email"
-                  required
-                  value={emailRecuperacion}
-                  onChange={(e) => setEmailRecuperacion(e.target.value)}
-                  className="w-full border border-[#e3e5ea] bg-transparent px-4 py-3 text-[14px] outline-none transition-colors focus:border-[#142037]"
-                  placeholder="usuario@adsp.com.do"
-                  disabled={cargando}
-                />
+                <label htmlFor="acceso-recuperacion-correo" className={labelAcceso}>Correo de acceso</label>
+                <input id="acceso-recuperacion-correo" type="email" autoComplete="email" required value={emailRecuperacion} disabled={cargando}
+                  onChange={e => setEmailRecuperacion(e.target.value)} className={campoAcceso} />
               </div>
-
-              {mensaje.texto && (
-                <div className={`border px-4 py-3 text-[12px] font-medium ${
-                  mensaje.tipo === 'error'
-                    ? 'border-red-200 bg-red-50 text-red-700'
-                    : 'border-emerald-200 bg-emerald-50 text-emerald-700'
-                }`}>
-                  {mensaje.texto}
-                </div>
-              )}
-
-              <button
-                type="submit"
-                disabled={cargando}
-                className="w-full bg-[#142037] py-3.5 font-mono text-[12px] uppercase tracking-[0.14em] text-[#f6f7f9] transition-colors hover:bg-[#26344f] disabled:cursor-not-allowed disabled:bg-[#5b6472]"
-              >
-                {cargando ? 'Enviando...' : 'Enviar enlace'}
+              <AvisoAcceso {...mensaje} />
+              <button type="submit" disabled={cargando} className={principalAcceso + ' w-full'}>
+                {cargando ? 'Enviando…' : 'Enviar enlace'}
               </button>
-
-              <button
-                type="button"
-                onClick={() => {
-                  setModoAcceso('login')
-                  setMensaje({ texto: '', tipo: '' })
-                }}
-                className="w-full text-center font-mono text-[11px] uppercase tracking-[0.12em] text-[#5b6472] underline-offset-4 transition-colors hover:text-[#142037] hover:underline"
-              >
+              <button type="button" disabled={cargando} className={secundarioAcceso + ' w-full'}
+                onClick={() => { setModoAcceso('login'); setMensaje({ texto: '', tipo: '' }); enfocarCorreo('acceso-correo') }}>
                 Volver al acceso
               </button>
             </form>
-            )}
-          </div>
+          )}
         </div>
-      )}
+      </dialog>
     </div>
   )
 }

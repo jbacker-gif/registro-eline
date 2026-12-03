@@ -9,11 +9,11 @@ export const normalizarAsignatura = (valor: string) => valor.normalize('NFD')
 const areas = [
   ['Lengua Española', 'Lengua Espanola', 'lengua', 'espanol', 'espanola'],
   ['Matemática', 'Matematica', 'matematicas'],
-  ['Ciencias Sociales', 'Ciencias Sociales', 'sociales'],
-  ['Ciencias de la Naturaleza', 'Ciencias de la Naturaleza', 'naturales', 'ciencias_naturales'],
-  ['Educación Física', 'Educacion Fisica', 'fisica'],
-  ['Formación Integral, Humana y Religiosa', 'Formacion Integral Humana y Religiosa', 'formacion_humana', 'formacion_integral', 'religion', 'f_i_h_r'],
-  ['Educación Artística', 'Educacion Artistica', 'artistica'],
+  ['Ciencias Sociales', 'Ciencias Sociales', 'sociales', 'Cs Sociales', 'C. Sociales'],
+  ['Ciencias de la Naturaleza', 'Ciencias de la Naturaleza', 'naturales', 'ciencias_naturales', 'Cs Naturales', 'C. Naturales'],
+  ['Educación Física', 'Educacion Fisica', 'fisica', 'Edu. Fisica', 'Ed. Fisica'],
+  ['Formación Integral, Humana y Religiosa', 'Formacion Integral Humana y Religiosa', 'formacion_humana', 'formacion_integral', 'religion', 'f_i_h_r', 'FIHR', 'Humana y Religiosa'],
+  ['Educación Artística', 'Educacion Artistica', 'artistica', 'Edu. Artistica', 'Ed. Artistica'],
   ['Inglés', 'Lenguas Extranjeras (inglés)', 'lenguas_extranjeras', 'lengua_extranjera_ingles', 'idioma_ingles'],
   ['Francés', 'Lenguas Extranjeras - Frances'],
   ['Salida Optativa', 'Salida Optativa', 'optativa'],
@@ -63,4 +63,27 @@ export function resolverAsignaturaDeCelda(asignatura: AsignaturaNotas, existe: (
     throw new Error('Hay notas duplicadas en ' + asignatura.nombre + '. No se cambió ningún dato; contacta a soporte.')
   }
   return conNota[0] ?? asignatura.id
+}
+
+export class ConflictoNotaInforme extends Error {
+  constructor(nombre: string, periodo: string, competencia: string) {
+    super('Hay notas duplicadas en ' + nombre + ' (' + periodo + ' · ' + competencia +
+      '). El informe no elegirá una por su cuenta. Consulta con soporte; no se cambió ningún dato.')
+  }
+}
+
+// Recibe las celdas ya validadas por leerNotasSeguras, dentro de una sola
+// sección y año. Solo agrupa las claves de lectura de los informes.
+export function canonizarNotasParaInforme(asignaturas: AsignaturaNotas[], notas: ReadonlyMap<string, number | null>) {
+  const porId = new Map(asignaturas.flatMap(materia => materia.ids.map(id => [id, materia] as const)))
+  const resultado = new Map<string, number | null>()
+  for (const [clave, valor] of notas) {
+    const [estudiante, id, periodo, competencia] = JSON.parse(clave) as [string, string, string, string]
+    const asignatura = porId.get(id)
+    if (!asignatura) continue
+    const canonica = JSON.stringify([estudiante, asignatura.id, periodo, competencia])
+    if (resultado.has(canonica)) throw new ConflictoNotaInforme(asignatura.nombre, periodo, competencia)
+    resultado.set(canonica, valor)
+  }
+  return resultado
 }

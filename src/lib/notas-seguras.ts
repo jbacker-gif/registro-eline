@@ -20,7 +20,7 @@ export function valorNota(valor: string | number | null | undefined) {
 }
 
 export async function leerNotasSeguras(client: SupabaseClient, seccionId: string, userId: string, anoEscolar: string, filtros: {
-  asignaturas?: string[]; periodo?: PeriodoNota
+  asignaturas?: string[]; periodo?: PeriodoNota; estudianteId?: string
 } = {}) {
   const notas = new Map<string, number | null>()
   const pagina = 500
@@ -29,6 +29,7 @@ export async function leerNotasSeguras(client: SupabaseClient, seccionId: string
       .eq('seccion_id', seccionId).eq('user_id', userId).eq('ano_escolar', anoEscolar)
     if (filtros.asignaturas?.length) consulta = consulta.in('asignatura_id', filtros.asignaturas)
     if (filtros.periodo) consulta = consulta.eq('periodo', filtros.periodo)
+    if (filtros.estudianteId) consulta = consulta.eq('estudiante_id', filtros.estudianteId)
     const { data, error } = await consulta.order('estudiante_id').order('asignatura_id')
       .order('periodo').order('competencia').range(desde, desde + pagina - 1)
     if (error || !data) throw new Error('No se pudieron cargar las notas vigentes. No se hicieron cambios.')

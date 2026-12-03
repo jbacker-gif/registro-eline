@@ -1,9 +1,10 @@
 'use client'
 
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { asignaturasDeSeccion, resolverAsignaturaDeCelda, type AsignaturaNotas } from '../../../lib/asignaturas-notas'
 import { anoEscolarCerrado } from '../../../lib/ano-escolar'
 import { supabase } from '../../../lib/supabase'
+import { plantillaNotas } from '../../../lib/plantillas-docente'
 import { CsvRow, getCsvValue, readCsvFile } from '../../../lib/csv'
 import { claveNota, guardarNotasSeguras, leerNotasSeguras, valorNota, type CambioNota, type CeldaNota } from '../../../lib/notas-seguras'
 
@@ -290,6 +291,7 @@ export default function CalificacionesMasivas() {
 
   if (cargando) return <div className="p-10 text-center text-sm font-medium text-slate-500">Cargando carga masiva...</div>
   if (!seccionId) return <div className="p-10 text-center text-sm font-semibold text-slate-500">Selecciona una sección en el Panel de Control.</div>
+  const plantilla = plantillaNotas(asignaturas)
 
   const resumenItems = [
     ['Notas listas', resumen.aplicadas, 'text-slate-950'],
@@ -328,16 +330,13 @@ export default function CalificacionesMasivas() {
               >
                 {periodos.map(item => <option key={item} value={item}>Período {item.replace('P', '')}</option>)}
               </select>
-              <a
-                href={'data:text/csv;charset=utf-8,' + encodeURIComponent(
-                  ['numero_orden', 'sigerd_id', 'nombres', 'apellidos',
-                    ...asignaturas.flatMap(a => ['c1', 'c2', 'c3'].map(c => a.aliases[0] + '_' + c))].join(';') + '\r\n'
-                )}
+              {plantilla && <a
+                href={plantilla}
                 download="plantilla_calificaciones.csv"
-                className="inline-flex h-10 items-center justify-center rounded-md border border-slate-300 bg-white px-4 text-sm font-semibold text-slate-700 transition hover:border-blue-300 hover:text-blue-700"
+                className="inline-flex min-h-11 items-center justify-center rounded-md border border-slate-300 bg-white px-4 py-2 text-center text-sm font-semibold text-slate-700 transition hover:border-blue-300 hover:text-blue-700"
               >
                 Descargar plantilla
-              </a>
+              </a>}
               <input type="file" accept=".csv" ref={archivoCsvRef} onChange={importarCSV} className="hidden" />
               <button
                 disabled={soloLectura || guardando || importando} onClick={() => {

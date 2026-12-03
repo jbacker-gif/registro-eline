@@ -2,6 +2,8 @@
 
 import { useEffect, useMemo, useState } from 'react'
 import { supabase } from '../../../lib/supabase'
+import { asignaturasDeSeccion, canonizarNotasParaInforme, ConflictoNotaInforme, type AsignaturaNotas } from '../../../lib/asignaturas-notas'
+import { leerNotasSeguras } from '../../../lib/notas-seguras'
 
 import { descargarRegistroExcel } from '../../../lib/registro-excel'
 
@@ -26,6 +28,7 @@ type Estudiante = {
 type Seccion = {
   id: string
   grado?: string | null
+  nivel?: string | null
   identificador?: string | null
   ano_escolar?: string | null
   tanda?: string | null
@@ -45,10 +48,7 @@ type Colegio = {
   regional_educacion?: string | null
 }
 
-type Asignatura = {
-  id: string
-  nombre: string
-}
+type Asignatura = AsignaturaNotas
 
 type RegistroAsistencia = {
   estudiante_id: string
@@ -357,6 +357,8 @@ const obtenerSituacion = (resultados: ResultadoArea[]): string => {
 
 export default function ResumenAnual() {
   const [vista, setVista] = useState<VistaResumen>('asistencia')
+  const [verHoja, setVerHoja] = useState(false)
+  const [estudianteConsulta, setEstudianteConsulta] = useState('')
   const [cargando, setCargando] = useState(true)
   const [mensaje, setMensaje] = useState({ texto: '', tipo: '' })
   const [seccionId, setSeccionId] = useState<string | null>(null)
@@ -394,7 +396,10 @@ export default function ResumenAnual() {
         .eq('id', secId)
         .eq('user_id', session.user.id)
         .single()
-      if (seccionError) throw seccionError
+      if (seccionError || !seccion?.ano_escolar) {
+        setMensaje({ texto: 'No se pudo confirmar la sección y su año escolar. No se generarán informes.', tipo: 'error' })
+        return
+      }
 
       const rangoSeccion = obtenerRangoAnoEscolar(seccion?.ano_escolar)
       setInfoSeccion(seccion)
@@ -425,6 +430,9 @@ export default function ResumenAnual() {
       if (bloqueadosError) throw bloqueadosError
       if (asignaturasError) throw asignaturasError
 
+      const materias = asignaturasDeSeccion(listaAsignaturas || [], {
+        grado: seccion.grado || '', nivel: seccion.nivel,
+      })
       const [asistencia, notas] = await Promise.all([
         cargarTodosLosRegistros<RegistroAsistencia>(() =>
           supabase
@@ -436,23 +444,21 @@ export default function ResumenAnual() {
             .lte('fecha', rangoSeccion.fechaFin)
             .order('fecha', { ascending: true }) as unknown as ConsultaPaginada<RegistroAsistencia>
         ),
-        cargarTodosLosRegistros<Calificacion>(() =>
-          supabase
-            .from('calificaciones')
-            .select('estudiante_id, asignatura_id, periodo, competencia, nota')
-            .eq('seccion_id', secId)
-            .eq('user_id', session.user.id)
-            .order('asignatura_id', { ascending: true })
-            .order('estudiante_id', { ascending: true }) as unknown as ConsultaPaginada<Calificacion>
-        ),
+        materias.length ? leerNotasSeguras(supabase, secId, session.user.id, seccion.ano_escolar, {
+          asignaturas: materias.flatMap(materia => materia.ids),
+        }) : Promise.resolve(new Map<string, number | null>()),
       ])
+      const notasInforme = canonizarNotasParaInforme(materias, notas)
 
       setInfoPerfil(perfil || null)
       setEstudiantes((listaEstudiantes || []) as Estudiante[])
       setRegistrosAsistencia(asistencia)
       setDiasBloqueados((bloqueados || []).map((dia: { fecha: string }) => normalizarFechaISO(dia.fecha)))
-      setAsignaturas((listaAsignaturas || []) as Asignatura[])
-      setCalificaciones(notas)
+      setAsignaturas(materias)
+      setCalificaciones(Array.from(notasInforme, ([clave, nota]) => {
+        const [estudiante_id, asignatura_id, periodo, competencia] = JSON.parse(clave) as [string, string, string, string]
+        return { estudiante_id, asignatura_id, periodo, competencia, nota }
+      }))
 
       const colegioRelacionado = perfil?.colegio_id || (listaEstudiantes || [])[0]?.colegio_id
       if (colegioRelacionado) {
@@ -464,7 +470,8 @@ export default function ResumenAnual() {
       }
     } catch (error) {
       console.error(error)
-      setMensaje({ texto: 'No se pudo cargar el resumen anual.', tipo: 'error' })
+      setMensaje({ texto: error instanceof ConflictoNotaInforme ? error.message :
+        'No se pudo cargar el resumen anual. No se generarán informes incompletos.', tipo: 'error' })
     } finally {
       setCargando(false)
     }
@@ -540,25 +547,25 @@ export default function ResumenAnual() {
   if (!seccionId) return <div className="p-10 text-center text-slate-500 font-bold w-full">Por favor selecciona una seccion en el Panel de Control.</div>
 
   return (
-    <div className="h-full overflow-y-auto bg-slate-100">
+    <div className="h-full overflow-y-auto bg-slate-100 print:h-auto print:overflow-visible print:bg-white">
       <div className="mx-auto max-w-[1800px] p-4 md:p-8 print:p-0">
         <div className="mb-6 flex flex-col justify-between gap-4 md:flex-row md:items-end print:hidden">
           <div>
-            <p className="text-xs font-black uppercase tracking-[0.25em] text-slate-400">Modulo oficial</p>
-            <h1 className="mt-1 text-2xl font-black tracking-tight text-slate-800">Resumen anual y Sabana</h1>
+            <p className="text-sm font-semibold text-blue-800">Registro oficial</p>
+            <h1 className="mt-1 text-2xl font-bold tracking-tight text-slate-950">Resumen anual y sábana</h1>
             <p className="mt-1 text-sm font-medium text-slate-500">
               {infoSeccion ? `${infoSeccion.grado} "${infoSeccion.identificador}" ${infoSeccion.tanda ? `(${infoSeccion.tanda})` : ''} | ${rango.texto}` : 'Resumen oficial de seccion'}
             </p>
           </div>
-          <div className="flex flex-col gap-2 sm:flex-row">
-            <div className="inline-flex rounded-lg border border-slate-200 bg-white p-1 shadow-sm">
-              <button onClick={() => setVista('asistencia')} className={`rounded-md px-4 py-2 text-sm font-bold transition ${vista === 'asistencia' ? 'bg-slate-900 text-white' : 'text-slate-600 hover:bg-slate-50'}`}>
+          <div className="flex flex-wrap gap-2">
+            <div className="flex w-full flex-wrap gap-1 rounded-lg border border-slate-200 bg-white p-1 shadow-sm sm:w-auto" role="group" aria-label="Vista del resumen">
+              <button type="button" aria-pressed={vista === 'asistencia'} onClick={() => setVista('asistencia')} className={`min-h-11 flex-1 rounded-md px-3 py-2 text-sm font-semibold transition ${vista === 'asistencia' ? 'bg-blue-700 text-white' : 'text-slate-600 hover:bg-slate-50'}`}>
                 Asistencia anual
               </button>
-              <button onClick={() => setVista('sabana')} className={`rounded-md px-4 py-2 text-sm font-bold transition ${vista === 'sabana' ? 'bg-slate-900 text-white' : 'text-slate-600 hover:bg-slate-50'}`}>
-                Sabana
+              <button type="button" aria-pressed={vista === 'sabana'} onClick={() => setVista('sabana')} className={`min-h-11 flex-1 rounded-md px-3 py-2 text-sm font-semibold transition ${vista === 'sabana' ? 'bg-blue-700 text-white' : 'text-slate-600 hover:bg-slate-50'}`}>
+                Sábana
               </button>
-              <button onClick={() => setVista('resumen-final')} className={`rounded-md px-4 py-2 text-sm font-bold transition ${vista === 'resumen-final' ? 'bg-slate-900 text-white' : 'text-slate-600 hover:bg-slate-50'}`}>
+              <button type="button" aria-pressed={vista === 'resumen-final'} onClick={() => setVista('resumen-final')} className={`min-h-11 flex-1 rounded-md px-3 py-2 text-sm font-semibold transition ${vista === 'resumen-final' ? 'bg-blue-700 text-white' : 'text-slate-600 hover:bg-slate-50'}`}>
                 Resumen final
               </button>
             </div>
@@ -571,16 +578,12 @@ export default function ResumenAnual() {
                   JSON.stringify([nota.asignatura_id, nota.estudiante_id, nota.periodo, nota.competencia]),
                   nota.nota,
                 ]))
-                const idsConNotas = new Set(calificaciones.map(nota => nota.asignatura_id))
-                const materias = asignaturas.filter(materia =>
-                  idsConNotas.has(materia.id) || areasSabana.some(area => coincideAsignatura(area, materia))
-                )
                 descargarRegistroExcel(
                   `Registro-${infoSeccion.grado}-${infoSeccion.identificador ?? ''}-${infoSeccion.ano_escolar ?? ''}`,
                   [['N.º', 'Nombre y apellido', 'Estado'], ...estudiantes.map(alumno => [
                     alumno.numero_orden ?? null, obtenerNombreEstudiante(alumno), alumno.estado ?? '',
                   ])],
-                  materias.map(materia => ({
+                  asignaturas.map(materia => ({
                     nombre: materia.nombre,
                     filas: [
                       ['N.º', 'Nombre y apellido', ...periodos.flatMap(periodo =>
@@ -604,18 +607,69 @@ export default function ResumenAnual() {
             >
               Descargar Excel
             </button>
-            <button onClick={() => window.print()} className="rounded-lg bg-blue-600 px-5 py-2.5 text-sm font-bold text-white shadow-sm transition hover:bg-blue-700">
+            <button type="button" disabled={!infoSeccion || mensaje.tipo === 'error'} onClick={() => window.print()} className="rounded-lg bg-blue-600 px-5 py-2.5 text-sm font-bold text-white shadow-sm transition hover:bg-blue-700 disabled:opacity-50">
               Imprimir
             </button>
           </div>
         </div>
 
         {mensaje.texto && (
-          <div className="mb-6 rounded-lg border border-red-200 bg-red-50 p-4 text-sm font-semibold text-red-700 print:hidden">
+          <div role="alert" className="mb-6 rounded-lg border border-red-200 bg-red-50 p-4 text-sm font-semibold text-red-700 print:hidden">
             {mensaje.texto}
           </div>
         )}
 
+        {mensaje.tipo !== 'error' && <>
+        <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 bg-white p-4 xl:hidden print:hidden">
+          <p className="text-sm text-slate-700">{verHoja ? 'Hoja oficial: desliza la tabla para ver todas las columnas.' : 'Consulta los resultados de un estudiante sin desplazar la tabla.'}</p>
+          <button type="button" onClick={() => setVerHoja(!verHoja)} className="min-h-11 rounded-lg border border-slate-300 px-3 text-sm font-semibold text-slate-800 hover:bg-slate-50 focus-visible:outline-2 focus-visible:outline-blue-700">
+            {verHoja ? 'Volver a consulta' : 'Ver hoja oficial'}
+          </button>
+        </div>
+        {!verHoja && (
+          <section className="rounded-xl border border-slate-200 bg-white p-4 xl:hidden print:hidden" aria-labelledby="consulta-resumen">
+            <h2 id="consulta-resumen" className="text-lg font-bold text-slate-950">Consulta por estudiante</h2>
+            {resumenAsistencia.estudiantesResumen.length ? (() => {
+              const alumno = resumenAsistencia.estudiantesResumen.find(item => item.estudiante.id === estudianteConsulta)
+                ?? resumenAsistencia.estudiantesResumen[0]
+              return <>
+                <label htmlFor="resumen-estudiante" className="mt-3 block text-sm font-semibold text-slate-800">Estudiante</label>
+                <select id="resumen-estudiante" value={alumno.estudiante.id} onChange={e => setEstudianteConsulta(e.target.value)}
+                  className="mt-1 block min-h-11 w-full min-w-0 rounded-lg border border-slate-300 bg-white px-3 text-base">
+                  {resumenAsistencia.estudiantesResumen.map(item => <option key={item.estudiante.id} value={item.estudiante.id}>
+                    {item.estudiante.numero_orden}. {obtenerNombreEstudiante(item.estudiante)}
+                  </option>)}
+                </select>
+                {esEstudianteRetirado(alumno.estudiante) && <p className="mt-2 text-sm text-amber-900">Estudiante retirado</p>}
+                {vista === 'asistencia' ? (
+                  <dl className="mt-4 grid grid-cols-2 gap-2 text-sm sm:grid-cols-4">
+                    {([
+                      ['Asistencias', alumno.anual.asistencia], ['Ausencias', alumno.anual.ausencia],
+                      ['Tardanzas', alumno.anual.tardanza], ['Excusas', alumno.anual.excusa],
+                      ['Asistencia', alumno.porcentajeAsistencia + '%'], ['Ausencia', alumno.porcentajeAusencia + '%'],
+                    ] as const).map(([nombre, valor]) => <div key={nombre} className="rounded-lg bg-slate-50 p-3">
+                      <dt className="text-slate-700">{nombre}</dt><dd className="font-semibold text-slate-950">{valor}</dd>
+                    </div>)}
+                  </dl>
+                ) : (
+                  <ul className="mt-4 grid gap-2 sm:grid-cols-2">
+                    {areasSabana.map(area => {
+                      const resultado = calcularArea(area, asignaturas, calificaciones, alumno.estudiante.id, infoSeccion?.grado)
+                      return <li key={area.key} className="rounded-lg border border-slate-200 p-3">
+                        <p className="font-semibold text-slate-950">{area.nombre}</p>
+                        <p className="mt-1 text-sm text-slate-700">Final: {resultado.finalArea ?? 'Sin nota'}</p>
+                        {vista === 'resumen-final' && <p className="mt-1 text-sm text-slate-600">
+                          C1: {resultado.finalesCompetencia.C1 ?? '—'} · C2: {resultado.finalesCompetencia.C2 ?? '—'} · C3: {resultado.finalesCompetencia.C3 ?? '—'}
+                        </p>}
+                      </li>
+                    })}
+                  </ul>
+                )}
+              </>
+            })() : <p className="mt-2 text-sm text-slate-600">No hay estudiantes que mostrar.</p>}
+          </section>
+        )}
+        <div className={verHoja ? undefined : 'hidden xl:block print:block'}>
         {vista === 'asistencia' ? (
           <ResumenAsistenciaOficial
             infoSeccion={infoSeccion}
@@ -646,6 +700,8 @@ export default function ResumenAnual() {
             rangoTexto={rango.texto}
           />
         )}
+        </div>
+        </>}
       </div>
 
       <style jsx global>{`
@@ -749,17 +805,34 @@ export default function ResumenAnual() {
 
           .print-page {
             width: 100%;
-            min-height: 7.85in;
+            min-height: 0;
             margin: 0;
             padding: 0;
+            overflow: visible !important;
             box-shadow: none !important;
-            break-after: page;
-            page-break-after: always;
           }
 
-          .print-page:last-child {
-            break-after: auto;
-            page-break-after: auto;
+          .official-table {
+            min-width: 0 !important;
+            width: 100% !important;
+          }
+
+          .official-table thead {
+            display: table-header-group;
+          }
+
+          .official-table tr {
+            break-inside: avoid;
+          }
+
+          .official-table th:first-child.w-10 { width: 25px; }
+          .official-table th.w-56,
+          .official-table th.w-64 { width: 18%; }
+          .official-table th.w-28 { width: 11%; }
+
+          .official-table th,
+          .official-table td {
+            overflow-wrap: anywhere;
           }
 
           .official-table th {
@@ -768,8 +841,9 @@ export default function ResumenAnual() {
           }
 
           .official-table td {
-            font-size: 12px;
-            height: 18px;
+            font-size: 9px;
+            line-height: 1.15;
+            height: 14px;
             padding: 2px;
           }
 
