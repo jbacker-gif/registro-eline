@@ -93,6 +93,9 @@ const preguntas = [
   },
 ]
 
+const direccionADSP = 'Calle José Dolores Alfonseca #5, Ciudad Universitaria, Santo Domingo, D. N.'
+const comoLlegarADSP = 'https://www.waze.com/es-419/live-map/directions/do/distrito-nacional/santo-domingo/ad-soluciones-profesionales?to=place.ChIJxcME43dipY4RTARr4vs7LO4'
+
 const canalesContacto = [
   {
     titulo: 'WhatsApp',
@@ -106,8 +109,9 @@ const canalesContacto = [
   },
   {
     titulo: 'Dirección',
-    valor: 'Dr. Dolores Alfonseca, #5, Distrito Nacional, Ciudad Universitaria',
-    href: null,
+    valor: direccionADSP,
+    href: comoLlegarADSP,
+    accion: 'Cómo llegar',
   },
   {
     titulo: 'Redes sociales',
@@ -568,12 +572,19 @@ export default function HomeInstitucional() {
                 {canalesContacto.map((canal) => (
                   <div key={canal.titulo} className="border-b border-r border-[#e3e5ea] p-5">
                     <p className="mb-2 font-sans text-[10px] uppercase tracking-[0.16em] text-[#087e68]">{canal.titulo}</p>
-                    {canal.href ? (
+                    {canal.accion ? (
+                      <>
+                        <p className="text-[14px] font-semibold text-[#142037]">{canal.valor}</p>
+                        <a href={canal.href} target="_blank" rel="noopener noreferrer"
+                          aria-label="Cómo llegar a AD Soluciones Profesionales en Waze"
+                          className="mt-2 inline-flex min-h-11 items-center gap-2 rounded-full bg-[#e0eee8] px-4 py-2 text-sm font-semibold text-[#087e68] transition-colors hover:bg-[#087e68] hover:text-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#087e68]">
+                          {canal.accion} <ArrowIcon />
+                        </a>
+                      </>
+                    ) : (
                       <a href={canal.href} target="_blank" rel="noreferrer" className="text-[14px] font-semibold text-[#142037] underline-offset-4 hover:underline">
                         {canal.valor}
                       </a>
-                    ) : (
-                      <p className="text-[14px] font-semibold text-[#142037]">{canal.valor}</p>
                     )}
                   </div>
                 ))}
@@ -678,7 +689,7 @@ export default function HomeInstitucional() {
             <p className="mb-2 font-sans text-[12px] text-white/70">Tel/WhatsApp (849) 629-7248 · info@adsp.com.do · @adsp_rd</p>
             <p className="font-sans text-[10px] uppercase tracking-[0.14em] text-white/50">Desarrollado por AD Soluciones Profesionales</p>
             <p className="mt-1 font-sans text-[10px] text-white/30">
-              &copy; {new Date().getFullYear()} ADSP S.R.L. Dr. Dolores Alfonseca, #5, Distrito Nacional, Ciudad Universitaria.
+              &copy; {new Date().getFullYear()} ADSP S.R.L. {direccionADSP}
             </p>
           </div>
         </div>
