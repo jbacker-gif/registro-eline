@@ -1,6 +1,7 @@
 'use client'
 
 import { useEffect, useMemo, useRef, useState } from 'react'
+import Link from 'next/link'
 import { supabase } from '../../../lib/supabase'
 
 type Periodo = 'P1' | 'P2' | 'P3' | 'P4'
@@ -19,13 +20,14 @@ const usd = (n:number) => 'USD ' + n.toFixed(8)
 const num = (n:number) => Math.round(n).toLocaleString('es-DO')
 const tope = 120
 
-export default function GeneracionMasivaIA({ alumnos,userId,deshabilitado,onBusy,onReview,onDone }: {
-  alumnos: Alumno[]; userId: string | null; deshabilitado: boolean;
-  onBusy:(b:boolean)=>void; onReview:(id:string,p:Periodo)=>void; onDone:()=>void
+export default function GeneracionMasivaIA({ alumnos,userId,seccionInicial,periodoInicial,deshabilitado,onBusy,onReview,onDone,onContextChange }: {
+  alumnos: Alumno[]; userId: string | null; seccionInicial: string; periodoInicial: Periodo; deshabilitado: boolean;
+  onBusy:(b:boolean)=>void; onReview:(id:string,p:Periodo)=>void; onDone:()=>void;
+  onContextChange:(c:{seccionId:string;grado:string;identificador:string;periodo:Periodo}|null)=>void
 }) {
   const [secciones,setSecciones] = useState<Seccion[]>([])
   const [seccionId,setSeccionId] = useState('')
-  const [periodos,setPeriodos] = useState<Periodo[]>(['P1'])
+  const [periodos,setPeriodos] = useState<Periodo[]>([periodoInicial])
   const [seleccion,setSeleccion] = useState<string[]>([])
   const [existentes,setExistentes] = useState<Record<string,string>>({})
   const [config,setConfig] = useState<Config|null>(null)
@@ -47,6 +49,10 @@ export default function GeneracionMasivaIA({ alumnos,userId,deshabilitado,onBusy
   const ids = [...new Set(alumnos.map(a=>a.seccion_id).filter((id):id is string=>Boolean(id)))].sort().join(',')
   const alumnosSeccion = useMemo(()=>alumnos.filter(a=>a.seccion_id===seccionId),[alumnos,seccionId])
   const seccion = secciones.find(s=>s.id===seccionId)
+  const periodoRevision = periodos[0] || periodoInicial
+  useEffect(() => {
+    onContextChange(seccion ? { seccionId: seccion.id, grado: seccion.grado, identificador: seccion.identificador, periodo: periodoRevision } : null)
+  }, [onContextChange, periodoRevision, seccion])
   useEffect(()=>{
     let activo=true
     setSecciones([]);setSeccionId('');setCargando(true);setError('')
@@ -56,10 +62,10 @@ export default function GeneracionMasivaIA({ alumnos,userId,deshabilitado,onBusy
       if(!activo)return
       if(error){setError('No fue posible consultar las secciones.');setCargando(false);return}
       const lista=(data||[]) as Seccion[]
-      setSecciones(lista);setSeccionId(lista.length===1?lista[0].id:'');setCargando(false)
+      setSecciones(lista);setSeccionId(lista.find(s=>s.id===seccionInicial)?.id||(lista.length===1?lista[0].id:''));setCargando(false)
     })()
     return()=>{activo=false}
-  },[userId,ids])
+  },[userId,ids,seccionInicial])
   const claveAlumnos = alumnosSeccion.map(a=>a.id).sort().join(',')
   useEffect(()=>{
     setSeleccion(claveAlumnos?claveAlumnos.split(','):[])
@@ -97,6 +103,9 @@ export default function GeneracionMasivaIA({ alumnos,userId,deshabilitado,onBusy
   const conservadas = seleccion.length*periodos.length-tareas.length
   const bloqueado=deshabilitado||ejecutando
   const guardadas=resultados.filter(r=>r.estado==='guardada').length
+  const primerPeriodoParaRevisar = resultados.find(r=>r.estado==='guardada')?.tarea.periodo || periodoRevision
+  const hrefRevision = '/dashboard/boletines/revision-ia?' + new URLSearchParams({ seccion_id: seccionId, periodo: primerPeriodoParaRevisar }).toString()
+
   const omitidas=resultados.filter(r=>r.estado==='omitida').length
   const fallidas=resultados.filter(r=>r.estado==='error').length
   const referenciasOk=new Set(resultados.filter(r=>r.estado==='guardada'&&r.referencia).map(r=>r.referencia))
@@ -153,8 +162,8 @@ export default function GeneracionMasivaIA({ alumnos,userId,deshabilitado,onBusy
   }
   if(!userId||(!cargando&&secciones.length===0&&!error))return null
   return <section className="mt-4 rounded-xl border border-violet-200 bg-white p-4 shadow-sm print:hidden">
-    <h2 className="text-lg font-black text-slate-800">Generación masiva de observaciones P1–P4</h2>
-    <p className="mt-1 text-sm text-slate-600">Crea sugerencias solo para períodos sin observaciones. Se procesan de una en una; ninguna se aprueba automáticamente.</p>
+    <h2 className="text-lg font-black text-slate-800">Generar sugerencias para la sección</h2>
+    <p className="mt-1 text-sm text-slate-600">Elige el período. ELINE prepara solo las observaciones que faltan. Tú decides cuáles aprobar.</p>
     {cargando?<p className="mt-3 text-sm">Consultando secciones…</p>:<>
       <div className="mt-3 flex flex-wrap items-end gap-3">
         <label className="flex-1 text-sm font-semibold">Sección<select disabled={bloqueado} value={seccionId} onChange={e=>{setSeccionId(e.target.value);setResultados([]);setMediciones([]);setTotal(0);setMensaje('')}} className="mt-1 block w-full rounded-lg border border-slate-300 p-2"><option value="">Selecciona una sección</option>{secciones.map(s=><option key={s.id} value={s.id}>{s.grado} · {s.identificador} · {s.ano_escolar} · {s.tanda}</option>)}</select></label>
@@ -162,18 +171,25 @@ export default function GeneracionMasivaIA({ alumnos,userId,deshabilitado,onBusy
       </div>
       {seccion&&<>
         <div className="mt-4 flex flex-wrap gap-3">{PERIODOS.map(p=><label key={p} className="flex items-center gap-2 rounded-md border border-slate-200 px-3 py-2 text-sm font-semibold"><input type="checkbox" checked={periodos.includes(p)} disabled={bloqueado} onChange={e=>setPeriodos(prev=>e.target.checked?[...prev,p]:prev.filter(x=>x!==p))}/>{p}</label>)}</div>
-        <div className="mt-3 flex items-center justify-between"><p className="text-sm font-semibold">{seleccion.length} de {alumnosSeccion.length} estudiantes</p><button type="button" disabled={bloqueado} onClick={()=>setSeleccion(seleccion.length===alumnosSeccion.length?[]:alumnosSeccion.map(a=>a.id))} className="text-sm font-semibold text-violet-700 disabled:opacity-50">{seleccion.length===alumnosSeccion.length?'Quitar selección':'Seleccionar todos'}</button></div>
-        <div className="mt-2 max-h-56 overflow-auto rounded-lg border border-slate-200">{alumnosSeccion.map(a=><label key={a.id} className="flex items-center gap-2 border-b border-slate-100 px-3 py-2 text-sm"><input type="checkbox" checked={seleccion.includes(a.id)} disabled={bloqueado} onChange={e=>setSeleccion(prev=>e.target.checked?[...prev,a.id]:prev.filter(id=>id!==a.id))}/><span className="flex-1">{a.numero_orden}. {nombre(a)}</span><span className="text-xs text-slate-500">{PERIODOS.filter(p=>periodos.includes(p)&&existentes[clave(a.id,p)]).length} existentes</span></label>)}</div>
-        <div className="mt-4 grid grid-cols-2 gap-3 text-sm sm:grid-cols-4">
-          <div><p className="text-slate-500">Nuevas posibles</p><strong>{listo?tareas.length:'—'}</strong></div>
-          <div><p className="text-slate-500">Conservadas</p><strong>{listo?conservadas:'—'}</strong></div>
-          <div><p className="text-slate-500">Tokens estimados</p><strong>{listo&&muestra?num(tareas.length*muestra.tokens):'Sin muestra'}</strong></div>
-          <div><p className="text-slate-500">Costo orientativo</p><strong>{listo&&muestra?.costo!=null?usd(tareas.length*muestra.costo):'Sin estimar'}</strong></div>
+        <details className="mt-3 rounded-lg border border-slate-200">
+          <summary className="min-h-11 cursor-pointer px-3 py-2.5 text-sm font-semibold text-slate-800">{seleccion.length} de {alumnosSeccion.length} estudiantes · cambiar selección</summary>
+          <div className="border-t border-slate-200 px-3 py-2">
+            <button type="button" disabled={bloqueado} onClick={()=>setSeleccion(seleccion.length===alumnosSeccion.length?[]:alumnosSeccion.map(a=>a.id))} className="min-h-10 text-sm font-semibold text-violet-700 disabled:opacity-50">{seleccion.length===alumnosSeccion.length?'Quitar selección':'Seleccionar todos'}</button>
+            <div className="mt-1 max-h-56 overflow-auto rounded-lg border border-slate-200">{alumnosSeccion.map(a=><label key={a.id} className="flex min-h-11 items-center gap-2 border-b border-slate-100 px-3 py-2 text-sm"><input type="checkbox" checked={seleccion.includes(a.id)} disabled={bloqueado} onChange={e=>setSeleccion(prev=>e.target.checked?[...prev,a.id]:prev.filter(id=>id!==a.id))}/><span className="flex-1">{a.numero_orden}. {nombre(a)}</span><span className="text-xs text-slate-600">{PERIODOS.filter(p=>periodos.includes(p)&&existentes[clave(a.id,p)]).length} existentes</span></label>)}</div>
+          </div>
+        </details>
+        <div className="mt-3 grid grid-cols-2 gap-2 text-sm sm:grid-cols-3">
+          <div><p className="text-slate-600">Nuevas posibles</p><strong>{listo?tareas.length:'—'}</strong></div>
+          <div><p className="text-slate-600">Se conservan</p><strong>{listo?conservadas:'—'}</strong></div>
+          <div><p className="text-slate-600">Costo orientativo</p><strong>{listo&&muestra?.costo!=null?usd(tareas.length*muestra.costo):'Sin estimar'}</strong></div>
         </div>
-        {config&&<p className="mt-3 text-xs text-slate-600">{NOMBRES[config.proveedor]} · {config.modelo}. {muestra?'Estimación basada en '+muestra.n+' generaciones medidas; no incluye posibles reintentos.':'Aún no hay muestra de consumo para este modelo.'} Los períodos sin evidencia suficiente se omitirán. Máximo {tope} solicitudes iniciales por lote.</p>}
-        <div className="mt-4 flex flex-wrap gap-2"><button type="button" onClick={()=>void iniciar()} disabled={bloqueado||!listo||!tareas.length||tareas.length>tope} className="rounded-lg bg-violet-700 px-4 py-2.5 text-sm font-bold text-white disabled:opacity-50">Generar {listo?tareas.length:0} observaciones</button>{ejecutando&&<button type="button" onClick={()=>{stop.current=true;setMensaje('Se detendrá después de la solicitud actual.')}} className="rounded-lg border border-rose-300 px-4 py-2 text-sm font-semibold text-rose-700">Detener lote</button>}</div>
+        {config&&<details className="mt-2 text-xs text-slate-600">
+          <summary className="cursor-pointer py-1 font-semibold">Detalles de consumo · {NOMBRES[config.proveedor]}</summary>
+          <p className="mt-1">{config.modelo} · Tokens estimados: {listo&&muestra?num(tareas.length*muestra.tokens):'Sin muestra'}. {muestra?'Basado en '+muestra.n+' generaciones medidas; excluye posibles reintentos.':'Aún no hay mediciones para este modelo.'} Se omiten períodos con evidencia insuficiente. Máximo {tope} solicitudes iniciales por lote.</p>
+        </details>}
+        <div className="mt-4 flex flex-wrap gap-2"><button type="button" onClick={()=>void iniciar()} disabled={bloqueado||!listo||!tareas.length||tareas.length>tope} className="rounded-lg bg-violet-700 px-4 py-2.5 text-sm font-bold text-white disabled:opacity-50">Generar {listo?tareas.length:0} {listo&&tareas.length===1?'observación':'observaciones'}</button>{ejecutando&&<button type="button" onClick={()=>{stop.current=true;setMensaje('Se detendrá después de la solicitud actual.')}} className="rounded-lg border border-rose-300 px-4 py-2 text-sm font-semibold text-rose-700">Detener lote</button>}</div>
         {tareas.length>tope&&<p className="mt-2 text-sm text-amber-700">Selecciona menos estudiantes o períodos para no superar {tope} solicitudes.</p>}
-        {total>0&&<div className="mt-4 border-t pt-3"><p className="text-sm font-semibold" role="status">{resultados.length} / {total} procesadas · {guardadas} guardadas · {omitidas} omitidas · {fallidas} errores</p><progress className="mt-2 h-3 w-full" value={resultados.length} max={total}/>{actual&&<p className="text-sm text-slate-600">{actual}</p>}{mensaje&&<p className="mt-2 text-sm text-slate-700">{mensaje}</p>}
+        {total>0&&<div className="mt-4 border-t pt-3"><p className="text-sm font-semibold" role="status">{resultados.length} / {total} procesadas · {guardadas} guardadas · {omitidas} omitidas · {fallidas} errores</p><progress aria-label="Progreso de generación" className="mt-2 h-3 w-full" value={resultados.length} max={total}/>{!bloqueado&&guardadas>0&&<Link href={hrefRevision} className="mt-3 inline-flex min-h-11 items-center rounded-lg bg-violet-700 px-4 py-2 text-sm font-bold text-white">Revisar borradores · {primerPeriodoParaRevisar}</Link>}{actual&&<p className="text-sm text-slate-600">{actual}</p>}{mensaje&&<p className="mt-2 text-sm text-slate-700">{mensaje}</p>}
           {medidasOk.length>0&&<div className="mt-3 grid gap-2 text-sm sm:grid-cols-3"><div>Mediciones exitosas: <strong>{medidasOk.length}</strong></div><div>Promedio tokens: <strong>{num(medidasOk.reduce((n,r)=>n+Number(r.total_tokens),0)/medidasOk.length)}</strong></div><div>Costo medido del lote: <strong>{costoMedido.length?usd(costoMedido.reduce((n,r)=>n+Number(r.costo_estimado_usd),0)):'Sin estimar'}</strong><p className="text-xs text-slate-500">{costoMedido.length} de {mediciones.length} intentos identificados con costo estimado.</p></div></div>}
           <div className="mt-3 max-h-64 overflow-auto rounded border border-slate-200">{resultados.map(r=><div key={clave(r.tarea.alumno.id,r.tarea.periodo)} className="flex flex-wrap items-center gap-2 border-b p-2 text-xs"><strong>{nombre(r.tarea.alumno)} · {r.tarea.periodo}</strong><span className="flex-1">{r.estado}: {r.mensaje}</span>{r.estado==='guardada'&&<button type="button" disabled={bloqueado} onClick={()=>onReview(r.tarea.alumno.id,r.tarea.periodo)} className="font-semibold text-violet-700 disabled:opacity-50">Revisar</button>}</div>)}</div>
         </div>}

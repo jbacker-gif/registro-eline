@@ -105,6 +105,19 @@ export default function RevisionIA() {
     return f.obs?.estado===filtro
   })
   const modificadas=observaciones.filter(o=>borradores[o.id]!==undefined&&borradores[o.id]!==texto(o))
+  useEffect(() => {
+    if (!ocupado && modificadas.length === 0) return
+    const antesDeNavegar = (e: Event) => {
+      if (ocupado || !window.confirm('Hay ediciones sin guardar. ¿Salir?')) e.preventDefault()
+    }
+    const antesDeCerrar = (e: BeforeUnloadEvent) => { e.preventDefault(); e.returnValue = true }
+    window.addEventListener('eline:antes-navegar', antesDeNavegar)
+    window.addEventListener('beforeunload', antesDeCerrar)
+    return () => {
+      window.removeEventListener('eline:antes-navegar', antesDeNavegar)
+      window.removeEventListener('beforeunload', antesDeCerrar)
+    }
+  }, [ocupado, modificadas.length])
   const bloqueado=ocupado||consultando||!listo||cerrado
   const guardar=async(items:{obs:Observacion;contenido:string}[],accion:Accion,reabrir=false)=>{
     if(bloqueo.current||bloqueado||!seccion||!userId||!items.length)return
@@ -160,7 +173,9 @@ export default function RevisionIA() {
     if(modificadas.length&&!window.confirm('Hay ediciones sin guardar. ¿Actualizar y descartarlas?'))return
     setMensaje('');setRevision(v=>v+1)
   }
-  const volver='/dashboard/boletines'+(seccionId?'?seccion_id='+encodeURIComponent(seccionId):'')
+  const parametrosVolver=new URLSearchParams({periodo})
+  if(seccionId)parametrosVolver.set('seccion_id',seccionId)
+  const volver='/dashboard/boletines?'+parametrosVolver.toString()
   const cuentas={pendientes:filas.filter(f=>pendiente(f.obs)).length,aprobadas:filas.filter(f=>f.obs?.estado==='aprobada').length,sin:filas.filter(f=>!f.obs).length,rechazadas:filas.filter(f=>f.obs?.estado==='rechazada').length}
   const marcadas=visibles.filter(f=>f.obs&&seleccion.includes(f.obs.id)&&pendiente(f.obs)).length
   return <main className="mx-auto max-w-6xl px-4 py-7 md:px-8">

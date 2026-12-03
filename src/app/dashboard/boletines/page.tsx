@@ -292,6 +292,8 @@ export default function GeneradorBoletines() {
   const [observacionCargada, setObservacionCargada] = useState('')
   const [errorBoletin, setErrorBoletin] = useState('')
   const [periodoIA, setPeriodoIA] = useState<Periodo>('P1')
+  const [contextoInicial, setContextoInicial] = useState<{ seccionId: string; periodo: Periodo }>({ seccionId: '', periodo: 'P1' })
+  const [contextoLote, setContextoLote] = useState<{ seccionId: string; grado: string; identificador: string; periodo: Periodo } | null>(null)
   const [observacionIA, setObservacionIA] = useState('')
   const [estadoObservacionIA, setEstadoObservacionIA] = useState('')
   const [mensajeIA, setMensajeIA] = useState('')
@@ -310,6 +312,10 @@ export default function GeneradorBoletines() {
 
         const params = new URLSearchParams(window.location.search)
         const seccionId = params.get('seccion_id') || localStorage.getItem('ultimaSeccionActiva')
+        const solicitado = params.get('periodo') as Periodo
+        const periodo = periodos.includes(solicitado) ? solicitado : 'P1'
+        setContextoInicial({ seccionId: seccionId || '', periodo })
+        setPeriodoIA(periodo)
 
         let consulta = supabase
           .from('estudiantes')
@@ -351,6 +357,17 @@ export default function GeneradorBoletines() {
     ? [estudianteSeleccionado, seccionIA.id, seccionIA.ano_escolar, periodoIA].join('|') : ''
   const observacionLista = Boolean(claveObservacion && observacionCargada === claveObservacion)
   const ocupadoIA = generandoIA || guardandoIA || loteActivo
+  useEffect(() => {
+    if (!ocupadoIA) return
+    const antesDeNavegar = (e: Event) => e.preventDefault()
+    const antesDeCerrar = (e: BeforeUnloadEvent) => { e.preventDefault(); e.returnValue = true }
+    window.addEventListener('eline:antes-navegar', antesDeNavegar)
+    window.addEventListener('beforeunload', antesDeCerrar)
+    return () => {
+      window.removeEventListener('eline:antes-navegar', antesDeNavegar)
+      window.removeEventListener('beforeunload', antesDeCerrar)
+    }
+  }, [ocupadoIA])
 
   useEffect(() => {
     let vigente = true
@@ -788,19 +805,60 @@ export default function GeneradorBoletines() {
   if (cargando) return <div className="p-10 text-center text-slate-500 font-medium">Cargando base de datos...</div>
 
   const gradoActual = obtenerGradoBoletin(infoSeccion?.grado)
-  const gradoTitulo = etiquetaGrado[gradoActual]
+  const gradoSeccion = contextoLote?.grado || infoSeccion?.grado
+  const tituloSeccion = gradoSeccion && etiquetaGrado[gradoSeccion]
+    ? etiquetaGrado[gradoSeccion] + (contextoLote?.identificador ? ' · Sección ' + contextoLote.identificador : '')
+    : 'Nivel Primario'
+  const seccionRevision = contextoLote?.seccionId || seccionIA?.id || contextoInicial.seccionId
+  const periodoRevision = contextoLote?.periodo || periodoIA
+  const paramsRevision = new URLSearchParams({ periodo: periodoRevision })
+  if (seccionRevision) paramsRevision.set('seccion_id', seccionRevision)
+  const hrefRevision = '/dashboard/boletines/revision-ia?' + paramsRevision.toString()
+  const impedirDuranteLote = (e: React.MouseEvent<HTMLAnchorElement>) => {
+    if (ocupadoIA || cargandoBoletin) e.preventDefault()
+  }
 
   return (
     <div className="min-h-full bg-slate-100 p-6 text-slate-900 print:bg-white print:p-0">
       <div className="mx-auto mb-6 max-w-5xl print:hidden">
         <h1 className="text-2xl font-black text-slate-800">Boletines oficiales</h1>
-        <p className="mt-1 text-sm text-slate-500">
-          Formato oficial para {gradoTitulo.toLowerCase()} del Nivel Primario. Los campos vacios se imprimen como lineas para completar.
+        <p className="mt-1 text-sm text-slate-600">Prepara los boletines con el formato oficial del MINERD. Solo se imprime el texto que el docente haya aprobado.</p>
+        <p className="mt-3 rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm font-semibold text-slate-800">
+          {tituloSeccion} <span aria-hidden="true">·</span> Período de trabajo: {periodoRevision}
         </p>
 
-        <div className="mt-5 flex flex-col gap-3 rounded-lg border border-slate-200 bg-white p-4 shadow-sm md:flex-row md:items-center">
-          <label className="text-sm font-bold text-slate-700">Seleccionar estudiante</label>
-          <select
+        <nav aria-label="Pasos para preparar boletines" className="mt-3 grid grid-cols-1 gap-2 sm:grid-cols-3">
+          <a href="#generar-observaciones" className="flex min-h-11 items-center rounded-lg bg-violet-700 px-3 py-2.5 text-sm font-bold text-white hover:bg-violet-800">1. Generar sugerencias</a>
+          <Link href={hrefRevision} onClick={impedirDuranteLote} aria-disabled={ocupadoIA || cargandoBoletin} className="flex min-h-11 items-center rounded-lg border border-violet-300 bg-white px-3 py-2.5 text-sm font-bold text-violet-800 aria-disabled:opacity-50">2. Revisar observaciones</Link>
+          <a href="#imprimir-boletines" className="flex min-h-11 items-center rounded-lg border border-slate-300 bg-white px-3 py-2.5 text-sm font-bold text-slate-800">3. Preparar e imprimir</a>
+        </nav>
+
+        <div id="generar-observaciones" className="scroll-mt-16">
+          <GeneracionMasivaIA
+            alumnos={estudiantesActivos}
+            userId={userId}
+            seccionInicial={contextoInicial.seccionId}
+            periodoInicial={contextoInicial.periodo}
+            deshabilitado={generandoIA || guardandoIA || cargandoBoletin}
+            onBusy={setLoteActivo}
+            onDone={() => { setRevisionObservacion(v => v + 1) }}
+            onContextChange={setContextoLote}
+            onReview={(id, periodo) => {
+              setModoSeccionCompleta(false)
+              setBoletinesSeccion([])
+              setEstudianteSeleccionado(id)
+              setPeriodoIA(periodo)
+              setRevisionObservacion(v => v + 1)
+            }}
+          />
+        </div>
+
+        <section id="imprimir-boletines" aria-labelledby="titulo-imprimir-boletines" className="mt-5 scroll-mt-16 rounded-lg border border-slate-200 bg-white p-4 shadow-sm">
+          <h2 id="titulo-imprimir-boletines" className="text-lg font-black text-slate-800">Preparar e imprimir</h2>
+          <p className="mt-1 text-sm text-slate-600">Elige un estudiante o prepara todos los boletines de la sección activa.</p>
+          <div className="mt-3 flex flex-col gap-3 md:flex-row md:items-center">
+          <label htmlFor="estudiante-boletin" className="text-sm font-bold text-slate-700">Seleccionar estudiante</label>
+          <select id="estudiante-boletin"
             className="min-h-11 flex-1 rounded-md border border-slate-300 bg-white px-3 text-sm outline-none focus:ring-2 focus:ring-blue-500"
             value={estudianteSeleccionado}
             disabled={cargandoBoletin || ocupadoIA}
@@ -827,7 +885,7 @@ export default function GeneradorBoletines() {
               disabled={cargandoBoletin || ocupadoIA}
               className="rounded-md bg-blue-600 px-5 py-2.5 text-sm font-bold text-white transition-colors hover:bg-blue-700 disabled:cursor-not-allowed disabled:bg-blue-300"
             >
-              Preparar seccion completa
+              Preparar sección completa
             </button>
           )}
           {modoSeccionCompleta && boletinesSeccion.length > 0 && (
@@ -836,10 +894,11 @@ export default function GeneradorBoletines() {
               disabled={!boletinListo}
               className="rounded-md bg-slate-900 px-5 py-2.5 text-sm font-bold text-white transition-colors hover:bg-slate-700"
             >
-              Imprimir seccion
+              Imprimir sección
             </button>
           )}
-        </div>
+          </div>
+        </section>
         {estudiantes.length > 0 && estudiantesActivos.length === 0 && (
           <div className="mt-3 rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm font-semibold text-amber-800">
             No hay estudiantes activos disponibles para generar boletines.
@@ -858,35 +917,15 @@ export default function GeneradorBoletines() {
           </div>
         )}
 
-        <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-violet-200 bg-white p-4 shadow-sm">
-          <div><h2 className="font-bold text-slate-800">Revisión y aprobación por lote</h2><p className="text-sm text-slate-600">Consulta, edita y aprueba observaciones de toda la sección sin consumir créditos IA.</p></div>
-          <Link href={'/dashboard/boletines/revision-ia' + (seccionIA?.id ? '?seccion_id=' + encodeURIComponent(seccionIA.id) + '&periodo=' + periodoIA : '')}
-            onClick={e => { if (ocupadoIA || cargandoBoletin) e.preventDefault() }}
-            aria-disabled={ocupadoIA || cargandoBoletin}
-            className="rounded-lg bg-violet-700 px-4 py-2.5 text-sm font-bold text-white aria-disabled:opacity-50">Revisar observaciones de la sección</Link>
-        </div>
-
-        <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-violet-200 bg-white p-4 shadow-sm">
-          <div><h2 className="font-bold text-slate-800">Informes de portada · 3.º a 6.º</h2><p className="text-sm text-slate-600">Observaciones generales acumulativas y condición final, con aprobación docente.</p></div>
-          <Link href={'/dashboard/boletines/informes-ia'+(seccionIA?.id?'?seccion_id='+encodeURIComponent(seccionIA.id):'')}
-            onClick={e=>{if(ocupadoIA||cargandoBoletin)e.preventDefault()}} aria-disabled={ocupadoIA||cargandoBoletin}
-            className="rounded-lg bg-violet-700 px-4 py-2.5 text-sm font-bold text-white aria-disabled:opacity-50">Generar y revisar informes de portada</Link>
-        </div>
-
-        <GeneracionMasivaIA
-          alumnos={estudiantesActivos}
-          userId={userId}
-          deshabilitado={generandoIA || guardandoIA || cargandoBoletin}
-          onBusy={setLoteActivo}
-          onDone={() => { setRevisionObservacion(v => v + 1) }}
-          onReview={(id, periodo) => {
-            setModoSeccionCompleta(false)
-            setBoletinesSeccion([])
-            setEstudianteSeleccionado(id)
-            setPeriodoIA(periodo)
-            setRevisionObservacion(v => v + 1)
-          }}
-        />
+        <details className="mt-4 rounded-xl border border-violet-200 bg-white p-4 shadow-sm">
+          <summary className="min-h-10 cursor-pointer font-bold text-slate-800">Más opciones: informes de portada de 3.º a 6.º</summary>
+          <p className="mt-2 text-sm text-slate-600">Observaciones acumulativas y condición final, con aprobación docente.</p>
+          <Link href={'/dashboard/boletines/informes-ia' + (seccionRevision ? '?seccion_id=' + encodeURIComponent(seccionRevision) : '')}
+            onClick={impedirDuranteLote} aria-disabled={ocupadoIA || cargandoBoletin}
+            className="mt-3 inline-flex min-h-11 items-center rounded-lg bg-violet-700 px-4 py-2 text-sm font-bold text-white aria-disabled:opacity-50">
+            Generar y revisar informes de portada
+          </Link>
+        </details>
 
         {estudianteSeleccionado && (
           <div className="mt-4 rounded-xl border border-violet-200 bg-white p-4 shadow-sm">

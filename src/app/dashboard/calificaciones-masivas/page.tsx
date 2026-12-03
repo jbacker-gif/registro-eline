@@ -4,6 +4,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { anoEscolarCerrado } from '../../../lib/ano-escolar'
 import { supabase } from '../../../lib/supabase'
 import { CsvRow, getCsvValue, readCsvFile } from '../../../lib/csv'
+import { claveNota, guardarNotasSeguras, leerNotasSeguras, valorNota, type CambioNota, type CeldaNota } from '../../../lib/notas-seguras'
 
 type Periodo = 'P1' | 'P2' | 'P3' | 'P4'
 
@@ -20,22 +21,13 @@ type Asignatura = {
   nombre: string
 }
 
-type NotaPendiente = {
-  estudiante_id: string
-  seccion_id: string
-  user_id: string
-  asignatura_id: string
-  periodo: Periodo
-  competencia: string
-  nota: number
-}
-
 type VistaPrevia = {
   estudiante: string
   numero: number
   asignatura: string
   competencia: string
   nota: number
+  anterior?: number | null
 }
 
 const periodos: Periodo[] = ['P1', 'P2', 'P3', 'P4']
@@ -93,28 +85,23 @@ const extraerColumnaNota = (columna: string) => {
   }
 }
 
-const validarNota = (valor: string) => {
-  if (!valor.trim()) return null
-  const numero = Number(valor.replace(',', '.'))
-  if (!Number.isFinite(numero) || numero < 0 || numero > 100) return undefined
-  return numero
-}
-
 export default function CalificacionesMasivas() {
   const archivoCsvRef = useRef<HTMLInputElement>(null)
   const [cargando, setCargando] = useState(true)
   const [guardando, setGuardando] = useState(false)
+  const [importando, setImportando] = useState(false)
+  const operacionActiva = useRef(false)
   const [mensaje, setMensaje] = useState({ texto: '', tipo: '' })
   const [periodo, setPeriodo] = useState<Periodo>('P1')
   const [seccionId, setSeccionId] = useState<string | null>(null)
   const [userId, setUserId] = useState<string | null>(null)
-  const [infoSeccion, setInfoSeccion] = useState<any>(null)
+  const [infoSeccion, setInfoSeccion] = useState<{ grado: string; identificador: string; tanda: string | null; ano_escolar: string | null } | null>(null)
   const anoCerrado = anoEscolarCerrado(infoSeccion?.ano_escolar)
+  const soloLectura = anoCerrado || !infoSeccion?.ano_escolar
   const [estudiantes, setEstudiantes] = useState<Estudiante[]>([])
   const [asignaturas, setAsignaturas] = useState<Asignatura[]>([])
-  const [notasPendientes, setNotasPendientes] = useState<NotaPendiente[]>([])
+  const [notasPendientes, setNotasPendientes] = useState<CambioNota[]>([])
   const [vistaPrevia, setVistaPrevia] = useState<VistaPrevia[]>([])
-  const [asignaturasIncluidas, setAsignaturasIncluidas] = useState<string[]>([])
   const [resumen, setResumen] = useState({
     aplicadas: 0,
     celdasVacias: 0,
@@ -122,6 +109,7 @@ export default function CalificacionesMasivas() {
     columnaInvalida: 0,
     notaInvalida: 0,
     retirados: 0,
+    iguales: 0,
   })
 
   const asignaturasConAliases = useMemo(() => (
@@ -150,45 +138,64 @@ export default function CalificacionesMasivas() {
       setUserId(session.user.id)
 
       const [
-        { data: secData },
-        { data: listaEstudiantes },
-        { data: listaAsignaturas },
+        { data: secData, error: errorSeccion },
+        { data: listaEstudiantes, error: errorEstudiantes },
+        { data: listaAsignaturas, error: errorAsignaturas },
       ] = await Promise.all([
         supabase.from('secciones').select('*').eq('id', secId).eq('user_id', session.user.id).single(),
         supabase.from('estudiantes').select('id, numero_orden, sigerd_id, nombre_completo, estado').eq('seccion_id', secId).eq('user_id', session.user.id).order('numero_orden', { ascending: true }),
         supabase.from('asignaturas').select('id, nombre').order('nombre', { ascending: true }),
       ])
 
-      if (!secData) {
+      if (errorSeccion || !secData) {
         setMensaje({ texto: 'No tienes permisos para acceder a esta sección.', tipo: 'error' })
         return
       }
 
+      if (errorEstudiantes || errorAsignaturas) {
+        setMensaje({ texto: 'No se pudieron cargar estudiantes o asignaturas. No se puede importar la matriz.', tipo: 'error' })
+        return
+      }
       setInfoSeccion(secData)
       setEstudiantes((listaEstudiantes || []) as Estudiante[])
       setAsignaturas((listaAsignaturas || []) as Asignatura[])
-    } catch (error) {
+    } catch {
       setMensaje({ texto: 'Error al cargar la carga masiva de calificaciones.', tipo: 'error' })
     } finally {
       setCargando(false)
     }
   }
 
+  useEffect(() => {
+    if (!notasPendientes.length) return
+    const proteger = (e: BeforeUnloadEvent) => { e.preventDefault(); e.returnValue = '' }
+    const protegerNavegacion = (e: Event) => {
+      if (e.defaultPrevented || !window.confirm('Hay notas sin guardar. ¿Salir y descartar estos cambios?')) e.preventDefault()
+    }
+    window.addEventListener('beforeunload', proteger)
+    window.addEventListener('eline:antes-navegar', protegerNavegacion)
+    return () => {
+      window.removeEventListener('beforeunload', proteger)
+      window.removeEventListener('eline:antes-navegar', protegerNavegacion)
+    }
+  }, [notasPendientes.length])
+
   const limpiarImportacion = () => {
     setNotasPendientes([])
     setVistaPrevia([])
-    setAsignaturasIncluidas([])
-    setResumen({ aplicadas: 0, celdasVacias: 0, sinEstudiante: 0, columnaInvalida: 0, notaInvalida: 0, retirados: 0 })
+    setResumen({ aplicadas: 0, celdasVacias: 0, sinEstudiante: 0, columnaInvalida: 0, notaInvalida: 0, retirados: 0, iguales: 0 })
   }
 
   const buscarAsignatura = (alias: string) =>
     asignaturasConAliases.find(item => item.aliases.has(alias))?.asignatura || null
 
   const importarCSV = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    if (anoCerrado) return
+    if (soloLectura || operacionActiva.current) return
     const file = e.target.files?.[0]
-    if (!file || !seccionId || !userId) return
+    if (!file || !seccionId || !userId || !infoSeccion?.ano_escolar) return
 
+    operacionActiva.current = true
+    setImportando(true)
     try {
       const filas = await readCsvFile(file)
       const estudiantesPorNumero = new Map(estudiantes.map(est => [Number(est.numero_orden), est]))
@@ -197,8 +204,7 @@ export default function CalificacionesMasivas() {
           .filter(est => est.sigerd_id)
           .map(est => [String(est.sigerd_id).trim(), est])
       )
-      const nuevasNotas: NotaPendiente[] = []
-      const nuevaVista: VistaPrevia[] = []
+      const candidatas = new Map<string, { celda: CeldaNota; nota: number; vista: VistaPrevia }>()
       const asignaturasSet = new Set<string>()
       const nuevoResumen = {
         aplicadas: 0,
@@ -207,21 +213,22 @@ export default function CalificacionesMasivas() {
         columnaInvalida: 0,
         notaInvalida: 0,
         retirados: 0,
+        iguales: 0,
       }
 
       filas.forEach((row: CsvRow) => {
-        const numero = Number(getCsvValue(row, ['numero_orden', 'numero_de_orden', 'no_orden', 'no_lista', 'numero_lista', 'numero', 'orden']))
+        const numero = getCsvValue(row, ['numero_orden', 'numero_de_orden', 'no_orden', 'no_lista', 'numero_lista', 'numero', 'orden']).trim()
         const sigerd = getCsvValue(row, ['sigerd_id', 'id_sigerd', 'sigerd']).trim()
-        const estudiante = sigerd && estudiantesPorSigerd.has(sigerd)
-          ? estudiantesPorSigerd.get(sigerd)
-          : estudiantesPorNumero.get(numero)
+        const porNumero = numero ? estudiantesPorNumero.get(Number(numero)) : undefined
+        const porSigerd = sigerd ? estudiantesPorSigerd.get(sigerd) : undefined
+        const estudiante = sigerd ? porSigerd : porNumero
 
-        if (!estudiante) {
+        if (!estudiante || (sigerd && numero && estudiante.id !== porNumero?.id)) {
           nuevoResumen.sinEstudiante++
           return
         }
 
-        if (estudiante.estado === 'Retirado') {
+        if ((estudiante.estado ?? '').trim().toLowerCase() === 'retirado') {
           nuevoResumen.retirados++
           return
         }
@@ -229,7 +236,7 @@ export default function CalificacionesMasivas() {
         Object.entries(row).forEach(([columna, valor]) => {
           if (columnasIdentidad.includes(columna)) return
 
-          const nota = validarNota(valor)
+          const nota = valorNota(valor)
           if (nota === null) {
             nuevoResumen.celdasVacias++
             return
@@ -248,72 +255,69 @@ export default function CalificacionesMasivas() {
             return
           }
 
-          nuevasNotas.push({
+          const celda = {
             estudiante_id: estudiante.id,
-            seccion_id: seccionId,
-            user_id: userId,
             asignatura_id: asignatura.id,
             periodo,
             competencia: datosColumna.competencia,
-            nota,
-          })
-          asignaturasSet.add(asignatura.id)
-          if (nuevaVista.length < 40) {
-            nuevaVista.push({
-              estudiante: estudiante.nombre_completo,
-              numero: estudiante.numero_orden,
-              asignatura: asignatura.nombre,
-              competencia: datosColumna.competencia,
-              nota,
-            })
           }
-          nuevoResumen.aplicadas++
+          const clave = claveNota(celda)
+          if (candidatas.has(clave)) throw new Error('El CSV incluye una nota repetida para el mismo estudiante, asignatura y competencia.')
+          candidatas.set(clave, { celda, nota, vista: {
+            estudiante: estudiante.nombre_completo,
+            numero: estudiante.numero_orden,
+            asignatura: asignatura.nombre,
+            competencia: datosColumna.competencia,
+            nota,
+          } })
+          asignaturasSet.add(asignatura.id)
         })
       })
 
-      setNotasPendientes(nuevasNotas)
+      const nuevas: CambioNota[] = []
+      const nuevaVista: VistaPrevia[] = []
+      if (candidatas.size) {
+        const base = await leerNotasSeguras(supabase, seccionId, userId, infoSeccion.ano_escolar, { asignaturas: Array.from(asignaturasSet), periodo })
+        for (const [clave, { celda, nota, vista }] of candidatas) {
+          const anterior = base.get(clave) ?? null
+          if (nota === anterior) { nuevoResumen.iguales++; continue }
+          nuevas.push({ ...celda, nota_esperada: anterior, nueva_nota: nota })
+          if (nuevaVista.length < 40) nuevaVista.push({ ...vista, anterior })
+        }
+      }
+
+      nuevoResumen.aplicadas = nuevas.length
+      setNotasPendientes(nuevas)
       setVistaPrevia(nuevaVista)
-      setAsignaturasIncluidas(Array.from(asignaturasSet))
       setResumen(nuevoResumen)
       setMensaje({
-        texto: `Matriz leída: ${nuevoResumen.aplicadas} notas listas para guardar. Columnas inválidas: ${nuevoResumen.columnaInvalida}. Notas inválidas: ${nuevoResumen.notaInvalida}.`,
-        tipo: nuevoResumen.aplicadas > 0 ? 'exito' : 'error',
+        texto: `CSV leído: ${nuevas.length} cambios; ${nuevoResumen.iguales} notas iguales. Las celdas vacías no se modificarán.`,
+        tipo: 'exito',
       })
-    } catch (error) {
-      limpiarImportacion()
-      setMensaje({ texto: 'Error al importar la matriz. Revisa el archivo CSV.', tipo: 'error' })
+    } catch (causa) {
+      setMensaje({ texto: causa instanceof Error ? causa.message : 'No se pudo leer el CSV. No se hicieron cambios.', tipo: 'error' })
     } finally {
+      operacionActiva.current = false
+      setImportando(false)
       if (archivoCsvRef.current) archivoCsvRef.current.value = ''
     }
   }
 
   const guardarNotas = async () => {
-    if (anoCerrado) return
-    if (!seccionId || !userId || notasPendientes.length === 0 || asignaturasIncluidas.length === 0) return
+    if (soloLectura || operacionActiva.current || !seccionId || !infoSeccion?.ano_escolar || !notasPendientes.length) return
+    if (!window.confirm(`¿Guardar ${notasPendientes.length} cambio(s) de ${periodo}? Solo se actualizarán las notas válidas incluidas en este CSV. Las demás se conservarán.`)) return
 
-    if (!window.confirm(`¿Confirmas guardar ${notasPendientes.length} notas del período ${periodo}?`)) return
-
+    operacionActiva.current = true
     setGuardando(true)
-    setMensaje({ texto: 'Guardando calificaciones masivas...', tipo: 'info' })
+    setMensaje({ texto: 'Guardando los cambios del CSV…', tipo: 'info' })
     try {
-      const { error: deleteError } = await supabase
-        .from('calificaciones')
-        .delete()
-        .eq('seccion_id', seccionId)
-        .eq('user_id', userId)
-        .eq('periodo', periodo)
-        .in('asignatura_id', asignaturasIncluidas)
-
-      if (deleteError) throw deleteError
-
-      const { error: insertError } = await supabase.from('calificaciones').insert(notasPendientes)
-      if (insertError) throw insertError
-
-      setMensaje({ texto: `Calificaciones guardadas: ${notasPendientes.length} notas del período ${periodo}.`, tipo: 'exito' })
+      await guardarNotasSeguras(supabase, seccionId, infoSeccion.ano_escolar, notasPendientes)
+      setMensaje({ texto: `Cambios guardados: ${notasPendientes.length} notas de ${periodo}. Las demás se conservaron.`, tipo: 'exito' })
       limpiarImportacion()
-    } catch (error) {
-      setMensaje({ texto: 'Error al guardar las calificaciones masivas.', tipo: 'error' })
+    } catch (causa) {
+      setMensaje({ texto: causa instanceof Error ? causa.message : 'No se pudo guardar; la vista previa sigue disponible.', tipo: 'error' })
     } finally {
+      operacionActiva.current = false
       setGuardando(false)
     }
   }
@@ -328,6 +332,7 @@ export default function CalificacionesMasivas() {
     ['Columnas inválidas', resumen.columnaInvalida, 'text-red-700'],
     ['Notas inválidas', resumen.notaInvalida, 'text-red-700'],
     ['Retirados', resumen.retirados, 'text-slate-700'],
+    ['Sin cambios', resumen.iguales, 'text-slate-700'],
   ] as const
 
   return (
@@ -337,16 +342,19 @@ export default function CalificacionesMasivas() {
           <div className="flex flex-col gap-5 lg:flex-row lg:items-end lg:justify-between">
             <div>
               <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">Calificaciones</p>
-              <h1 className="mt-1 text-2xl font-semibold tracking-tight text-slate-950">Carga masiva de notas</h1>
-              {anoCerrado && <p className="mt-1 text-sm font-semibold text-amber-800">Año escolar inactivo · Solo lectura</p>}
+              <h1 className="mt-1 text-2xl font-semibold tracking-tight text-slate-950">Importar notas desde CSV</h1>
+              {soloLectura && <p className="mt-1 text-sm font-semibold text-amber-800">Año escolar {anoCerrado ? 'cerrado' : 'no identificado'} · Solo lectura</p>}
               <p className="mt-2 text-sm text-slate-500">
-                {infoSeccion?.grado} "{infoSeccion?.identificador}" {infoSeccion?.tanda ? `(${infoSeccion.tanda})` : ''}
+                {infoSeccion?.grado} {infoSeccion?.identificador} {infoSeccion?.tanda ? `(${infoSeccion.tanda})` : ''}
               </p>
             </div>
             <div className="grid gap-3 sm:grid-cols-[150px_1fr_1fr]">
               <select
                 value={periodo}
+                aria-label="Período del archivo"
+                disabled={guardando || importando}
                 onChange={(e) => {
+                  if (notasPendientes.length && !window.confirm('¿Cambiar de período y descartar esta vista previa?')) return
                   setPeriodo(e.target.value as Periodo)
                   limpiarImportacion()
                 }}
@@ -363,22 +371,28 @@ export default function CalificacionesMasivas() {
               </a>
               <input type="file" accept=".csv" ref={archivoCsvRef} onChange={importarCSV} className="hidden" />
               <button
-                disabled={anoCerrado} onClick={() => archivoCsvRef.current?.click()}
+                disabled={soloLectura || guardando || importando} onClick={() => {
+                  if (!notasPendientes.length || window.confirm('¿Importar otro CSV y reemplazar la vista previa?')) archivoCsvRef.current?.click()
+                }}
                 className="h-10 rounded-md bg-slate-900 px-4 text-sm font-semibold text-white transition hover:bg-slate-700"
               >
-                Importar matriz
+                {importando ? 'Leyendo CSV…' : 'Elegir archivo CSV'}
               </button>
             </div>
           </div>
+          <a className="mt-3 inline-block text-sm font-semibold text-blue-800 underline" href={'/dashboard/calificaciones?seccion_id=' + encodeURIComponent(seccionId)}
+            onClick={ev => { if (operacionActiva.current) ev.preventDefault() }}>
+            Prefiero digitar notas
+          </a>
         </header>
 
         {mensaje.texto && (
-          <div className={`mb-5 rounded-md border p-4 text-sm font-semibold ${mensaje.tipo === 'error' ? 'border-red-200 bg-red-50 text-red-700' : mensaje.tipo === 'exito' ? 'border-emerald-200 bg-emerald-50 text-emerald-700' : 'border-blue-200 bg-blue-50 text-blue-700'}`}>
+          <div role={mensaje.tipo === 'error' ? 'alert' : 'status'} className={`mb-5 rounded-md border p-4 text-sm font-semibold ${mensaje.tipo === 'error' ? 'border-red-200 bg-red-50 text-red-700' : mensaje.tipo === 'exito' ? 'border-emerald-200 bg-emerald-50 text-emerald-700' : 'border-blue-200 bg-blue-50 text-blue-700'}`}>
             {mensaje.texto}
           </div>
         )}
 
-        <section className="mb-5 grid gap-3 sm:grid-cols-2 lg:grid-cols-6">
+        <section className="mb-5 grid gap-3 grid-cols-2 sm:grid-cols-3 lg:grid-cols-7">
           {resumenItems.map(([label, value, tone]) => (
             <div key={label} className="rounded-lg border border-slate-200 bg-white p-4 shadow-sm">
               <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">{label}</p>
@@ -390,24 +404,34 @@ export default function CalificacionesMasivas() {
         <section className="mb-5 grid gap-5 lg:grid-cols-[minmax(0,1fr)_320px]">
           <div className="overflow-hidden rounded-lg border border-slate-200 bg-white shadow-sm">
             <div className="border-b border-slate-200 px-4 py-3">
-              <h2 className="text-sm font-semibold text-slate-950">Vista previa</h2>
+              <h2 className="text-sm font-semibold text-slate-950">Vista previa de cambios</h2>
+              {notasPendientes.length > 40 && <p className="text-xs text-slate-600">Se muestran los primeros 40 de {notasPendientes.length} cambios.</p>}
             </div>
-            <div className="overflow-x-auto">
-              <table className="w-full min-w-[760px] border-collapse text-left text-sm">
+            <div className="md:hidden">
+              {vistaPrevia.length === 0 ? <p className="p-4 text-sm text-slate-600">No hay cambios en la vista previa.</p>
+                : <ul className="divide-y divide-slate-200">{vistaPrevia.map((fila, index) =>
+                  <li key={index} className="p-3 text-sm">
+                    <p className="font-semibold text-slate-900">{fila.numero}. {fila.estudiante}</p>
+                    <p className="text-slate-700">{fila.asignatura} · {fila.competencia}</p>
+                    <p className="font-medium text-blue-900">{fila.anterior ?? 'Sin nota'} → {fila.nota}</p>
+                  </li>)}</ul>}
+            </div>
+            <div className="hidden overflow-x-auto md:block">
+              <table className="w-full min-w-[660px] border-collapse text-left text-sm">
                 <thead className="bg-slate-100 text-xs uppercase tracking-wide text-slate-500">
                   <tr>
                     <th className="px-4 py-3 font-semibold">No.</th>
                     <th className="px-4 py-3 font-semibold">Estudiante</th>
                     <th className="px-4 py-3 font-semibold">Asignatura</th>
                     <th className="px-4 py-3 text-center font-semibold">Competencia</th>
-                    <th className="px-4 py-3 text-center font-semibold">Nota</th>
+                    <th className="px-4 py-3 text-center font-semibold">Anterior → Nueva</th>
                   </tr>
                 </thead>
                 <tbody>
                   {vistaPrevia.length === 0 ? (
                     <tr>
                       <td colSpan={5} className="p-8 text-center text-sm font-medium text-slate-400">
-                        Sin matriz importada.
+                        No hay cambios en la vista previa.
                       </td>
                     </tr>
                   ) : vistaPrevia.map((fila, index) => (
@@ -416,7 +440,7 @@ export default function CalificacionesMasivas() {
                       <td className="border-t border-slate-100 px-4 py-3 font-medium text-slate-900">{fila.estudiante}</td>
                       <td className="border-t border-slate-100 px-4 py-3 text-slate-600">{fila.asignatura}</td>
                       <td className="border-t border-slate-100 px-4 py-3 text-center font-semibold text-blue-700">{fila.competencia}</td>
-                      <td className="border-t border-slate-100 px-4 py-3 text-center font-semibold text-slate-950">{fila.nota}</td>
+                      <td className="border-t border-slate-100 px-4 py-3 text-center font-semibold text-slate-950">{fila.anterior ?? 'Sin nota'} → {fila.nota}</td>
                     </tr>
                   ))}
                 </tbody>
@@ -432,25 +456,25 @@ export default function CalificacionesMasivas() {
               <p>El período activo se aplica a todo el archivo importado.</p>
             </div>
             <div className="mt-5 rounded-md border border-slate-200 bg-slate-50 p-3 text-xs leading-5 text-slate-500">
-              Al guardar, se reemplazan las notas del período seleccionado solo para las asignaturas incluidas en la matriz.
+              Se aplican solo las notas válidas incluidas en el archivo que cambiaron. Las celdas vacías y las demás calificaciones se conservan.
             </div>
           </aside>
         </section>
 
-        <div className="flex flex-col gap-3 sm:flex-row sm:justify-end">
+        <div className="sticky bottom-0 z-20 flex flex-col gap-3 border-t border-slate-300 bg-white p-3 sm:flex-row sm:justify-end">
           <button
             onClick={limpiarImportacion}
-            disabled={anoCerrado || notasPendientes.length === 0 || guardando}
+            disabled={soloLectura || notasPendientes.length === 0 || guardando || importando}
             className="h-10 rounded-md border border-slate-300 bg-white px-4 text-sm font-semibold text-slate-600 transition hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-50"
           >
             Limpiar
           </button>
           <button
             onClick={guardarNotas}
-            disabled={anoCerrado || notasPendientes.length === 0 || guardando}
+            disabled={soloLectura || notasPendientes.length === 0 || guardando || importando}
             className="h-10 rounded-md bg-emerald-600 px-5 text-sm font-semibold text-white transition hover:bg-emerald-700 disabled:cursor-not-allowed disabled:opacity-50"
           >
-            {guardando ? 'Guardando...' : `Guardar ${notasPendientes.length} notas`}
+            {guardando ? 'Guardando…' : `Guardar ${notasPendientes.length} cambios`}
           </button>
         </div>
       </div>

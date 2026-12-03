@@ -9,7 +9,8 @@ const menuItems = [
   { label: 'Inicio', ruta: '/dashboard', clave: 'dashboard', requiereSeccion: false, icono: 'home' },
   { label: 'Asistencia', ruta: '/dashboard/asistencia', clave: 'asistencia', requiereSeccion: true, icono: 'calendar' },
   { label: 'Estudiantes', ruta: '/dashboard/estudiantes', clave: 'estudiantes', requiereSeccion: true, icono: 'users' },
-  { label: 'Carga de notas', ruta: '/dashboard/calificaciones-masivas', clave: 'calificaciones-masivas', requiereSeccion: true, icono: 'upload' },
+  { label: 'Digitar notas', ruta: '/dashboard/calificaciones', clave: 'calificaciones', requiereSeccion: true, icono: 'file' },
+  { label: 'Importar notas (CSV)', ruta: '/dashboard/calificaciones-masivas', clave: 'calificaciones-masivas', requiereSeccion: true, icono: 'upload' },
   { label: 'Resumen', ruta: '/dashboard/resumen', clave: 'resumen', requiereSeccion: true, icono: 'report' },
   { label: 'Boletines', ruta: '/dashboard/boletines', clave: 'boletines', requiereSeccion: true, icono: 'file' },
   { label: 'Plantillas', ruta: '/dashboard/plantillas', clave: 'plantillas', requiereSeccion: false, icono: 'download' },
@@ -51,12 +52,14 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
   }, [router])
 
   const cerrarSesion = async () => {
+    if (!window.dispatchEvent(new Event('eline:antes-navegar', { cancelable: true }))) return
     await supabase.auth.signOut()
     localStorage.removeItem('ultimaSeccionActiva')
     router.push('/')
   }
 
   const navegarConContexto = (ruta: string, requiereSeccion = false) => {
+    if (!window.dispatchEvent(new Event('eline:antes-navegar', { cancelable: true }))) return
     const params = new URLSearchParams(window.location.search)
     const seccionId = params.get('seccion_id') || localStorage.getItem('ultimaSeccionActiva')
 
@@ -116,7 +119,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
 
         <nav className="flex-1 space-y-1 px-3 py-5 mt-14 md:mt-0" aria-label="Navegación principal">
           {menuItems.map((item) => {
-            const activo = pathname === item.ruta || (item.ruta !== '/dashboard' && pathname.includes(item.clave))
+            const activo = pathname === item.ruta || (item.ruta !== '/dashboard' && pathname.startsWith(item.ruta + '/'))
             return (
               <button
                 key={item.ruta}
