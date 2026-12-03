@@ -1,6 +1,7 @@
 'use client'
 
 import { useEffect, useMemo, useRef, useState } from 'react'
+import { asignaturasDeSeccion, resolverAsignaturaDeCelda, type AsignaturaNotas } from '../../../lib/asignaturas-notas'
 import { anoEscolarCerrado } from '../../../lib/ano-escolar'
 import { supabase } from '../../../lib/supabase'
 import { CsvRow, getCsvValue, readCsvFile } from '../../../lib/csv'
@@ -14,11 +15,6 @@ type Estudiante = {
   sigerd_id?: string | null
   nombre_completo: string
   estado?: string | null
-}
-
-type Asignatura = {
-  id: string
-  nombre: string
 }
 
 type VistaPrevia = {
@@ -50,31 +46,6 @@ const columnasIdentidad = [
   'apellidos',
 ]
 
-const normalizarTexto = (valor = '') =>
-  valor
-    .normalize('NFD')
-    .replace(/[\u0300-\u036f]/g, '')
-    .trim()
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, '_')
-    .replace(/^_+|_+$/g, '')
-
-const aliasesBase: Record<string, string[]> = {
-  lengua_espanola: ['lengua', 'espanol', 'espanola', 'lengua_espanola'],
-  matematica: ['matematica', 'matematicas'],
-  ciencias_sociales: ['sociales', 'ciencias_sociales'],
-  ciencias_de_la_naturaleza: ['naturales', 'ciencias_naturales', 'ciencias_de_la_naturaleza'],
-  lenguas_extranjeras_ingles: ['ingles', 'lenguas_extranjeras_ingles'],
-  educacion_fisica: ['educacion_fisica', 'fisica'],
-  formacion_integral_humana_y_religiosa: ['formacion_humana', 'formacion_integral', 'religion', 'f_i_h_r'],
-  educacion_artistica: ['artistica', 'educacion_artistica'],
-}
-
-const crearAliasesAsignatura = (asignatura: Asignatura) => {
-  const nombre = normalizarTexto(asignatura.nombre)
-  return new Set([nombre, ...(aliasesBase[nombre] || [])])
-}
-
 const extraerColumnaNota = (columna: string) => {
   const match = columna.match(/^(.+)_(c[123](?:_rp)?)$/)
   if (!match) return null
@@ -99,7 +70,7 @@ export default function CalificacionesMasivas() {
   const anoCerrado = anoEscolarCerrado(infoSeccion?.ano_escolar)
   const soloLectura = anoCerrado || !infoSeccion?.ano_escolar
   const [estudiantes, setEstudiantes] = useState<Estudiante[]>([])
-  const [asignaturas, setAsignaturas] = useState<Asignatura[]>([])
+  const [asignaturas, setAsignaturas] = useState<AsignaturaNotas[]>([])
   const [notasPendientes, setNotasPendientes] = useState<CambioNota[]>([])
   const [vistaPrevia, setVistaPrevia] = useState<VistaPrevia[]>([])
   const [resumen, setResumen] = useState({
@@ -111,13 +82,6 @@ export default function CalificacionesMasivas() {
     retirados: 0,
     iguales: 0,
   })
-
-  const asignaturasConAliases = useMemo(() => (
-    asignaturas.map(asignatura => ({
-      asignatura,
-      aliases: crearAliasesAsignatura(asignatura),
-    }))
-  ), [asignaturas])
 
   useEffect(() => {
     const params = new URLSearchParams(window.location.search)
@@ -158,7 +122,7 @@ export default function CalificacionesMasivas() {
       }
       setInfoSeccion(secData)
       setEstudiantes((listaEstudiantes || []) as Estudiante[])
-      setAsignaturas((listaAsignaturas || []) as Asignatura[])
+      setAsignaturas(asignaturasDeSeccion(listaAsignaturas ?? [], secData))
     } catch {
       setMensaje({ texto: 'Error al cargar la carga masiva de calificaciones.', tipo: 'error' })
     } finally {
@@ -187,7 +151,7 @@ export default function CalificacionesMasivas() {
   }
 
   const buscarAsignatura = (alias: string) =>
-    asignaturasConAliases.find(item => item.aliases.has(alias))?.asignatura || null
+    asignaturas.find(asignatura => asignatura.aliases.includes(alias)) ?? null
 
   const importarCSV = async (e: React.ChangeEvent<HTMLInputElement>) => {
     if (soloLectura || operacionActiva.current) return
@@ -204,7 +168,7 @@ export default function CalificacionesMasivas() {
           .filter(est => est.sigerd_id)
           .map(est => [String(est.sigerd_id).trim(), est])
       )
-      const candidatas = new Map<string, { celda: CeldaNota; nota: number; vista: VistaPrevia }>()
+      const candidatas = new Map<string, { celda: CeldaNota; asignatura: AsignaturaNotas; nota: number; vista: VistaPrevia }>()
       const asignaturasSet = new Set<string>()
       const nuevoResumen = {
         aplicadas: 0,
@@ -263,14 +227,14 @@ export default function CalificacionesMasivas() {
           }
           const clave = claveNota(celda)
           if (candidatas.has(clave)) throw new Error('El CSV incluye una nota repetida para el mismo estudiante, asignatura y competencia.')
-          candidatas.set(clave, { celda, nota, vista: {
+          candidatas.set(clave, { celda, asignatura, nota, vista: {
             estudiante: estudiante.nombre_completo,
             numero: estudiante.numero_orden,
             asignatura: asignatura.nombre,
             competencia: datosColumna.competencia,
             nota,
           } })
-          asignaturasSet.add(asignatura.id)
+          asignatura.ids.forEach(id => asignaturasSet.add(id))
         })
       })
 
@@ -278,10 +242,12 @@ export default function CalificacionesMasivas() {
       const nuevaVista: VistaPrevia[] = []
       if (candidatas.size) {
         const base = await leerNotasSeguras(supabase, seccionId, userId, infoSeccion.ano_escolar, { asignaturas: Array.from(asignaturasSet), periodo })
-        for (const [clave, { celda, nota, vista }] of candidatas) {
-          const anterior = base.get(clave) ?? null
+        for (const { celda, asignatura, nota, vista } of candidatas.values()) {
+          const asignatura_id = resolverAsignaturaDeCelda(asignatura, id =>
+            base.has(claveNota({ ...celda, asignatura_id: id })))
+          const anterior = base.get(claveNota({ ...celda, asignatura_id })) ?? null
           if (nota === anterior) { nuevoResumen.iguales++; continue }
-          nuevas.push({ ...celda, nota_esperada: anterior, nueva_nota: nota })
+          nuevas.push({ ...celda, asignatura_id, nota_esperada: anterior, nueva_nota: nota })
           if (nuevaVista.length < 40) nuevaVista.push({ ...vista, anterior })
         }
       }
@@ -363,8 +329,11 @@ export default function CalificacionesMasivas() {
                 {periodos.map(item => <option key={item} value={item}>Período {item.replace('P', '')}</option>)}
               </select>
               <a
-                href="/plantillas/plantilla_calificaciones.csv"
-                download
+                href={'data:text/csv;charset=utf-8,' + encodeURIComponent(
+                  ['numero_orden', 'sigerd_id', 'nombres', 'apellidos',
+                    ...asignaturas.flatMap(a => ['c1', 'c2', 'c3'].map(c => a.aliases[0] + '_' + c))].join(';') + '\r\n'
+                )}
+                download="plantilla_calificaciones.csv"
                 className="inline-flex h-10 items-center justify-center rounded-md border border-slate-300 bg-white px-4 text-sm font-semibold text-slate-700 transition hover:border-blue-300 hover:text-blue-700"
               >
                 Descargar plantilla

@@ -1,0 +1,66 @@
+type FilaCatalogo = { id: string; nombre: string }
+type SeccionCurricular = { grado: string; nivel?: string | null }
+export type AsignaturaNotas = { id: string; ids: string[]; nombre: string; aliases: string[] }
+
+export const normalizarAsignatura = (valor: string) => valor.normalize('NFD')
+  .replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '')
+
+// Los siete campos del boletín de Primaria y el Inglés en 4.º–6.º. No se cambia el boletín.
+const areas = [
+  ['Lengua Española', 'Lengua Espanola', 'lengua', 'espanol', 'espanola'],
+  ['Matemática', 'Matematica', 'matematicas'],
+  ['Ciencias Sociales', 'Ciencias Sociales', 'sociales'],
+  ['Ciencias de la Naturaleza', 'Ciencias de la Naturaleza', 'naturales', 'ciencias_naturales'],
+  ['Educación Física', 'Educacion Fisica', 'fisica'],
+  ['Formación Integral, Humana y Religiosa', 'Formacion Integral Humana y Religiosa', 'formacion_humana', 'formacion_integral', 'religion', 'f_i_h_r'],
+  ['Educación Artística', 'Educacion Artistica', 'artistica'],
+  ['Inglés', 'Lenguas Extranjeras (inglés)', 'lenguas_extranjeras', 'lengua_extranjera_ingles', 'idioma_ingles'],
+  ['Francés', 'Lenguas Extranjeras - Frances'],
+  ['Salida Optativa', 'Salida Optativa', 'optativa'],
+] as const
+
+const gradosPrimaria = ['1ro', '2do', '3ro', '4to', '5to', '6to']
+
+export function asignaturasDeSeccion(catalogo: FilaCatalogo[], seccion: SeccionCurricular): AsignaturaNotas[] {
+  // Las secciones de Primaria antiguas pueden no tener nivel. No aplicar su
+  // malla a un nivel distinto que use los mismos nombres ordinales.
+  const primaria = !seccion.nivel || normalizarAsignatura(seccion.nivel) === 'primaria'
+  const grado = gradosPrimaria.indexOf(seccion.grado.trim().toLowerCase())
+  if (primaria && grado < 0) return []
+  const grupos = new Map<string, FilaCatalogo[]>()
+  const definiciones = areas.map(([nombre, preferida, ...alternativas]) => ({
+    nombre, preferida, aliases: [...new Set([nombre, preferida, ...alternativas].map(normalizarAsignatura))],
+  }))
+  for (const fila of catalogo) {
+    const slug = normalizarAsignatura(fila.nombre)
+    const i = definiciones.findIndex(area => area.aliases.includes(slug))
+    if (primaria && (i < 0 || i > (grado < 3 ? 6 : 7))) continue
+    const clave = i < 0 ? slug : definiciones[i].aliases[0]
+    const grupo = grupos.get(clave) ?? []
+    if (!grupo.some(item => item.id === fila.id)) grupo.push(fila)
+    grupos.set(clave, grupo)
+  }
+
+  return [...grupos].map(([clave, filas]) => {
+    const area = definiciones.find(item => item.aliases[0] === clave)
+    // Usar el nombre histórico del boletín, si existe, para celdas aún sin nota.
+    // Las celdas ya existentes conservan su ID real aunque sea de otro alias.
+    const ordenadas = filas.slice().sort((a, b) =>
+      Number(b.nombre === area?.preferida) - Number(a.nombre === area?.preferida)
+      || a.id.localeCompare(b.id))
+    return {
+      id: ordenadas[0].id,
+      ids: ordenadas.map(fila => fila.id),
+      nombre: area?.nombre ?? ordenadas[0].nombre,
+      aliases: area?.aliases ?? [clave],
+    }
+  }).sort((a, b) => a.nombre.localeCompare(b.nombre, 'es'))
+}
+
+export function resolverAsignaturaDeCelda(asignatura: AsignaturaNotas, existe: (id: string) => boolean): string {
+  const conNota = asignatura.ids.filter(existe)
+  if (conNota.length > 1) {
+    throw new Error('Hay notas duplicadas en ' + asignatura.nombre + '. No se cambió ningún dato; contacta a soporte.')
+  }
+  return conNota[0] ?? asignatura.id
+}

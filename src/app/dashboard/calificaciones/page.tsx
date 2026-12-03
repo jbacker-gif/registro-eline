@@ -1,13 +1,13 @@
 'use client'
 
 import { useEffect, useMemo, useRef, useState } from 'react'
+import { asignaturasDeSeccion, normalizarAsignatura, resolverAsignaturaDeCelda, type AsignaturaNotas } from '../../../lib/asignaturas-notas'
 import { anoEscolarCerrado } from '../../../lib/ano-escolar'
 import { supabase } from '../../../lib/supabase'
 import { claveNota, guardarNotasSeguras, leerNotasSeguras, valorNota, type CambioNota, type PeriodoNota } from '../../../lib/notas-seguras'
 
 type Estudiante = { id: string; nombre_completo: string; numero_orden: number; estado: string | null }
-type Seccion = { id: string; grado: string; identificador: string; tanda: string | null; ano_escolar: string | null }
-type Asignatura = { id: string; nombre: string }
+type Seccion = { id: string; grado: string; identificador: string; nivel: string | null; tanda: string | null; ano_escolar: string | null }
 type Borrador = Omit<CambioNota, 'nueva_nota'> & { valor: string; retiroRPAuto?: true; borradorRPAnterior?: string }
 const periodos = ['P1', 'P2', 'P3', 'P4'] as const
 const competencias = ['C1', 'C2', 'C3'] as const
@@ -23,8 +23,8 @@ export default function MatrizCalificaciones() {
   const [error, setError] = useState('')
   const [errorCarga, setErrorCarga] = useState('')
   const [seccion, setSeccion] = useState<Seccion | null>(null)
-  const [asignaturas, setAsignaturas] = useState<Asignatura[]>([])
-  const [asignatura, setAsignatura] = useState<Asignatura | null>(null)
+  const [asignaturas, setAsignaturas] = useState<AsignaturaNotas[]>([])
+  const [asignatura, setAsignatura] = useState<AsignaturaNotas | null>(null)
   const [estudiantes, setEstudiantes] = useState<Estudiante[]>([])
   const [base, setBase] = useState<Map<string, number | null>>(new Map())
   const [borradores, setBorradores] = useState<Record<string, Borrador>>({})
@@ -47,21 +47,28 @@ export default function MatrizCalificaciones() {
         const { data: { session } } = await supabase.auth.getSession()
         if (!secId || !session) throw new Error('Selecciona una sección en Inicio e inicia sesión.')
         const [sec, materias] = await Promise.all([
-          supabase.from('secciones').select('id,grado,identificador,tanda,ano_escolar').eq('id', secId).eq('user_id', session.user.id).single(),
+          supabase.from('secciones').select('id,grado,identificador,nivel,tanda,ano_escolar').eq('id', secId).eq('user_id', session.user.id).single(),
           supabase.from('asignaturas').select('id,nombre').order('nombre'),
         ])
         if (sec.error || !sec.data || materias.error || !materias.data) throw new Error('No se pudo confirmar el acceso a esta sección y sus asignaturas.')
         if (!activo) return
         setSeccion(sec.data as Seccion)
-        setAsignaturas(materias.data as Asignatura[])
+        const disponibles = asignaturasDeSeccion(materias.data, sec.data)
+        setAsignaturas(disponibles)
         if (!materia) return
-        const elegida = (materias.data as Asignatura[]).find(item => item.id === materia || item.nombre === materia)
-        if (!elegida) throw new Error('No se encontró esa asignatura. Selecciona una de la lista.')
+        const elegida = disponibles.find(item => item.ids.includes(materia) || item.aliases.includes(normalizarAsignatura(materia)))
+        if (!elegida) throw new Error('Esa asignatura no está disponible para esta sección. Elige una de la lista.')
         const lista = await supabase.from('estudiantes').select('id,nombre_completo,numero_orden,estado')
           .eq('seccion_id', secId).eq('user_id', session.user.id).order('numero_orden')
         if (lista.error || !lista.data) throw new Error('No se pudo cargar la lista de estudiantes. No se pueden editar notas.')
         if (!sec.data.ano_escolar) throw new Error('No se pudo verificar el año escolar; no se pueden cargar estas notas.')
-        const notas = await leerNotasSeguras(supabase, secId, session.user.id, sec.data.ano_escolar, { asignaturas: [elegida.id] })
+        const notas = await leerNotasSeguras(supabase, secId, session.user.id, sec.data.ano_escolar, { asignaturas: elegida.ids })
+        // No abrir la matriz si la misma celda está guardada bajo dos IDs.
+        for (const clave of notas.keys()) {
+          const [estudiante_id, , periodo, competencia] = JSON.parse(clave)
+          resolverAsignaturaDeCelda(elegida, asignatura_id =>
+            notas.has(claveNota({ estudiante_id, asignatura_id, periodo, competencia })))
+        }
         if (!activo) return
         setAsignatura(elegida)
         setEstudiantes(lista.data as Estudiante[])
@@ -90,8 +97,12 @@ export default function MatrizCalificaciones() {
     }
   }, [entradas.length])
 
-  const datosCelda = (e: Estudiante, periodo: PeriodoNota, competencia: string) =>
-    ({ estudiante_id: e.id, asignatura_id: asignatura?.id ?? '', periodo, competencia })
+  const datosCelda = (e: Estudiante, periodo: PeriodoNota, competencia: string) => {
+    const celda = { estudiante_id: e.id, periodo, competencia }
+    const id = asignatura && resolverAsignaturaDeCelda(asignatura, asignatura_id =>
+      base.has(claveNota({ ...celda, asignatura_id })))
+    return { ...celda, asignatura_id: id ?? '' }
+  }
   const obtener = (e: Estudiante, periodo: PeriodoNota, competencia: string) => {
     const clave = claveNota(datosCelda(e, periodo, competencia))
     return borradores[clave]?.valor ?? String(base.get(clave) ?? '')
@@ -227,6 +238,7 @@ export default function MatrizCalificaciones() {
       {errorCarga && <p role="alert" className="rounded-lg bg-red-50 p-3 text-red-800">{errorCarga}</p>}
       {!asignatura ? <>
         <p className="text-slate-700">Elige una asignatura para registrar las notas por estudiante y período.</p>
+        {!asignaturas.length && !errorCarga && <p role="status">No hay asignaturas configuradas para esta sección.</p>}
         <nav aria-label="Asignaturas" className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
           {asignaturas.map(a => <a key={a.id} className={linkClase} href={ruta + '&asignatura_id=' + encodeURIComponent(a.id)}>{a.nombre}</a>)}
         </nav>
