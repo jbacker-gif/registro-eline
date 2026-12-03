@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from 'react'
 import Image from 'next/image'
-import { hero, eline } from './adsp-photo-assets'
+import { hero } from './adsp-photo-assets'
 import { useRouter } from 'next/navigation'
 import { supabase } from '../lib/supabase'
 import { AvisoAcceso, CampoContrasena, campoAcceso, labelAcceso, principalAcceso, secundarioAcceso } from '../components/acceso-eline-ui'
@@ -469,10 +469,14 @@ export default function HomeInstitucional() {
 
             <div className="grid gap-3">
               <figure className="adsp-reveal overflow-hidden rounded-3xl border border-white/15 bg-[#183347]">
-                <div className="relative aspect-[16/9] overflow-hidden">
-                  <Image src={eline} alt="Imagen promocional ilustrativa de ELINE para docentes" fill unoptimized className="object-cover"/>
-                </div>
-                <figcaption className="px-4 py-3 text-xs text-white/70">Imagen promocional ilustrativa. La interfaz mostrada no es una captura del sistema.</figcaption>
+                <a href="/images/eline/panel-docente-demo.png" target="_blank" rel="noopener noreferrer"
+                  aria-label="Abrir captura del panel docente de ELINE a tamaño completo (nueva pestaña)"
+                  className="block focus-visible:outline-2 focus-visible:outline-offset-[-4px] focus-visible:outline-[#9ce3cc]">
+                  <Image src="/images/eline/panel-docente-demo.png"
+                    alt="Panel docente de ELINE con accesos a Asistencia, Digitar notas y Boletines."
+                    width={1440} height={800} unoptimized className="block h-auto w-full" />
+                </a>
+                <figcaption className="px-4 py-3 text-xs text-white/70">Captura del panel docente de ELINE con datos de demostración.</figcaption>
               </figure>
               {funcionesRegistro.map((item, index) => (
                 <div key={item} className="flex items-center gap-4 rounded-xl border border-white/15 bg-white/5 px-5 py-3 text-white transition-colors hover:bg-white/10">
