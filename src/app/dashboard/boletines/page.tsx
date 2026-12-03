@@ -5,7 +5,7 @@ import { supabase } from '../../../lib/supabase'
 import { asignaturasDeSeccion, canonizarNotasParaInforme, ConflictoNotaInforme, normalizarAsignatura } from '../../../lib/asignaturas-notas'
 import { claveNota, leerNotasSeguras } from '../../../lib/notas-seguras'
 import GeneracionMasivaIA from './generacion-masiva-ia'
-import { admiteInformesPortada } from '../../../lib/contexto-informes'
+import { admiteInformeAvance, admiteInformesPortada, paramsDeAvance } from '../../../lib/contexto-informes'
 import Link from 'next/link'
 
 type Periodo = 'P1' | 'P2' | 'P3' | 'P4'
@@ -76,7 +76,7 @@ type ResumenAsistencia = Record<Periodo, { asistencia: number; ausencia: number;
 
 type ObservacionesAprobadas = Partial<Record<Periodo, string>>
 
-type InformePortada = { periodo: Periodo; tipo: 'observacion_general' | 'condicion_final'; situacion: string | null; observacion_final: string }
+type InformePortada = { periodo: Periodo; tipo: 'observacion_general' | 'condicion_final' | 'informe_avance'; situacion: string | null; observacion_final: string }
 type BoletinGenerado = {
   informesPortada: InformePortada[]
   observacionesAprobadas: ObservacionesAprobadas
@@ -455,12 +455,13 @@ export default function GeneradorBoletines() {
       }
 
       let informesPortada: InformePortada[] = []
-      if (['3ro','4to','5to','6to'].includes(seccion.grado || '')) {
+      const informeAvance = admiteInformeAvance(seccion.grado)
+      if (informeAvance || admiteInformesPortada(seccion.grado)) {
         const {data,error} = await supabase.from('boletin_informes')
           .select('periodo,tipo,situacion,observacion_final')
           .eq('user_id',userId).eq('estudiante_id',idEstudiante).eq('seccion_id',seccion.id)
           .eq('ano_escolar',seccion.ano_escolar).eq('estado','aprobada')
-          .in('tipo',['observacion_general','condicion_final'])
+          .in('tipo',informeAvance ? ['informe_avance'] : ['observacion_general','condicion_final'])
         if(error) throw new Error('No fue posible consultar los informes aprobados de portada.')
         informesPortada = (data || []).filter(i => typeof i.observacion_final === 'string' && i.observacion_final.trim()) as InformePortada[]
       }
@@ -799,7 +800,8 @@ export default function GeneradorBoletines() {
     ? etiquetaGrado[gradoSeccion] + (contextoLote?.identificador ? ' · Sección ' + contextoLote.identificador : '')
     : 'Nivel Primario'
   const seccionRevision = contextoLote?.seccionId || seccionIA?.id || contextoInicial.seccionId
-  const mostrarInformesPortada = admiteInformesPortada(gradoSeccion)
+  const mostrarAvance = admiteInformeAvance(gradoSeccion)
+  const mostrarInformesPortada = mostrarAvance || admiteInformesPortada(gradoSeccion)
   const periodoRevision = contextoLote?.periodo || periodoIA
   const paramsRevision = new URLSearchParams({ periodo: periodoRevision })
   if (seccionRevision) paramsRevision.set('seccion_id', seccionRevision)
@@ -820,7 +822,7 @@ export default function GeneradorBoletines() {
         <nav aria-label="Pasos para preparar boletines" className={`mt-3 grid grid-cols-1 gap-2 sm:grid-cols-2 ${mostrarInformesPortada ? "lg:grid-cols-4" : "lg:grid-cols-3"}`}>
           <a href="#generar-observaciones" className="flex min-h-11 items-center rounded-lg bg-violet-700 px-3 py-2.5 text-sm font-bold text-white hover:bg-violet-800">1. Generar sugerencias</a>
           <Link href={hrefRevision} onClick={impedirDuranteLote} aria-disabled={ocupadoIA || cargandoBoletin} className="flex min-h-11 items-center rounded-lg border border-violet-300 bg-white px-3 py-2.5 text-sm font-bold text-violet-800 aria-disabled:opacity-50">2. Revisar observaciones</Link>
-          {mostrarInformesPortada && <a href="#informes-portada" className="flex min-h-11 items-center rounded-lg border border-violet-300 bg-white px-3 py-2.5 text-sm font-bold text-violet-800">3. Informes de portada</a>}
+          {mostrarInformesPortada && <a href="#informes-portada" className="flex min-h-11 items-center rounded-lg border border-violet-300 bg-white px-3 py-2.5 text-sm font-bold text-violet-800">3. {mostrarAvance ? 'Nivel de avance' : 'Informes de portada'}</a>}
           <a href="#imprimir-boletines" className="flex min-h-11 items-center rounded-lg border border-slate-300 bg-white px-3 py-2.5 text-sm font-bold text-slate-800">{mostrarInformesPortada ? 4 : 3}. Preparar e imprimir</a>
         </nav>
 
@@ -943,12 +945,12 @@ export default function GeneradorBoletines() {
         )}
 
         {mostrarInformesPortada && <section id="informes-portada" aria-labelledby="titulo-informes-portada" className="mt-4 scroll-mt-16 rounded-xl border border-violet-200 bg-white p-4 shadow-sm">
-          <h2 id="titulo-informes-portada" className="text-lg font-black text-slate-800">Informes de portada de 3.º a 6.º</h2>
-          <p className="mt-2 text-sm text-slate-600">Observaciones acumulativas y condición final, con aprobación docente.</p>
-          <Link href={'/dashboard/boletines/informes-ia?' + paramsRevision.toString()}
+          <h2 id="titulo-informes-portada" className="text-lg font-black text-slate-800">{mostrarAvance ? 'Información sobre el nivel de avance' : 'Informes de portada de 3.º a 6.º'}</h2>
+          <p className="mt-2 text-sm text-slate-600">{mostrarAvance ? 'Resume los avances en los aprendizajes y los apoyos que necesita el estudiante. Solo se imprime el texto aprobado en la primera hoja.' : 'Observaciones acumulativas y condición final, con aprobación docente.'}</p>
+          <Link href={'/dashboard/boletines/informes-ia?' + (mostrarAvance ? paramsDeAvance(seccionRevision, periodoRevision) : paramsRevision).toString()}
             onClick={impedirDuranteLote} aria-disabled={ocupadoIA || cargandoBoletin}
             className="mt-3 inline-flex min-h-11 items-center rounded-lg bg-violet-700 px-4 py-2 text-sm font-bold text-white aria-disabled:opacity-50">
-            Generar y revisar informes de portada
+            {mostrarAvance ? 'Generar y revisar informes de avance' : 'Generar y revisar informes de portada'}
           </Link>
         </section>}
 
@@ -1245,6 +1247,11 @@ function BoletinDocumento({ boletin }: { boletin: BoletinGenerado }) {
 // Portada: coordenadas en el mismo sistema 1408 × 1086 que la plantilla oficial.
 type CajaPortada = {x:number; ancho:number; primeraLinea:number; paso:number; filas:number}
 type BloquePortada = {titulo:string;x:number;y:number;tamano:number;paso:number;lineas:string[]}
+// Coordenadas de las líneas de "Información sobre el nivel de avance" en las portadas 1.º y 2.º.
+const cajasAvance: Partial<Record<GradoBoletin,CajaPortada>> = {
+  '1ro': {x:65,ancho:604,primeraLinea:414,paso:31.3,filas:17},
+  '2do': {x:69,ancho:594,primeraLinea:391,paso:26.6,filas:20},
+}
 const cajasPortada: Partial<Record<GradoBoletin,{general:CajaPortada;final:CajaPortada;marcaY:number;marcaX:number[]}>> = {
   '3ro': {general:{x:63,ancho:590,primeraLinea:617,paso:26.5,filas:12},final:{x:63,ancho:590,primeraLinea:499,paso:29,filas:2},marcaY:389,marcaX:[89,284,481]},
   '4to': {general:{x:69,ancho:592,primeraLinea:619,paso:26.5,filas:12},final:{x:69,ancho:592,primeraLinea:500,paso:29,filas:2},marcaY:390,marcaX:[95,291,488]},
@@ -1256,7 +1263,8 @@ function prepararInformesPortada(grado:GradoBoletin,informes:InformePortada[]){
   const anexos:{titulo:string;texto:string}[]=[]
   let marca:string|null=null
   const caja=cajasPortada[grado]
-  if(!caja)return {bloques,anexos,marca}
+  const cajaAvance=cajasAvance[grado]
+  if(!caja&&!cajaAvance)return {bloques,anexos,marca}
   const general=informes.filter(i=>i.tipo==='observacion_general').sort((a,b)=>periodos.indexOf(b.periodo)-periodos.indexOf(a.periodo))[0]
   const final=informes.find(i=>i.tipo==='condicion_final'&&i.periodo==='P4'&&['Promovido','Aplazado','Repitente'].includes(i.situacion||''))
   const ctx=typeof document==='undefined'?null:document.createElement('canvas').getContext('2d')
@@ -1277,8 +1285,12 @@ function prepararInformesPortada(grado:GradoBoletin,informes:InformePortada[]){
     anexos.push({titulo,texto})
     bloques.push({titulo,x:z.x,y:z.primeraLinea,tamano:14,paso:z.paso,lineas:['Ver informe aprobado completo en el anexo.']})
   }
-  if(general)colocar('Observaciones generales · '+general.periodo,general.observacion_final,caja.general)
-  if(final){
+  if(cajaAvance){
+    const avance=informes.filter(i=>i.tipo==='informe_avance').sort((a,b)=>periodos.indexOf(b.periodo)-periodos.indexOf(a.periodo))[0]
+    if(avance)colocar('Información sobre el nivel de avance · '+avance.periodo,avance.observacion_final,cajaAvance)
+  }
+  if(caja&&general)colocar('Observaciones generales · '+general.periodo,general.observacion_final,caja.general)
+  if(caja&&final){
     colocar('Condición final',final.observacion_final,caja.final)
     const indice=['Promovido','Aplazado','Repitente'].indexOf(final.situacion||'')
     if(indice>=0){const x=caja.marcaX[indice],y=caja.marcaY;marca='M '+(x-5)+' '+y+' l 5 5 l 9 -11'}

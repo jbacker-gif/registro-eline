@@ -2,7 +2,7 @@ import { createClient } from 'npm:@supabase/supabase-js@2'
 
 type Periodo = 'P1' | 'P2' | 'P3' | 'P4'
 type Proveedor = 'gemini' | 'openai' | 'anthropic'
-type TipoInforme = 'observacion_general' | 'condicion_final'
+type TipoInforme = 'observacion_general' | 'condicion_final' | 'informe_avance'
 const SITUACIONES = ['Promovido','Aplazado','Repitente']
 
 const PERIODOS: Periodo[] = ['P1', 'P2', 'P3', 'P4']
@@ -233,6 +233,8 @@ function modeloSeguro(proveedor: Proveedor, modelo: string) {
 function promptEvidencia(evidencia: Record<string, unknown>) {
   const tarea = evidencia.tipo === 'condicion_final'
     ? 'Redacta una condición final breve de 12 a 22 palabras, máximo 190 caracteres. La situación fue confirmada por el docente; no la decidas, cambies ni contradigas. No declares un cierre administrativo ni inventes datos.'
+    : evidencia.tipo === 'informe_avance'
+      ? 'Redacta para la familia una información breve sobre el nivel de avance de los aprendizajes y los apoyos necesarios en primero o segundo de primaria. Usa 65 a 110 palabras, máximo 950 caracteres. Resume fortalezas y evolución solo si hay evidencia comparable; indica qué conviene reforzar y recomienda uno o dos apoyos concretos y realistas para el aula o el hogar. Si solo hay notas agregadas, habla del desempeño por áreas sin inventar habilidades específicas, conductas, causas, necesidades especiales o diagnósticos. Distingue avance parcial de cierre, y no determines promoción, aplazamiento ni repitencia.'
     : 'Redacta una observación general acumulativa de 90 a 130 palabras, máximo 1100 caracteres. Resume fortalezas, evolución, aspectos por reforzar y recomendaciones concretas a partir de los períodos registrados. Distingue avance parcial de cierre; no afirmes resultados de períodos sin evidencia. No decidas promoción ni repitencia.'
   return tarea + ' Devuelve únicamente el texto, sin título ni lista. Evidencia JSON: ' + JSON.stringify(evidencia)
 }
@@ -443,10 +445,11 @@ Deno.serve(async (req: Request) => {
     const { data: { user }, error: userError } = await userClient.auth.getUser(token)
     if (userError || !user) return json({ error: 'Sesión inválida o vencida.' }, 401)
 
-    const body = await req.json().catch(() => null) as { estudiante_id?: unknown; periodo?: unknown; seccion_id?: unknown; ano_escolar?: unknown; solo_pendiente?: unknown; regenerar?: unknown; version?: unknown; proveedor?: unknown; modelo?: unknown; tipo?: unknown; situacion?: unknown; confirmacion_docente?: unknown } | null
+    const body = await req.json().catch(() => null) as { consulta?: unknown; estudiante_id?: unknown; periodo?: unknown; seccion_id?: unknown; ano_escolar?: unknown; solo_pendiente?: unknown; regenerar?: unknown; version?: unknown; proveedor?: unknown; modelo?: unknown; tipo?: unknown; situacion?: unknown; confirmacion_docente?: unknown } | null
+    if (body?.consulta === 'capacidad_informe_avance') return json({ informe_avance: true })
     const estudianteId = typeof body?.estudiante_id === 'string' ? body.estudiante_id : ''
     const periodo = typeof body?.periodo === 'string' && PERIODOS.includes(body.periodo as Periodo) ? body.periodo as Periodo : null
-    const tipo: TipoInforme | null = body?.tipo === 'observacion_general' || body?.tipo === 'condicion_final' ? body.tipo : null
+    const tipo: TipoInforme | null = body?.tipo === 'observacion_general' || body?.tipo === 'condicion_final' || body?.tipo === 'informe_avance' ? body.tipo : null
     if (!estudianteId || !periodo || !tipo) return json({ error: 'Estudiante, período y tipo de informe son requeridos.' }, 400)
     const situacion = tipo === 'condicion_final' && typeof body?.situacion === 'string' && SITUACIONES.includes(body.situacion) ? body.situacion : null
     if(tipo==='condicion_final' && (periodo!=='P4'||!situacion||body?.confirmacion_docente!==true)) return json({error:'La condición final requiere P4 y una situación confirmada expresamente por el docente.',codigo:'CONDICION_PENDIENTE'},422)
@@ -459,7 +462,8 @@ Deno.serve(async (req: Request) => {
     const { data: seccion, error: seccionError } = await userClient
       .from('secciones').select('id,grado,nivel,ano_escolar').eq('id', estudiante.seccion_id).eq('user_id', user.id).maybeSingle()
     if (seccionError || !seccion?.ano_escolar) return json({ error: 'No se encontró la sección o el año escolar.' }, 404)
-    if (String(seccion.nivel).toLowerCase() !== 'primaria' || !['3ro','4to','5to','6to'].includes(seccion.grado)) return json({error:'Los informes de portada están disponibles de tercero a sexto de primaria.'},422)
+    const gradosPermitidos = tipo === 'informe_avance' ? ['1ro','2do'] : ['3ro','4to','5to','6to']
+    if (String(seccion.nivel).toLowerCase() !== 'primaria' || !gradosPermitidos.includes(seccion.grado)) return json({error:'El tipo de informe no corresponde al grado de la sección.',codigo:'TIPO_GRADO'},422)
     if ((body?.seccion_id !== undefined && body.seccion_id !== seccion.id) || (body?.ano_escolar !== undefined && body.ano_escolar !== seccion.ano_escolar)) return json({error:'La sección o el año escolar cambió. Actualiza la selección.'},409)
     const hoyRD = new Intl.DateTimeFormat('en-CA',{timeZone:'America/Santo_Domingo',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date())
     const {data: cerrado,error: errorCierre} = await admin.rpc('eline_ano_escolar_cerrado',{ano:seccion.ano_escolar,fecha:hoyRD})
@@ -504,7 +508,7 @@ Deno.serve(async (req: Request) => {
       formacionintegralhumanayreligiosa:'Formación Integral Humana y Religiosa',
       lenguasextranjerasingles:'Lenguas Extranjeras (inglés)',ingles:'Lenguas Extranjeras (inglés)'
     }
-    const esperadas=[...new Set(Object.values(areas))].filter(n=>seccion.grado!=='3ro'||n!=='Lenguas Extranjeras (inglés)')
+    const esperadas=[...new Set(Object.values(areas))].filter(n=>!['1ro','2do','3ro'].includes(seccion.grado)||n!=='Lenguas Extranjeras (inglés)')
     const asignaturas=new Map<string,string>()
     if(ids.length){
       const {data:asig,error}=await admin.from('asignaturas').select('id,nombre').in('id',ids)
@@ -587,7 +591,7 @@ Deno.serve(async (req: Request) => {
       return json({ error: 'Error interno de generación. Referencia: ' + referencia, codigo: 'IA_INTERNO', diagnostico: { referencia } }, 500)
     }
 
-    const limite=tipo==='condicion_final'?240:1600
+    const limite=tipo==='condicion_final'?240:tipo==='informe_avance'?1100:1600
     if(observacion.length>limite){
       await finalizar(intentoExitoso,{guardado:'fallido'})
       return json({error:'El texto generado excede la longitud prevista. El consumo quedó registrado.',codigo:'LONGITUD_INFORME',diagnostico:{referencia}},422)
