@@ -2,10 +2,17 @@
 
 import { useEffect, useRef, useState } from 'react'
 import Image from 'next/image'
+import { hero, eline } from './adsp-photo-assets'
 import { useRouter } from 'next/navigation'
 import { supabase } from '../lib/supabase'
 import { AvisoAcceso, CampoContrasena, campoAcceso, labelAcceso, principalAcceso, secundarioAcceso } from '../components/acceso-eline-ui'
 
+const servicePhotos = [
+  { src: '/images/adsp/empastado.png', alt: 'Libros de tapa dura y acabados profesionales — imagen ilustrativa' },
+  { src: '/images/adsp/impresiones-copias.png', alt: 'Atención en un centro de copiado con impresora y documentos impresos — imagen ilustrativa' },
+  { src: '/images/adsp/encuadernacion.png', alt: 'Documentos con encuadernación en espiral junto a equipo de impresión — imagen ilustrativa' },
+]
+ 
 const servicios = [
   { titulo: 'Empastado', descripcion: 'Acabados resistentes y presentación profesional para libros, tesis y documentos.' },
   {
@@ -311,10 +318,10 @@ export default function HomeInstitucional() {
             aria-label="Ir al inicio"
           >
             <Image
-              src="/logo_adsp.png"
+              src="/logo-adsp-header.webp"
               alt="AD Soluciones Profesionales"
-              width={387}
-              height={120}
+              width={500}
+              height={210}
               sizes="(min-width: 768px) 140px, 114px"
               className="h-auto w-[114px] md:w-[140px]"
               priority
@@ -381,7 +388,7 @@ export default function HomeInstitucional() {
         <section className="bg-[#fafaf7] px-4 pb-10 pt-24 sm:px-6 md:pt-28 lg:pb-20">
           <div ref={heroCard} className="adsp-enter relative isolate mx-auto grid max-w-[90rem] overflow-hidden rounded-[2rem] bg-[#102d2a] text-white shadow-[0_24px_65px_rgba(16,45,42,0.20)] lg:min-h-[580px] lg:grid-cols-[minmax(0,46%)_minmax(0,54%)]">
             <figure className="relative order-1 aspect-[16/9] overflow-hidden sm:aspect-[12/5] lg:absolute lg:inset-y-0 lg:right-0 lg:w-[74%] lg:aspect-auto">
-              <div aria-hidden="true" className="flex h-full items-center justify-center bg-[#123c35] px-8 sm:px-16 lg:justify-end"><div className="grid w-full max-w-[30rem] grid-cols-3 gap-2 sm:gap-4 lg:mr-[6%]"><ServiceArt kind={0}/><ServiceArt kind={1}/><ServiceArt kind={2}/></div></div>
+              <Image src={hero} alt="Composición ilustrativa de impresión profesional, libros empastados y encuadernaciones" fill unoptimized priority sizes="(min-width: 1024px) 74vw, 100vw" className="object-cover object-[center_60%] lg:object-right"/>
               <div aria-hidden="true" className="pointer-events-none absolute inset-0 hidden bg-[linear-gradient(90deg,#102d2a_0%,rgba(16,45,42,0.95)_8%,rgba(16,45,42,0.65)_25%,rgba(16,45,42,0.16)_49%,transparent_66%)] lg:block"/>
             </figure>
             <div className="relative z-10 order-2 self-center px-5 py-7 sm:px-10 sm:py-9 lg:col-start-1 lg:row-start-1 lg:px-12 xl:px-16">
@@ -414,7 +421,7 @@ export default function HomeInstitucional() {
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
               {servicios.map((servicio, index) => (
                 <article key={servicio.titulo} className="adsp-reveal group flex flex-col overflow-hidden rounded-3xl border border-[#e3e5ea] bg-white p-5 shadow-[0_6px_25px_rgba(20,32,55,0.045)] transition duration-300 motion-safe:hover:-translate-y-1 hover:border-[#087e68]/50 hover:shadow-xl">
-                  <div className={`relative mb-5 flex items-center justify-center overflow-hidden rounded-2xl bg-[radial-gradient(ellipse_at_center,#d6eee1,#f1f6ef)] ${index < 3 ? "aspect-[4/3]" : "h-36"}`}><span className="absolute left-3 top-3 z-10 rounded-full bg-white/90 px-2 py-1 text-[11px] font-semibold text-[#087e68]">{String(index + 1).padStart(2, '0')}</span><ServiceArt kind={index}/></div>
+                  <div className={`relative mb-5 flex items-center justify-center overflow-hidden rounded-2xl bg-[radial-gradient(ellipse_at_center,#d6eee1,#f1f6ef)] ${index < 3 ? "aspect-[4/3]" : "h-36"}`}><span className="absolute left-3 top-3 z-10 rounded-full bg-white/90 px-2 py-1 text-[11px] font-semibold text-[#087e68]">{String(index + 1).padStart(2, '0')}</span>{index < 3 ? <Image src={servicePhotos[index].src} alt={servicePhotos[index].alt} fill sizes="(min-width: 1024px) 340px, (min-width: 640px) 45vw, 90vw" className="object-cover transition-transform duration-500 motion-safe:group-hover:scale-105"/> : <ServiceArt kind={index}/>}</div>
                   <h3 className="mb-3 text-xl font-semibold">{servicio.titulo}</h3>
                   <p className="flex-1 text-sm leading-relaxed text-[#5b6472]">{servicio.descripcion}</p>
                   <a href={"https://wa.me/18496297248?text="+encodeURIComponent("Hola ADSP, deseo cotizar "+servicio.titulo)} target="_blank" rel="noopener noreferrer" className="mt-6 inline-flex items-center gap-1.5 self-start rounded-full bg-[#e0eee8] px-4 py-2 text-sm font-semibold text-[#087e68] transition-colors hover:bg-[#087e68] hover:text-white">Consultar servicio <ArrowIcon /></a>
@@ -461,7 +468,13 @@ export default function HomeInstitucional() {
             </div>
 
             <div className="grid gap-3">
-                            {funcionesRegistro.map((item, index) => (
+              <figure className="adsp-reveal overflow-hidden rounded-3xl border border-white/15 bg-[#183347]">
+                <div className="relative aspect-[16/9] overflow-hidden">
+                  <Image src={eline} alt="Imagen promocional ilustrativa de ELINE para docentes" fill unoptimized className="object-cover"/>
+                </div>
+                <figcaption className="px-4 py-3 text-xs text-white/70">Imagen promocional ilustrativa. La interfaz mostrada no es una captura del sistema.</figcaption>
+              </figure>
+              {funcionesRegistro.map((item, index) => (
                 <div key={item} className="flex items-center gap-4 rounded-xl border border-white/15 bg-white/5 px-5 py-3 text-white transition-colors hover:bg-white/10">
                   <span className="font-sans text-[10px] text-[#9ce3cc]">{String(index + 1).padStart(2, '0')}</span>
                   <span className="text-[14px] font-semibold">{item}</span>
