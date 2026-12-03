@@ -2,7 +2,9 @@
 
 import { useState, useCallback, useEffect, useMemo, useRef } from 'react'
 import { supabase } from '../../../lib/supabase'
-import { getCsvValue, readCsvFile } from '../../../lib/csv'
+import { getCsvValue } from '../../../lib/csv'
+import { EXTENSIONES_MATRIZ, leerMatriz, matrizEstudiantes } from '../../../lib/matriz-excel'
+import DescargarMatriz from '../descargar-matriz'
 
 type ResponsablePrincipal = {
   estudiante_id: string
@@ -478,9 +480,10 @@ export default function MisEstudiantes() {
     const file = e.target.files?.[0]
     if (!file || !seccionId || !userId) return
 
-    setMensaje({ texto: 'Procesando archivo CSV...', tipo: 'info' })
+    const esExcel = /\.xlsx$/i.test(file.name)
+    setMensaje({ texto: 'Leyendo archivo…', tipo: 'info' })
     try {
-      const filas = await readCsvFile(file)
+      const filas = await leerMatriz(file,{tipo:'estudiantes',seccion:seccionId})
       const requeridos = [
         ['numero_orden', 'no_lista', 'numero', 'orden'],
         ['nombres', 'nombre'],
@@ -561,7 +564,7 @@ export default function MisEstudiantes() {
           },
         }
       }).filter(est => {
-        const valido = est.numero_orden > 0 && est.nombres !== '' && est.apellidos !== ''
+        const valido = Number.isSafeInteger(est.numero_orden) && est.numero_orden > 0 && est.nombres !== '' && est.apellidos !== ''
         if (!valido) filasIgnoradas++
         return valido
       })
@@ -580,6 +583,25 @@ export default function MisEstudiantes() {
 
       const porSigerd = new Map((existentes || []).filter(est => est.sigerd_id).map(est => [String(est.sigerd_id).trim(), est]))
       const porNumero = new Map((existentes || []).map(est => [Number(est.numero_orden), est]))
+      if (esExcel) {
+        const numeros = new Set<number>()
+        const ids = new Set<string>()
+        if (filasIgnoradas || fechasInvalidas) throw new Error('Revisa las filas incompletas y las fechas antes de importar. No se guardó el archivo.')
+        for (const est of datosCsv) {
+          if (porNumero.has(est.numero_orden) || (est.sigerd_id && porSigerd.has(est.sigerd_id))) {
+            throw new Error('El número de orden o ID SIGERD ya existe en la sección. Excel solo agrega estudiantes nuevos.')
+          }
+          if (numeros.has(est.numero_orden) || (est.sigerd_id && ids.has(est.sigerd_id))) {
+            throw new Error('Hay un número de orden o ID SIGERD repetido en la matriz.')
+          }
+          numeros.add(est.numero_orden)
+          if(est.sigerd_id) ids.add(est.sigerd_id)
+        }
+        if (!window.confirm('¿Registrar '+datosCsv.length+' estudiante(s) nuevos en la sección activa? No se modificarán expedientes existentes.')) {
+          setMensaje({texto:'Importación cancelada. No se guardaron cambios.',tipo:''})
+          return
+        }
+      }
       let creados = 0
       let actualizados = 0
 
@@ -588,6 +610,7 @@ export default function MisEstudiantes() {
         const existente = (datosEstudianteCsv.sigerd_id ? porSigerd.get(datosEstudianteCsv.sigerd_id) : undefined) || porNumero.get(datosEstudianteCsv.numero_orden)
 
         if (existente) {
+          if (esExcel) throw new Error('El estudiante ya existe. No se reemplazó el expediente.')
           const { error } = await supabase.from('estudiantes').update(datosEstudianteCsv).eq('id', existente.id).eq('user_id', userId)
           if (error) throw error
           await guardarResponsablePrincipal(existente.id, responsableCsv)
@@ -606,12 +629,12 @@ export default function MisEstudiantes() {
 
       cargarEstudiantes(seccionId, userId)
       setMensaje({ texto: `Importación lista: ${creados} creados y ${actualizados} actualizados. Filas ignoradas: ${filasIgnoradas}. Fechas incompletas o inválidas: ${fechasInvalidas}.`, tipo: 'exito' })
-      if (archivoInputRef.current) archivoInputRef.current.value = ''
       setTimeout(() => setMensaje({ texto: '', tipo: '' }), 5000)
     } catch (error) {
-      console.error(error)
-      const detalle = error instanceof Error ? error.message : 'revisa la plantilla CSV.'
-      setMensaje({ texto: `No se pudo importar estudiantes: ${detalle}`, tipo: 'error' })
+      const detalle = error instanceof Error ? error.message : 'revisa la plantilla de Excel.'
+      setMensaje({ texto: `No se pudo completar la importación: ${detalle}`, tipo: 'error' })
+    } finally {
+      if (archivoInputRef.current) archivoInputRef.current.value = ''
     }
   }
 
@@ -686,10 +709,10 @@ export default function MisEstudiantes() {
           <p className="mt-1 text-sm text-slate-600">{[infoSeccion?.tanda, infoSeccion?.ano_escolar].filter(Boolean).join(' · ') || 'Gestiona las fichas de tu sección.'}</p>
         </div>
         <div className="grid w-full grid-cols-2 gap-2 sm:flex sm:w-auto sm:flex-wrap">
-          <input type="file" accept=".csv" ref={archivoInputRef} onChange={manejarImportacionCSV} className="hidden" />
+          <input type="file" accept={EXTENSIONES_MATRIZ} ref={archivoInputRef} onChange={manejarImportacionCSV} className="hidden" />
           <button type="button" onClick={abrirNuevoEstudiante} className={botonPrincipal + ' col-span-2'}>+ Nuevo estudiante</button>
-          <button type="button" onClick={() => archivoInputRef.current?.click()} className={botonSecundario}>Importar CSV</button>
-          <a href="/plantillas/plantilla_estudiantes.csv" download className={botonSecundario}>Plantilla CSV</a>
+          <button type="button" onClick={() => archivoInputRef.current?.click()} className={botonSecundario}>Importar Excel o CSV</button>
+          <DescargarMatriz modelo={matrizEstudiantes(seccionId)} nombre="plantilla_estudiantes" className={botonSecundario}>Descargar plantilla Excel</DescargarMatriz>
         </div>
       </header>
 
@@ -719,7 +742,7 @@ export default function MisEstudiantes() {
 
         {listaVisible.length === 0 ? (
           <p className="rounded-xl border border-slate-200 bg-white p-6 text-center text-sm text-slate-700">
-            {estudiantes.length ? 'No hay estudiantes que coincidan con la búsqueda.' : 'Aún no hay estudiantes registrados. Agrega uno o importa tu archivo CSV.'}
+            {estudiantes.length ? 'No hay estudiantes que coincidan con la búsqueda.' : 'Aún no hay estudiantes registrados. Agrega uno o importa tu archivo de Excel.'}
           </p>
         ) : (
           <>

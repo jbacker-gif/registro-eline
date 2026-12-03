@@ -232,7 +232,7 @@ export default function MatrizCalificaciones() {
         </div>
         <div className="flex flex-wrap gap-2">
           {asignatura && <a href={ruta} onClick={salir} className={linkClase}>Cambiar asignatura</a>}
-          <a href={rutaCSV} onClick={salir} className={linkClase}>Importar CSV</a>
+          <a href={rutaCSV} onClick={salir} className={linkClase}>Importar Excel</a>
         </div>
       </header>
       {errorCarga && <p role="alert" className="rounded-lg bg-red-50 p-3 text-red-800">{errorCarga}</p>}

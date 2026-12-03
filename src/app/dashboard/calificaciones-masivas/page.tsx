@@ -4,8 +4,9 @@ import { useEffect, useRef, useState } from 'react'
 import { asignaturasDeSeccion, resolverAsignaturaDeCelda, type AsignaturaNotas } from '../../../lib/asignaturas-notas'
 import { anoEscolarCerrado } from '../../../lib/ano-escolar'
 import { supabase } from '../../../lib/supabase'
-import { plantillaNotas } from '../../../lib/plantillas-docente'
-import { CsvRow, getCsvValue, readCsvFile } from '../../../lib/csv'
+import { EXTENSIONES_MATRIZ, leerMatriz, matrizNotas } from '../../../lib/matriz-excel'
+import DescargarMatriz from '../descargar-matriz'
+import { CsvRow, getCsvValue } from '../../../lib/csv'
 import { claveNota, guardarNotasSeguras, leerNotasSeguras, valorNota, type CambioNota, type CeldaNota } from '../../../lib/notas-seguras'
 
 type Periodo = 'P1' | 'P2' | 'P3' | 'P4'
@@ -162,7 +163,7 @@ export default function CalificacionesMasivas() {
     operacionActiva.current = true
     setImportando(true)
     try {
-      const filas = await readCsvFile(file)
+      const filas = await leerMatriz(file,{tipo:'notas',seccion:seccionId,alcance:periodo})
       const estudiantesPorNumero = new Map(estudiantes.map(est => [Number(est.numero_orden), est]))
       const estudiantesPorSigerd = new Map(
         estudiantes
@@ -227,7 +228,7 @@ export default function CalificacionesMasivas() {
             competencia: datosColumna.competencia,
           }
           const clave = claveNota(celda)
-          if (candidatas.has(clave)) throw new Error('El CSV incluye una nota repetida para el mismo estudiante, asignatura y competencia.')
+          if (candidatas.has(clave)) throw new Error('El archivo incluye una nota repetida para el mismo estudiante, asignatura y competencia.')
           candidatas.set(clave, { celda, asignatura, nota, vista: {
             estudiante: estudiante.nombre_completo,
             numero: estudiante.numero_orden,
@@ -258,11 +259,11 @@ export default function CalificacionesMasivas() {
       setVistaPrevia(nuevaVista)
       setResumen(nuevoResumen)
       setMensaje({
-        texto: `CSV leído: ${nuevas.length} cambios; ${nuevoResumen.iguales} notas iguales. Las celdas vacías no se modificarán.`,
+        texto: `Archivo leído: ${nuevas.length} cambios; ${nuevoResumen.iguales} notas iguales. Las celdas vacías no se modificarán.`,
         tipo: 'exito',
       })
     } catch (causa) {
-      setMensaje({ texto: causa instanceof Error ? causa.message : 'No se pudo leer el CSV. No se hicieron cambios.', tipo: 'error' })
+      setMensaje({ texto: causa instanceof Error ? causa.message : 'No se pudo leer el archivo. No se hicieron cambios.', tipo: 'error' })
     } finally {
       operacionActiva.current = false
       setImportando(false)
@@ -276,7 +277,7 @@ export default function CalificacionesMasivas() {
 
     operacionActiva.current = true
     setGuardando(true)
-    setMensaje({ texto: 'Guardando los cambios del CSV…', tipo: 'info' })
+    setMensaje({ texto: 'Guardando los cambios de la matriz…', tipo: 'info' })
     try {
       await guardarNotasSeguras(supabase, seccionId, infoSeccion.ano_escolar, notasPendientes)
       setMensaje({ texto: `Cambios guardados: ${notasPendientes.length} notas de ${periodo}. Las demás se conservaron.`, tipo: 'exito' })
@@ -291,7 +292,7 @@ export default function CalificacionesMasivas() {
 
   if (cargando) return <div className="p-10 text-center text-sm font-medium text-slate-500">Cargando carga masiva...</div>
   if (!seccionId) return <div className="p-10 text-center text-sm font-semibold text-slate-500">Selecciona una sección en el Panel de Control.</div>
-  const plantilla = plantillaNotas(asignaturas)
+  const plantilla = asignaturas.length && seccionId ? matrizNotas(asignaturas,seccionId,periodo,estudiantes) : null
 
   const resumenItems = [
     ['Notas listas', resumen.aplicadas, 'text-slate-950'],
@@ -310,7 +311,7 @@ export default function CalificacionesMasivas() {
           <div className="flex flex-col gap-5 lg:flex-row lg:items-end lg:justify-between">
             <div>
               <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">Calificaciones</p>
-              <h1 className="mt-1 text-2xl font-semibold tracking-tight text-slate-950">Importar notas desde CSV</h1>
+              <h1 className="mt-1 text-2xl font-semibold tracking-tight text-slate-950">Importar notas desde Excel</h1>
               {soloLectura && <p className="mt-1 text-sm font-semibold text-amber-800">Año escolar {anoCerrado ? 'cerrado' : 'no identificado'} · Solo lectura</p>}
               <p className="mt-2 text-sm text-slate-500">
                 {infoSeccion?.grado} {infoSeccion?.identificador} {infoSeccion?.tanda ? `(${infoSeccion.tanda})` : ''}
@@ -330,21 +331,21 @@ export default function CalificacionesMasivas() {
               >
                 {periodos.map(item => <option key={item} value={item}>Período {item.replace('P', '')}</option>)}
               </select>
-              {plantilla && <a
-                href={plantilla}
-                download="plantilla_calificaciones.csv"
+              {plantilla && <DescargarMatriz
+                modelo={plantilla}
+                nombre={'plantilla_calificaciones_'+periodo}
                 className="inline-flex min-h-11 items-center justify-center rounded-md border border-slate-300 bg-white px-4 py-2 text-center text-sm font-semibold text-slate-700 transition hover:border-blue-300 hover:text-blue-700"
               >
-                Descargar plantilla
-              </a>}
-              <input type="file" accept=".csv" ref={archivoCsvRef} onChange={importarCSV} className="hidden" />
+                Descargar plantilla Excel
+              </DescargarMatriz>}
+              <input type="file" accept={EXTENSIONES_MATRIZ} ref={archivoCsvRef} onChange={importarCSV} className="hidden" />
               <button
                 disabled={soloLectura || guardando || importando} onClick={() => {
-                  if (!notasPendientes.length || window.confirm('¿Importar otro CSV y reemplazar la vista previa?')) archivoCsvRef.current?.click()
+                  if (!notasPendientes.length || window.confirm('¿Importar otro archivo y reemplazar la vista previa?')) archivoCsvRef.current?.click()
                 }}
                 className="h-10 rounded-md bg-slate-900 px-4 text-sm font-semibold text-white transition hover:bg-slate-700"
               >
-                {importando ? 'Leyendo CSV…' : 'Elegir archivo CSV'}
+                {importando ? 'Leyendo archivo…' : 'Elegir Excel o CSV'}
               </button>
             </div>
           </div>

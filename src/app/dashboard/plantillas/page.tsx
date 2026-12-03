@@ -2,7 +2,8 @@
 
 import { useState } from 'react'
 import Link from 'next/link'
-import { plantillaAsistencia, plantillaNotas } from '../../../lib/plantillas-docente'
+import { matrizAsistencia, matrizEstudiantes, matrizNotas } from '../../../lib/matriz-excel'
+import DescargarMatriz from '../descargar-matriz'
 import { anoEscolarCerrado } from '../../../lib/ano-escolar'
 import { useSeccionCurricular } from '../use-seccion-curricular'
 
@@ -18,16 +19,17 @@ export default function Plantillas() {
   const { secciones, seccion, asignaturas, cargando, errorSecciones, errorCatalogo, reintentar, elegirSeccion } =
     useSeccionCurricular('/dashboard/plantillas')
   const [mes, setMes] = useState(mesActual)
-  const notas = plantillaNotas(asignaturas)
-  const asistencia = plantillaAsistencia(mes)
+  const [periodo, setPeriodo] = useState('P1')
+  const notas = !!asignaturas.length
+  const asistencia = matrizAsistencia(mes, seccion?.id)
   const listaNotas = !cargando && !errorCatalogo && !errorSecciones && seccion
 
   return (
     <div className="mx-auto max-w-6xl space-y-5 p-4 md:p-8">
       <header>
         <p className="text-sm font-semibold text-blue-800">Recursos del docente</p>
-        <h1 className="text-2xl font-bold tracking-tight text-slate-950">Plantillas CSV</h1>
-        <p className={resumen}>Descarga formatos para importar a ELINE. Usa punto y coma como separador.</p>
+        <h1 className="text-2xl font-bold tracking-tight text-slate-950">Plantillas Excel</h1>
+        <p className={resumen}>Descarga matrices .xlsx para completar y subir a ELINE. Si ya tienes un CSV, todavía puedes importarlo.</p>
       </header>
 
       <section className="rounded-xl border border-slate-200 bg-white p-4" aria-label="Sección para la plantilla de notas">
@@ -35,7 +37,7 @@ export default function Plantillas() {
           <p role="alert" className="text-sm font-semibold text-rose-900">No se pudieron cargar tus secciones.</p>
           <button type="button" onClick={reintentar} className={'mt-3 ' + boton}>Reintentar</button>
         </> : secciones.length ? <>
-          <label htmlFor="plantillas-seccion" className="mb-1 block text-sm font-semibold text-slate-900">Sección para calificaciones</label>
+          <label htmlFor="plantillas-seccion" className="mb-1 block text-sm font-semibold text-slate-900">Sección para las plantillas</label>
           <select id="plantillas-seccion" className={campo + ' max-w-sm'} value={seccion?.id ?? ''} onChange={e => elegirSeccion(e.target.value)}>
             {secciones.map(sec => <option key={sec.id} value={sec.id}>
               {[sec.grado + ' ' + sec.identificador, sec.tanda, sec.ano_escolar, anoEscolarCerrado(sec.ano_escolar) && 'Año cerrado'].filter(Boolean).join(' · ')}
@@ -56,7 +58,14 @@ export default function Plantillas() {
             {errorSecciones || errorCatalogo ? 'La plantilla por grado no está disponible.' : !seccion ? 'Selecciona una sección para generarla.' : 'No hay asignaturas configuradas para este grado.'}
           </p>}
           {errorCatalogo && !errorSecciones && !cargando && <button type="button" onClick={reintentar} className={boton + ' mt-auto'}>Reintentar asignaturas</button>}
-          {listaNotas && notas && <a href={notas} download="plantilla_calificaciones.csv" className={boton + ' mt-auto'}>Descargar CSV de calificaciones</a>}
+          {listaNotas && notas && <>
+            <label htmlFor="plantillas-periodo" className="mb-1 block text-sm font-semibold">Período de las notas</label>
+            <select id="plantillas-periodo" value={periodo} onChange={e=>setPeriodo(e.target.value)} className={campo + ' mb-3'}>
+              {['P1','P2','P3','P4'].map(p=><option key={p}>{p}</option>)}
+            </select>
+            <DescargarMatriz modelo={matrizNotas(asignaturas,seccion.id,periodo)} nombre={'plantilla_calificaciones_'+periodo}
+              className={boton+' mt-auto'}>Descargar Excel de calificaciones</DescargarMatriz>
+          </>}
         </section>
 
         <section className={card}>
@@ -66,14 +75,14 @@ export default function Plantillas() {
             <label htmlFor="plantillas-mes" className="mb-1 block text-sm font-semibold text-slate-900">Mes de asistencia</label>
             <input id="plantillas-mes" type="month" className={campo} value={mes} onChange={e => setMes(e.target.value)} />
           </div>
-          {asistencia ? <a href={asistencia} download={'plantilla_asistencia_' + mes + '.csv'} className={boton + ' mt-auto'}>Descargar CSV de asistencia</a>
+          {asistencia.columnas.length > 2 ? <DescargarMatriz modelo={asistencia} nombre={'plantilla_asistencia_' + mes} className={boton + ' mt-auto'}>Descargar Excel de asistencia</DescargarMatriz>
             : <p role="status" className="text-sm text-slate-600">Elige un mes válido para descargar.</p>}
         </section>
 
         <section className={card}>
           <h2 className="text-lg font-semibold text-slate-950">Estudiantes</h2>
-          <p className={resumen + ' mb-3'}>Importa o actualiza la lista de una sección con datos académicos, de contacto y del responsable.</p>
-          <a href="/plantillas/plantilla_estudiantes.csv" download className={boton + ' mt-auto'}>Descargar CSV de estudiantes</a>
+          <p className={resumen + ' mb-3'}>Agrega estudiantes nuevos con sus datos académicos y de contacto, sin reemplazar expedientes existentes.</p>
+          <DescargarMatriz modelo={matrizEstudiantes(seccion?.id)} nombre="plantilla_estudiantes" className={boton + ' mt-auto'}>Descargar Excel de estudiantes</DescargarMatriz>
         </section>
       </div>
     </div>

@@ -13,8 +13,8 @@ const accionesPrincipales = [
 const otrasAcciones = [
   { titulo: 'Estudiantes', ruta: '/dashboard/estudiantes' },
   { titulo: 'Resumen', ruta: '/dashboard/resumen' },
-  { titulo: 'Importar notas (CSV)', ruta: '/dashboard/calificaciones-masivas' },
-  { titulo: 'Plantillas CSV', ruta: '/dashboard/plantillas' },
+  { titulo: 'Importar notas (Excel)', ruta: '/dashboard/calificaciones-masivas' },
+  { titulo: 'Plantillas Excel', ruta: '/dashboard/plantillas' },
 ]
 
 const normalizarBusqueda = (texto: string) => texto.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase()

@@ -4,7 +4,9 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { ESTADOS, NOMBRES_ESTADOS, esEstado, fechaISO as obtenerFechaISO, marcarPresentes, prepararCambios, rangoEscolar, type EstadoAsistencia, type MapaAsistencia } from './attendance-delta'
 import { anoEscolarCerrado } from '../../../lib/ano-escolar'
 import { supabase } from '../../../lib/supabase'
-import { getCsvValue, readCsvFile } from '../../../lib/csv'
+import { getCsvValue } from '../../../lib/csv'
+import { EXTENSIONES_MATRIZ, leerMatriz, matrizAsistencia } from '../../../lib/matriz-excel'
+import DescargarMatriz from '../descargar-matriz'
 
 type Estudiante = { id: string; numero_orden: number | null; nombre_completo: string | null; estado: string | null }
 type Seccion = { id: string; grado: string; identificador: string; tanda: string | null; ano_escolar: string | null }
@@ -283,7 +285,7 @@ export default function Asistencia() {
     setImportando(true)
 
     try {
-      const filas = await readCsvFile(file)
+      const filas = await leerMatriz(file,{tipo:'asistencia',seccion:seccionId,alcance:inicioMes.slice(0,7)})
       const estudiantesPorNumero = new Map(estudiantesActivos.map(est => [Number(est.numero_orden), est]))
       const nuevosRegistros: MapaAsistencia = {}
       let aplicadas = 0
@@ -335,7 +337,9 @@ export default function Asistencia() {
             return
           }
 
-          nuevosRegistros[`${estudiante.id}_${fecha}`] = estado
+          const clave = `${estudiante.id}_${fecha}`
+          if (Object.hasOwn(nuevosRegistros,clave)) throw new Error('El archivo repite una marca para el mismo estudiante y fecha.')
+          nuevosRegistros[clave] = estado
           aplicadas++
         })
       })
@@ -345,11 +349,11 @@ export default function Asistencia() {
       }
 
       setMensaje({
-        texto: `CSV matricial por estudiante cargado: ${aplicadas} registros aplicados. Celdas vacías ignoradas: ${celdasVacias}. Sin estudiante: ${sinEstudiante}. Fecha inválida: ${fechaInvalida}. Otro mes: ${otroMes}. Estado inválido: ${estadoInvalido}. Día bloqueado/no laborable: ${diaBloqueado}. Revisa y presiona Guardar asistencia.`,
+        texto: `Matriz por estudiante cargada: ${aplicadas} registros aplicados. Celdas vacías ignoradas: ${celdasVacias}. Sin estudiante: ${sinEstudiante}. Fecha inválida: ${fechaInvalida}. Otro mes: ${otroMes}. Estado inválido: ${estadoInvalido}. Día bloqueado/no laborable: ${diaBloqueado}. Revisa y presiona Guardar asistencia.`,
         tipo: aplicadas > 0 ? 'exito' : 'error',
       })
-    } catch {
-      setMensaje({ texto: 'Error al importar asistencia. Revisa la plantilla CSV.', tipo: 'error' })
+    } catch (error) {
+      setMensaje({ texto: error instanceof Error ? error.message : 'No se pudo leer la matriz de asistencia.', tipo: 'error' })
     } finally {
       if (archivoCsvRef.current) archivoCsvRef.current.value = ''
       importarEnCurso.current = false
@@ -468,8 +472,10 @@ export default function Asistencia() {
               </label>
               <button type="button" aria-label="Mes siguiente" disabled={deshabilitarFecha} onClick={() => cambiarMes(1)} className={btnSecundario}>›</button>
               <button type="button" disabled={deshabilitarFecha} onClick={irAlMesActual} className={btnSecundario}>Hoy</button>
-              <input type="file" accept=".csv" ref={archivoCsvRef} onChange={importarAsistenciaCSV} className="hidden" />
-              <button type="button" disabled={!editable} onClick={() => archivoCsvRef.current?.click()} className={btnSecundario}>Importar matriz CSV</button>
+              {listo && !mesFuera && <DescargarMatriz modelo={matrizAsistencia(inicioMes.slice(0,7),seccionId,estudiantesActivos,bloqueos)}
+                nombre={'plantilla_asistencia_'+inicioMes.slice(0,7)} className={btnSecundario} disabled={ocupada}>Descargar matriz Excel</DescargarMatriz>}
+              <input type="file" accept={EXTENSIONES_MATRIZ} ref={archivoCsvRef} onChange={importarAsistenciaCSV} className="hidden" />
+              <button type="button" disabled={!editable} onClick={() => archivoCsvRef.current?.click()} className={btnSecundario}>Importar Excel o CSV</button>
             </div>
             <p className="mt-3 text-sm font-medium text-slate-700">{totalDiasLaborables} días laborables · P: Presente · A: Ausente · E: Excusa · T: Tardanza</p>
           </section>
