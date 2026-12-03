@@ -19,13 +19,25 @@ const nombreAlumno: Columna = { clave: 'nombre_completo', nombre: 'Estudiante', 
 const activos = (alumnos: readonly AlumnoMatriz[]) => alumnos.filter(a => a.estado?.trim().toLowerCase() !== 'retirado' && Number.isSafeInteger(a.numero_orden) && Number(a.numero_orden)>0)
 const sigerd: Columna = { clave: 'sigerd_id', nombre: 'ID SIGERD', ancho: 20, formato: 'texto' }
 
-export function matrizNotas(asignaturas: readonly AsignaturaNotas[], seccion: string, periodo: string, alumnos: readonly AlumnoMatriz[] = []): ModeloMatriz {
+export const gradoConRecuperacion = (grado: string) => Boolean(grado.trim()) && !['1ro', '2do'].includes(grado.trim().toLowerCase())
+export const notaAdmiteRecuperacion = (nota: number | null) => nota !== null && Number.isFinite(nota) && nota >= 0 && nota < 65
+
+export function matrizNotas(asignaturas: readonly AsignaturaNotas[], seccion: string, periodo: string, grado: string, alumnos: readonly AlumnoMatriz[] = []): ModeloMatriz {
+  const incluyeRecuperacion = gradoConRecuperacion(grado)
   return {
     contexto: { tipo: 'notas', seccion, alcance: periodo }, titulo: 'ELINE | Calificaciones · ' + periodo,
-    instrucciones: ['Una fila por estudiante. Escribe notas entre 0 y 100 en las columnas de competencia.', 'Las celdas vacías no reemplazan las notas. Usa 0 si la calificación es cero.', 'Importa en Calificaciones, en la misma sección y período. Revisa y confirma antes de guardar.'],
-    columnas: [orden, nombreAlumno, sigerd, ...asignaturas.flatMap((a, grupo) => ['c1','c2','c3'].map(c => ({
-      clave: a.aliases[0] + '_' + c, nombre: a.nombre + ' · ' + c.toUpperCase(), ancho: 21, formato: 'nota' as const, grupo,
-    })))],
+    instrucciones: [
+      'Una fila por estudiante. Escribe notas entre 0 y 100 en las columnas de competencia.',
+      'Las celdas vacías no reemplazan las notas. Usa 0 si la calificación es cero.',
+      ...(incluyeRecuperacion ? ['Llena Recuperación solo si la nota ordinaria de esa competencia es menor de 65, en el archivo o ya registrada en ELINE.'] : []),
+      'Importa en Importar notas (Excel), en la misma sección y período. Revisa y confirma antes de guardar.',
+    ],
+    columnas: [orden, nombreAlumno, sigerd, ...asignaturas.flatMap((a, grupo) => ['c1','c2','c3'].flatMap(c => {
+      const nota: Columna = { clave: a.aliases[0] + '_' + c, nombre: a.nombre + ' · ' + c.toUpperCase(), ancho: 21, formato: 'nota', grupo }
+      return incluyeRecuperacion
+        ? [nota, { ...nota, clave: nota.clave + '_rp', nombre: nota.nombre + ' · Recuperación', ancho: 26 }]
+        : [nota]
+    }))],
     filas: activos(alumnos).map(a => [Number(a.numero_orden), a.nombre_completo ?? '', a.sigerd_id ?? '']),
   }
 }
@@ -86,14 +98,14 @@ export async function crearMatrizExcel(modelo: ModeloMatriz): Promise<Uint8Array
   hoja.getCell('A2').font = {name:'Calibri',size:11,color:{argb:'FF334155'}}
   hoja.getRow(2).height = 22
   hoja.getRow(3).values = modelo.columnas.map(c => c.nombre)
-  hoja.getRow(3).height = 33
+  hoja.getRow(3).height = modelo.columnas.some(c => /_c[123]_rp$/.test(c.clave)) ? 48 : 33
   hoja.getRow(FILA_CLAVES).values = modelo.columnas.map(c => c.clave)
   hoja.getRow(FILA_CLAVES).hidden = true
   modelo.columnas.forEach((c,i) => {
     const celda = hoja.getRow(3).getCell(i+1)
     celda.font = { name:'Calibri', size:11, color:{argb:'FFFFFFFF'}, bold:true }
     celda.alignment = {wrapText:true, vertical:'middle'}
-    celda.fill = {type:'pattern',pattern:'solid',fgColor:{argb:c.grupo !== undefined && c.grupo % 2 ? 'FF176756' : 'FF123A32'}}
+    celda.fill = {type:'pattern',pattern:'solid',fgColor:{argb:/_c[123]_rp$/.test(c.clave) ? 'FF8B4513' : c.grupo !== undefined && c.grupo % 2 ? 'FF176756' : 'FF123A32'}}
     if(c.formato==='texto') hoja.getColumn(i+1).numFmt='@'
   })
   const hasta = Math.min(MAX_FILAS,Math.max(modelo.filas.length,40))

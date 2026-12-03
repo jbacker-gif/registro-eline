@@ -63,7 +63,7 @@ export default function Plantillas() {
             <select id="plantillas-periodo" value={periodo} onChange={e=>setPeriodo(e.target.value)} className={campo + ' mb-3'}>
               {['P1','P2','P3','P4'].map(p=><option key={p}>{p}</option>)}
             </select>
-            <DescargarMatriz modelo={matrizNotas(asignaturas,seccion.id,periodo)} nombre={'plantilla_calificaciones_'+periodo}
+            <DescargarMatriz modelo={matrizNotas(asignaturas,seccion.id,periodo,seccion.grado)} nombre={'plantilla_calificaciones_'+periodo}
               className={boton+' mt-auto'}>Descargar Excel de calificaciones</DescargarMatriz>
           </>}
         </section>

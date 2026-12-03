@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from 'react'
 import { asignaturasDeSeccion, resolverAsignaturaDeCelda, type AsignaturaNotas } from '../../../lib/asignaturas-notas'
 import { anoEscolarCerrado } from '../../../lib/ano-escolar'
 import { supabase } from '../../../lib/supabase'
-import { EXTENSIONES_MATRIZ, leerMatriz, matrizNotas } from '../../../lib/matriz-excel'
+import { EXTENSIONES_MATRIZ, gradoConRecuperacion, leerMatriz, matrizNotas, notaAdmiteRecuperacion } from '../../../lib/matriz-excel'
 import DescargarMatriz from '../descargar-matriz'
 import { CsvRow, getCsvValue } from '../../../lib/csv'
 import { claveNota, guardarNotasSeguras, leerNotasSeguras, valorNota, type CambioNota, type CeldaNota } from '../../../lib/notas-seguras'
@@ -30,6 +30,7 @@ type VistaPrevia = {
 
 const periodos: Periodo[] = ['P1', 'P2', 'P3', 'P4']
 const competencias = ['C1', 'C1_RP', 'C2', 'C2_RP', 'C3', 'C3_RP']
+const etiquetaCompetencia = (competencia: string) => competencia.replace(/_RP$/, ' · Recuperación')
 const columnasIdentidad = [
   'numero_orden',
   'numero_de_orden',
@@ -163,6 +164,7 @@ export default function CalificacionesMasivas() {
     operacionActiva.current = true
     setImportando(true)
     try {
+      const esExcel = /\.xlsx$/i.test(file.name)
       const filas = await leerMatriz(file,{tipo:'notas',seccion:seccionId,alcance:periodo})
       const estudiantesPorNumero = new Map(estudiantes.map(est => [Number(est.numero_orden), est]))
       const estudiantesPorSigerd = new Map(
@@ -245,6 +247,17 @@ export default function CalificacionesMasivas() {
       if (candidatas.size) {
         const base = await leerNotasSeguras(supabase, seccionId, userId, infoSeccion.ano_escolar, { asignaturas: Array.from(asignaturasSet), periodo })
         for (const { celda, asignatura, nota, vista } of candidatas.values()) {
+          if (esExcel && celda.competencia.endsWith('_RP')) {
+            const ordinaria = { ...celda, competencia: celda.competencia.slice(0, -3) }
+            const ordinariaId = resolverAsignaturaDeCelda(asignatura, id =>
+              base.has(claveNota({ ...ordinaria, asignatura_id: id })))
+            const regular = candidatas.get(claveNota(ordinaria))?.nota
+              ?? base.get(claveNota({ ...ordinaria, asignatura_id: ordinariaId })) ?? null
+            if (!gradoConRecuperacion(infoSeccion.grado) || !notaAdmiteRecuperacion(regular)) {
+              limpiarImportacion()
+              throw new Error(`Revisa la recuperación de ${vista.estudiante} en ${vista.asignatura} · ${ordinaria.competencia}. Solo aplica en grados con recuperación y con nota ordinaria menor de 65. No se aplicó ningún cambio del archivo.`)
+            }
+          }
           const asignatura_id = resolverAsignaturaDeCelda(asignatura, id =>
             base.has(claveNota({ ...celda, asignatura_id: id })))
           const anterior = base.get(claveNota({ ...celda, asignatura_id })) ?? null
@@ -273,7 +286,7 @@ export default function CalificacionesMasivas() {
 
   const guardarNotas = async () => {
     if (soloLectura || operacionActiva.current || !seccionId || !infoSeccion?.ano_escolar || !notasPendientes.length) return
-    if (!window.confirm(`¿Guardar ${notasPendientes.length} cambio(s) de ${periodo}? Solo se actualizarán las notas válidas incluidas en este CSV. Las demás se conservarán.`)) return
+    if (!window.confirm(`¿Guardar ${notasPendientes.length} cambio(s) de ${periodo}? Solo se actualizarán las notas válidas incluidas en este archivo. Las demás se conservarán.`)) return
 
     operacionActiva.current = true
     setGuardando(true)
@@ -292,7 +305,7 @@ export default function CalificacionesMasivas() {
 
   if (cargando) return <div className="p-10 text-center text-sm font-medium text-slate-500">Cargando carga masiva...</div>
   if (!seccionId) return <div className="p-10 text-center text-sm font-semibold text-slate-500">Selecciona una sección en el Panel de Control.</div>
-  const plantilla = asignaturas.length && seccionId ? matrizNotas(asignaturas,seccionId,periodo,estudiantes) : null
+  const plantilla = asignaturas.length && seccionId && infoSeccion ? matrizNotas(asignaturas,seccionId,periodo,infoSeccion.grado,estudiantes) : null
 
   const resumenItems = [
     ['Notas listas', resumen.aplicadas, 'text-slate-950'],
@@ -381,7 +394,7 @@ export default function CalificacionesMasivas() {
                 : <ul className="divide-y divide-slate-200">{vistaPrevia.map((fila, index) =>
                   <li key={index} className="p-3 text-sm">
                     <p className="font-semibold text-slate-900">{fila.numero}. {fila.estudiante}</p>
-                    <p className="text-slate-700">{fila.asignatura} · {fila.competencia}</p>
+                    <p className="text-slate-700">{fila.asignatura} · {etiquetaCompetencia(fila.competencia)}</p>
                     <p className="font-medium text-blue-900">{fila.anterior ?? 'Sin nota'} → {fila.nota}</p>
                   </li>)}</ul>}
             </div>
@@ -408,7 +421,7 @@ export default function CalificacionesMasivas() {
                       <td className="border-t border-slate-100 px-4 py-3 font-semibold text-slate-500">{fila.numero}</td>
                       <td className="border-t border-slate-100 px-4 py-3 font-medium text-slate-900">{fila.estudiante}</td>
                       <td className="border-t border-slate-100 px-4 py-3 text-slate-600">{fila.asignatura}</td>
-                      <td className="border-t border-slate-100 px-4 py-3 text-center font-semibold text-blue-700">{fila.competencia}</td>
+                      <td className="border-t border-slate-100 px-4 py-3 text-center font-semibold text-blue-700">{etiquetaCompetencia(fila.competencia)}</td>
                       <td className="border-t border-slate-100 px-4 py-3 text-center font-semibold text-slate-950">{fila.anterior ?? 'Sin nota'} → {fila.nota}</td>
                     </tr>
                   ))}
