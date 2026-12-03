@@ -799,6 +799,7 @@ export default function GeneradorBoletines() {
     ? etiquetaGrado[gradoSeccion] + (contextoLote?.identificador ? ' · Sección ' + contextoLote.identificador : '')
     : 'Nivel Primario'
   const seccionRevision = contextoLote?.seccionId || seccionIA?.id || contextoInicial.seccionId
+  const mostrarInformesPortada = admiteInformesPortada(gradoSeccion)
   const periodoRevision = contextoLote?.periodo || periodoIA
   const paramsRevision = new URLSearchParams({ periodo: periodoRevision })
   if (seccionRevision) paramsRevision.set('seccion_id', seccionRevision)
@@ -816,10 +817,11 @@ export default function GeneradorBoletines() {
           {tituloSeccion} <span aria-hidden="true">·</span> Período de trabajo: {periodoRevision}
         </p>
 
-        <nav aria-label="Pasos para preparar boletines" className="mt-3 grid grid-cols-1 gap-2 sm:grid-cols-3">
+        <nav aria-label="Pasos para preparar boletines" className={`mt-3 grid grid-cols-1 gap-2 sm:grid-cols-2 ${mostrarInformesPortada ? "lg:grid-cols-4" : "lg:grid-cols-3"}`}>
           <a href="#generar-observaciones" className="flex min-h-11 items-center rounded-lg bg-violet-700 px-3 py-2.5 text-sm font-bold text-white hover:bg-violet-800">1. Generar sugerencias</a>
           <Link href={hrefRevision} onClick={impedirDuranteLote} aria-disabled={ocupadoIA || cargandoBoletin} className="flex min-h-11 items-center rounded-lg border border-violet-300 bg-white px-3 py-2.5 text-sm font-bold text-violet-800 aria-disabled:opacity-50">2. Revisar observaciones</Link>
-          <a href="#imprimir-boletines" className="flex min-h-11 items-center rounded-lg border border-slate-300 bg-white px-3 py-2.5 text-sm font-bold text-slate-800">3. Preparar e imprimir</a>
+          {mostrarInformesPortada && <a href="#informes-portada" className="flex min-h-11 items-center rounded-lg border border-violet-300 bg-white px-3 py-2.5 text-sm font-bold text-violet-800">3. Informes de portada</a>}
+          <a href="#imprimir-boletines" className="flex min-h-11 items-center rounded-lg border border-slate-300 bg-white px-3 py-2.5 text-sm font-bold text-slate-800">{mostrarInformesPortada ? 4 : 3}. Preparar e imprimir</a>
         </nav>
 
         <div id="generar-observaciones" className="scroll-mt-16">
@@ -842,19 +844,9 @@ export default function GeneradorBoletines() {
           />
         </div>
 
-        {admiteInformesPortada(gradoSeccion) && <details className="mt-4 rounded-xl border border-violet-200 bg-white p-4 shadow-sm">
-          <summary className="min-h-10 cursor-pointer font-bold text-slate-800">Más opciones: informes de portada de 3.º a 6.º</summary>
-          <p className="mt-2 text-sm text-slate-600">Observaciones acumulativas y condición final, con aprobación docente.</p>
-          <Link href={'/dashboard/boletines/informes-ia?' + paramsRevision.toString()}
-            onClick={impedirDuranteLote} aria-disabled={ocupadoIA || cargandoBoletin}
-            className="mt-3 inline-flex min-h-11 items-center rounded-lg bg-violet-700 px-4 py-2 text-sm font-bold text-white aria-disabled:opacity-50">
-            Generar y revisar informes de portada
-          </Link>
-        </details>}
-
-        <section id="imprimir-boletines" aria-labelledby="titulo-imprimir-boletines" className="mt-5 scroll-mt-16 rounded-lg border border-slate-200 bg-white p-4 shadow-sm">
-          <h2 id="titulo-imprimir-boletines" className="text-lg font-black text-slate-800">Preparar e imprimir</h2>
-          <p className="mt-1 text-sm text-slate-600">Elige un estudiante o prepara todos los boletines de la sección activa.</p>
+        <section aria-labelledby="titulo-observaciones-individuales" className="mt-4 rounded-xl border border-violet-200 bg-white p-4 shadow-sm">
+          <h2 id="titulo-observaciones-individuales" className="text-lg font-black text-slate-800">Observaciones del interior por estudiante</h2>
+          <p className="mt-1 text-sm text-slate-600">Selecciona un estudiante para revisar sus observaciones y, al final, imprimir su boletín.</p>
           <div className="mt-3 flex flex-col gap-3 md:flex-row md:items-center">
           <label htmlFor="estudiante-boletin" className="text-sm font-bold text-slate-700">Seleccionar estudiante</label>
           <select id="estudiante-boletin"
@@ -863,64 +855,18 @@ export default function GeneradorBoletines() {
             disabled={cargandoBoletin || ocupadoIA}
             onChange={(e) => setEstudianteSeleccionado(e.target.value)}
           >
-            <option value="">Elige un estudiante de la seccion activa</option>
+            <option value="">Elige un estudiante de la sección activa</option>
             {estudiantesActivos.map(est => (
               <option key={est.id} value={est.id}>{est.numero_orden}. {est.nombre_completo}</option>
             ))}
           </select>
-
-          {estudianteSeleccionado && (
-            <button
-              onClick={imprimirBoletin}
-              disabled={!boletinListo}
-              className="rounded-md bg-slate-900 px-5 py-2.5 text-sm font-bold text-white transition-colors hover:bg-slate-700"
-            >
-              Imprimir
-            </button>
-          )}
-          {estudiantesActivos.length > 0 && (
-            <button
-              onClick={prepararSeccionCompleta}
-              disabled={cargandoBoletin || ocupadoIA}
-              className="rounded-md bg-blue-600 px-5 py-2.5 text-sm font-bold text-white transition-colors hover:bg-blue-700 disabled:cursor-not-allowed disabled:bg-blue-300"
-            >
-              Preparar sección completa
-            </button>
-          )}
-          {modoSeccionCompleta && boletinesSeccion.length > 0 && (
-            <button
-              onClick={imprimirBoletin}
-              disabled={!boletinListo}
-              className="rounded-md bg-slate-900 px-5 py-2.5 text-sm font-bold text-white transition-colors hover:bg-slate-700"
-            >
-              Imprimir sección
-            </button>
-          )}
           </div>
         </section>
-        {estudiantes.length > 0 && estudiantesActivos.length === 0 && (
-          <div className="mt-3 rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm font-semibold text-amber-800">
-            No hay estudiantes activos disponibles para generar boletines.
-          </div>
-        )}
-        {errorBoletin && <div className="mt-3 rounded-lg border border-rose-200 bg-rose-50 p-3 text-sm text-rose-800">{errorBoletin}</div>}
-        {progresoSeccion && (
-          <div className="mt-3 rounded-lg border border-blue-100 bg-blue-50 p-3 text-sm font-semibold text-blue-800">
-            {progresoSeccion}
-          </div>
-        )}
-
-        {estudianteSeleccionado && infoSeccion?.grado && !gradosConBoletin.includes(infoSeccion.grado as GradoBoletin) && (
-          <div className="mt-3 rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm font-semibold text-amber-800">
-            No hay una plantilla especifica para {infoSeccion.grado}; se usara el formato de 1er grado como vista preliminar.
-          </div>
-        )}
-
         {estudianteSeleccionado && (
           <div className="mt-4 rounded-xl border border-violet-200 bg-white p-4 shadow-sm">
             <div className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
               <div>
-                <h2 className="text-lg font-black text-slate-800">✨ Asistente IA para observaciones</h2>
+                <h2 className="text-lg font-black text-slate-800">Asistente IA para observaciones del interior</h2>
                 <p className="mt-1 text-sm text-slate-500">
                   Genera una sugerencia a partir de calificaciones y asistencia registradas. El docente debe revisarla y aprobarla.
                 </p>
@@ -995,6 +941,69 @@ export default function GeneradorBoletines() {
             </p>
           </div>
         )}
+
+        {mostrarInformesPortada && <section id="informes-portada" aria-labelledby="titulo-informes-portada" className="mt-4 scroll-mt-16 rounded-xl border border-violet-200 bg-white p-4 shadow-sm">
+          <h2 id="titulo-informes-portada" className="text-lg font-black text-slate-800">Informes de portada de 3.º a 6.º</h2>
+          <p className="mt-2 text-sm text-slate-600">Observaciones acumulativas y condición final, con aprobación docente.</p>
+          <Link href={'/dashboard/boletines/informes-ia?' + paramsRevision.toString()}
+            onClick={impedirDuranteLote} aria-disabled={ocupadoIA || cargandoBoletin}
+            className="mt-3 inline-flex min-h-11 items-center rounded-lg bg-violet-700 px-4 py-2 text-sm font-bold text-white aria-disabled:opacity-50">
+            Generar y revisar informes de portada
+          </Link>
+        </section>}
+
+        <section id="imprimir-boletines" aria-labelledby="titulo-imprimir-boletines" className="mt-5 scroll-mt-16 rounded-lg border border-slate-200 bg-white p-4 shadow-sm">
+          <h2 id="titulo-imprimir-boletines" className="text-lg font-black text-slate-800">Preparar e imprimir</h2>
+          <p className="mt-1 text-sm text-slate-600">Después de revisar las observaciones, imprime el boletín del estudiante seleccionado o prepara toda la sección.</p>
+          <div className="mt-3 flex flex-col gap-3 md:flex-row md:items-center">
+          {estudianteSeleccionado && (
+            <button
+              onClick={imprimirBoletin}
+              disabled={!boletinListo}
+              className="rounded-md bg-slate-900 px-5 py-2.5 text-sm font-bold text-white transition-colors hover:bg-slate-700"
+            >
+              Imprimir
+            </button>
+          )}
+          {estudiantesActivos.length > 0 && (
+            <button
+              onClick={prepararSeccionCompleta}
+              disabled={cargandoBoletin || ocupadoIA}
+              className="rounded-md bg-blue-600 px-5 py-2.5 text-sm font-bold text-white transition-colors hover:bg-blue-700 disabled:cursor-not-allowed disabled:bg-blue-300"
+            >
+              Preparar sección completa
+            </button>
+          )}
+          {modoSeccionCompleta && boletinesSeccion.length > 0 && (
+            <button
+              onClick={imprimirBoletin}
+              disabled={!boletinListo}
+              className="rounded-md bg-slate-900 px-5 py-2.5 text-sm font-bold text-white transition-colors hover:bg-slate-700"
+            >
+              Imprimir sección
+            </button>
+          )}
+          </div>
+        </section>
+        {estudiantes.length > 0 && estudiantesActivos.length === 0 && (
+          <div className="mt-3 rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm font-semibold text-amber-800">
+            No hay estudiantes activos disponibles para generar boletines.
+          </div>
+        )}
+        {errorBoletin && <div className="mt-3 rounded-lg border border-rose-200 bg-rose-50 p-3 text-sm text-rose-800">{errorBoletin}</div>}
+        {progresoSeccion && (
+          <div className="mt-3 rounded-lg border border-blue-100 bg-blue-50 p-3 text-sm font-semibold text-blue-800">
+            {progresoSeccion}
+          </div>
+        )}
+
+        {estudianteSeleccionado && infoSeccion?.grado && !gradosConBoletin.includes(infoSeccion.grado as GradoBoletin) && (
+          <div className="mt-3 rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm font-semibold text-amber-800">
+            No hay una plantilla especifica para {infoSeccion.grado}; se usara el formato de 1er grado como vista preliminar.
+          </div>
+        )}
+
+
       </div>
 
       {cargandoBoletin && boletinesSeccion.length === 0 ? (
