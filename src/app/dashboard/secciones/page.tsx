@@ -1,37 +1,39 @@
 'use client'
 
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useRef, useCallback } from 'react'
 import { anoEscolarCerrado } from '../../../lib/ano-escolar'
 import { supabase } from '../../../lib/supabase'
 
+type Seccion = { id: string; grado: string; identificador: string; tanda: string | null; ano_escolar: string | null }
+
+const grados = ['1ro', '2do', '3ro', '4to', '5to', '6to']
+const boton = 'inline-flex min-h-11 items-center justify-center rounded-lg px-4 text-sm font-semibold focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-700 disabled:opacity-60'
+const primario = boton + ' bg-blue-700 text-white hover:bg-blue-800'
+const secundario = boton + ' border border-slate-300 bg-white text-slate-800 hover:bg-slate-100'
+const campo = 'min-h-12 w-full min-w-0 rounded-lg border border-slate-300 bg-white px-3 text-base text-slate-950 focus-visible:outline-2 focus-visible:outline-blue-700'
+const etiqueta = 'mb-1.5 block text-sm font-semibold text-slate-800'
+
 export default function MisSecciones() {
-  const [secciones, setSecciones] = useState<any[]>([])
+  const [secciones, setSecciones] = useState<Seccion[]>([])
   const [cargando, setCargando] = useState(true)
   const [mensaje, setMensaje] = useState({ texto: '', tipo: '' })
-  
+
   const [grado, setGrado] = useState('')
   const [identificador, setIdentificador] = useState('')
-  const [tanda, setTanda] = useState('Matutina') // NUEVO ESTADO PARA LA TANDA
+  const [tanda, setTanda] = useState('Matutina')
   const [anoEscolar, setAnoEscolar] = useState('')
-  const [seccionEditando, setSeccionEditando] = useState<any | null>(null)
-  
+  const [seccionEditando, setSeccionEditando] = useState<Seccion | null>(null)
+
+  const [formularioAbierto, setFormularioAbierto] = useState(false)
+  const [guardando, setGuardando] = useState(false)
+  const [eliminando, setEliminando] = useState<string | null>(null)
+  const [errorCarga, setErrorCarga] = useState(false)
+  const tituloFormulario = useRef<HTMLHeadingElement>(null)
+  const volverA = useRef<HTMLElement | null>(null)
   const [userId, setUserId] = useState<string | null>(null)
 
-  useEffect(() => {
-    obtenerSesion()
-  }, [])
-
-  const obtenerSesion = async () => {
-    const { data: { session } } = await supabase.auth.getSession()
-    if (session) {
-      setUserId(session.user.id)
-      cargarSecciones(session.user.id)
-    } else {
-      setCargando(false)
-    }
-  }
-
-  const cargarSecciones = async (id: string) => {
+  const cargarSecciones = useCallback(async (id: string) => {
+    setErrorCarga(false)
     try {
       const { data, error } = await supabase
         .from('secciones')
@@ -40,15 +42,29 @@ export default function MisSecciones() {
         .order('grado', { ascending: true })
         .order('identificador', { ascending: true })
         .order('ano_escolar', { ascending: false })
-        
+
       if (error) throw error
       setSecciones(data || [])
-    } catch (error) {
-      console.error('Error al cargar:', error)
+    } catch {
+      setErrorCarga(true)
     } finally {
       setCargando(false)
     }
-  }
+  }, [])
+
+  useEffect(() => {
+    let vigente = true
+    void supabase.auth.getSession().then(({ data: { session } }) => {
+      if (!vigente) return
+      if (session) {
+        setUserId(session.user.id)
+        void cargarSecciones(session.user.id)
+      } else {
+        setCargando(false)
+      }
+    })
+    return () => { vigente = false }
+  }, [cargarSecciones])
 
   const limpiarFormulario = () => {
     setGrado('')
@@ -58,13 +74,35 @@ export default function MisSecciones() {
     setSeccionEditando(null)
   }
 
-  const editarSeccion = (seccion: any) => {
+  const mostrarFormulario = (disparador: HTMLElement) => {
+    volverA.current = disparador
+    setMensaje({ texto: '', tipo: '' })
+    setFormularioAbierto(true)
+    if (formularioAbierto) tituloFormulario.current?.focus()
+  }
+
+  useEffect(() => {
+    if (formularioAbierto) tituloFormulario.current?.focus()
+  }, [formularioAbierto])
+
+  useEffect(() => {
+    if (formularioAbierto || guardando) return
+    volverA.current?.focus()
+    volverA.current = null
+  }, [formularioAbierto, guardando])
+
+  const cerrarFormulario = () => {
+    setFormularioAbierto(false)
+    limpiarFormulario()
+  }
+
+  const editarSeccion = (seccion: Seccion, disparador: HTMLElement) => {
     setSeccionEditando(seccion)
     setGrado(seccion.grado || '')
     setIdentificador(seccion.identificador || '')
     setTanda(seccion.tanda || 'Matutina')
     setAnoEscolar(seccion.ano_escolar || '')
-    setMensaje({ texto: '', tipo: '' })
+    mostrarFormulario(disparador)
   }
 
   const normalizarAnoEscolar = (valor: string) => {
@@ -113,9 +151,10 @@ export default function MisSecciones() {
 
   const agregarSeccion = async (e: React.FormEvent) => {
     e.preventDefault()
-    if (!userId) return
+    if (!userId || guardando || eliminando) return
 
-    setMensaje({ texto: 'Guardando...', tipo: 'info' })
+    setGuardando(true)
+    setMensaje({ texto: 'Guardando…', tipo: 'info' })
 
     try {
       const anoNormalizado = normalizarAnoEscolar(anoEscolar)
@@ -152,189 +191,163 @@ export default function MisSecciones() {
 
       if (error) throw error
 
-      setMensaje({ texto: seccionEditando ? 'Seccion actualizada con exito.' : 'Seccion creada con exito.', tipo: 'exito' })
-      limpiarFormulario()
-      cargarSecciones(userId)
-
-      setTimeout(() => setMensaje({ texto: '', tipo: '' }), 3000)
-    } catch (error) {
-      setMensaje({ texto: 'Error al guardar la seccion.', tipo: 'error' })
+      setMensaje({ texto: seccionEditando ? 'Sección actualizada.' : 'Sección creada.', tipo: 'exito' })
+      cerrarFormulario()
+      await cargarSecciones(userId)
+    } catch {
+      setMensaje({ texto: 'No se pudo guardar la sección.', tipo: 'error' })
+    } finally {
+      setGuardando(false)
     }
   }
   const eliminarSeccion = async (id: string, nombreCompleto: string) => {
-    if (!userId) return
+    if (!userId || guardando || eliminando) return
     if (!window.confirm(`¿Estás seguro de que quieres eliminar la sección ${nombreCompleto}? Se borrarán todos sus estudiantes y notas.`)) return
-    
+
+    setEliminando(id)
     try {
       const { error } = await supabase.from('secciones').delete().eq('id', id).eq('user_id', userId)
       if (error) throw error
-      
+
       // Si elimina la sección activa, la quitamos de la memoria
       if (localStorage.getItem('ultimaSeccionActiva') === id) {
         localStorage.removeItem('ultimaSeccionActiva')
       }
-      
-      cargarSecciones(userId)
-    } catch (error) {
-      alert('Error al eliminar la sección.')
+
+      await cargarSecciones(userId)
+      setMensaje({ texto: 'Sección eliminada.', tipo: 'exito' })
+    } catch {
+      setMensaje({ texto: 'No se pudo eliminar la sección.', tipo: 'error' })
+    } finally {
+      setEliminando(null)
     }
   }
 
-  if (cargando) return <div className="p-10 text-center text-slate-500 font-medium">Cargando tus secciones... ⏳</div>
+  if (cargando) return <p role="status" className="p-4 text-sm text-slate-600 md:p-8">Cargando tus secciones…</p>
+  const mensajeVisible = mensaje.texto ? (
+    <p role={mensaje.tipo === 'error' ? 'alert' : 'status'} className={`rounded-lg border px-3 py-2.5 text-sm font-medium ${
+      mensaje.tipo === 'error' ? 'border-red-200 bg-red-50 text-red-800' :
+      mensaje.tipo === 'exito' ? 'border-emerald-200 bg-emerald-50 text-emerald-900' : 'border-blue-200 bg-blue-50 text-blue-900'
+    }`}>{mensaje.texto}</p>
+  ) : null
 
   return (
-    <div className="p-6 md:p-10 max-w-6xl mx-auto bg-slate-50/50 min-h-full">
-      
-      <div className="mb-8">
-        <h1 className="text-2xl font-black text-slate-800 tracking-tight">Mis Secciones Escolar</h1>
-        <p className="text-sm text-slate-500 mt-1">Administra los grados, aulas y tandas donde impartes docencia.</p>
-      </div>
+    <div className="mx-auto max-w-6xl space-y-5 p-4 md:p-8">
+      <header className="flex flex-col gap-3 min-[420px]:flex-row min-[420px]:items-start min-[420px]:justify-between">
+        <div className="min-w-0">
+          <p className="text-sm font-semibold text-blue-800">Panel docente</p>
+          <h1 className="text-2xl font-bold tracking-tight text-slate-950">Mis secciones</h1>
+          <p className="mt-1 text-sm text-slate-600">Organiza tus grados, tandas y años escolares.</p>
+        </div>
+        <button
+          type="button" aria-expanded={formularioAbierto} aria-controls={formularioAbierto ? 'formulario-seccion' : undefined}
+          className={primario + ' shrink-0'} disabled={!userId || guardando || !!eliminando}
+          onClick={e => { limpiarFormulario(); mostrarFormulario(e.currentTarget) }}
+        >
+          + Nueva sección
+        </button>
+      </header>
 
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-8">
-        
-        {/* ========================================================
-            FORMULARIO MINIMALISTA
-            ======================================================== */}
-        <div className="lg:col-span-1">
-          <div className="bg-white p-6 md:p-8 rounded-3xl shadow-sm border border-slate-200 sticky top-6">
-            <h2 className="text-lg font-bold text-slate-800 mb-6 flex items-center gap-2">
-              <span className="bg-blue-50 text-blue-600 p-2 rounded-lg text-xl leading-none">📚</span>
-              {seccionEditando ? 'Editar Seccion' : 'Nueva Seccion'}
-            </h2>
-            
-            <form onSubmit={agregarSeccion} className="space-y-5">
-              <div>
-                <label className="block text-xs font-bold text-slate-500 uppercase tracking-wider mb-2">Grado</label>
-                <select required value={grado} onChange={(e) => setGrado(e.target.value)} className="w-full border border-slate-200 bg-slate-50 rounded-xl p-3 outline-none focus:ring-2 focus:ring-blue-500 focus:bg-white transition-colors text-slate-700 font-medium">
-                  <option value="">Seleccione un grado</option>
-                  <option value="1ro">1ro de Primaria</option>
-                  <option value="2do">2do de Primaria</option>
-                  <option value="3ro">3ro de Primaria</option>
-                  <option value="4to">4to de Primaria</option>
-                  <option value="5to">5to de Primaria</option>
-                  <option value="6to">6to de Primaria</option>
+      {errorCarga && (
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-red-200 bg-red-50 p-3">
+          <p role="alert" className="text-sm font-semibold text-red-800">No se pudieron cargar tus secciones.</p>
+          {userId && <button type="button" className={secundario} onClick={() => { setCargando(true); void cargarSecciones(userId) }}>Reintentar</button>}
+        </div>
+      )}
+
+      {formularioAbierto ? (
+        <section id="formulario-seccion" aria-labelledby="titulo-formulario-seccion" className="scroll-mt-4 rounded-xl border border-blue-200 bg-white p-4 sm:p-5">
+          <h2 ref={tituloFormulario} tabIndex={-1} id="titulo-formulario-seccion" className="text-lg font-semibold text-slate-950 focus:outline-none">
+            {seccionEditando ? `Editar sección: ${seccionEditando.grado} ${seccionEditando.identificador}` : 'Nueva sección'}
+          </h2>
+          <p className="mt-1 text-sm text-slate-600">El grado y el año escolar identifican el registro que usarás en ELINE.</p>
+          <form onSubmit={agregarSeccion} className="mt-4 space-y-4">
+            <fieldset disabled={guardando} className="grid min-w-0 gap-4 sm:grid-cols-2">
+              <div className="min-w-0">
+                <label className={etiqueta} htmlFor="seccion-grado">Grado</label>
+                <select id="seccion-grado" required value={grado} onChange={e => setGrado(e.target.value)} className={campo}>
+                  <option value="">Selecciona el grado</option>
+                  {grados.map((valor, i) => <option value={valor} key={valor}>{i + 1}.º de Primaria</option>)}
                 </select>
               </div>
-
-              <div>
-                <label className="block text-xs font-bold text-slate-500 uppercase tracking-wider mb-2">Sección (Letra)</label>
-                <input type="text" required maxLength={2} value={identificador} onChange={(e) => setIdentificador(e.target.value.toUpperCase())} placeholder="Ej: A, B, C..." className="w-full border border-slate-200 bg-slate-50 rounded-xl p-3 outline-none focus:ring-2 focus:ring-blue-500 focus:bg-white transition-colors text-slate-700 font-medium uppercase"/>
+              <div className="min-w-0">
+                <label className={etiqueta} htmlFor="seccion-letra">Letra de la sección</label>
+                <input id="seccion-letra" type="text" required maxLength={2} autoCapitalize="characters" autoComplete="off"
+                  value={identificador} onChange={e => setIdentificador(e.target.value.toUpperCase())} placeholder="Ej.: A" className={campo + ' uppercase'}/>
               </div>
-
-              {/* EL NUEVO CAMPO DE TANDA */}
-              <div>
-                <label className="block text-xs font-bold text-slate-500 uppercase tracking-wider mb-2">Tanda</label>
-                <select required value={tanda} onChange={(e) => setTanda(e.target.value)} className="w-full border border-slate-200 bg-slate-50 rounded-xl p-3 outline-none focus:ring-2 focus:ring-blue-500 focus:bg-white transition-colors text-slate-700 font-medium">
-                  <option value="Matutina">Matutina (Mañana)</option>
-                  <option value="Vespertina">Vespertina (Tarde)</option>
+              <div className="min-w-0">
+                <label className={etiqueta} htmlFor="seccion-tanda">Tanda</label>
+                <select id="seccion-tanda" required value={tanda} onChange={e => setTanda(e.target.value)} className={campo}>
+                  <option value="Matutina">Matutina (mañana)</option>
+                  <option value="Vespertina">Vespertina (tarde)</option>
                   <option value="Jornada Extendida">Jornada Extendida</option>
-                  <option value="Nocturna">Nocturna (Noche)</option>
+                  <option value="Nocturna">Nocturna (noche)</option>
                 </select>
               </div>
-
-              <div>
-                <label className="block text-xs font-bold text-slate-500 uppercase tracking-wider mb-2">Año escolar</label>
-                <input type="text" required value={anoEscolar} onChange={(e) => setAnoEscolar(e.target.value)} onBlur={normalizarAnoEnFormulario} placeholder="Ej: 2025-2026" className="w-full border border-slate-200 bg-slate-50 rounded-xl p-3 outline-none focus:ring-2 focus:ring-blue-500 focus:bg-white transition-colors text-slate-700 font-medium"/>
-                <p className="mt-2 text-xs font-medium text-slate-400">Acepta 20252026, 25-26 o 2526 y lo ajusta a 2025-2026.</p>
+              <div className="min-w-0">
+                <label className={etiqueta} htmlFor="seccion-ano">Año escolar</label>
+                <input id="seccion-ano" type="text" required autoComplete="off" aria-describedby="seccion-ano-ayuda"
+                  value={anoEscolar} onChange={e => setAnoEscolar(e.target.value)} onBlur={normalizarAnoEnFormulario}
+                  placeholder="Ej.: 2026-2027" className={campo}/>
+                <p id="seccion-ano-ayuda" className="mt-1.5 text-xs leading-relaxed text-slate-600">Puedes escribir 2627 o 26-27; se ajustará a 2026-2027.</p>
               </div>
-
-              {mensaje.texto && (
-                <div className={`p-3 rounded-xl text-sm font-semibold border ${mensaje.tipo === 'error' ? 'bg-red-50 text-red-600 border-red-200' : mensaje.tipo === 'exito' ? 'bg-emerald-50 text-emerald-600 border-emerald-200' : 'bg-blue-50 text-blue-600 border-blue-200'}`}>
-                  {mensaje.texto}
-                </div>
-              )}
-
-              <div className="flex flex-col gap-2">
-                <button type="submit" className="w-full bg-blue-600 hover:bg-blue-700 text-white font-bold py-3.5 rounded-xl transition-all shadow-md hover:shadow-lg mt-2 flex justify-center items-center gap-2">
-                  {seccionEditando ? 'Guardar Cambios' : '+ Crear Seccion'}
-                </button>
-                {seccionEditando && (
-                  <button type="button" onClick={limpiarFormulario} className="w-full border border-slate-200 text-slate-600 font-bold py-3 rounded-xl transition-all hover:bg-slate-50">
-                    Cancelar edicion
-                  </button>
-                )}
-              </div>
-            </form>
-          </div>
-        </div>
-
-        {/* ========================================================
-            TABLA DE SECCIONES (Estilo Clean UI)
-            ======================================================== */}
-        <div className="lg:col-span-2">
-          <div className="bg-white rounded-3xl shadow-sm border border-slate-200 overflow-hidden">
-            <div className="overflow-x-auto">
-              <table className="w-full text-left border-collapse min-w-[500px]">
-                <thead>
-                  <tr className="bg-slate-50/50 border-b border-slate-200 text-slate-400 text-xs uppercase tracking-wider">
-                    <th className="p-5 font-bold">Grado</th>
-                    <th className="p-5 font-bold text-center">Sección</th>
-                    <th className="p-5 font-bold">Tanda</th>
-                    <th className="p-5 font-bold">Año escolar</th>
-                    <th className="p-5 font-bold text-center">Acciones</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-100">
-                  {secciones.length === 0 ? (
-                    <tr>
-                      <td colSpan={5} className="p-10 text-center text-slate-400 font-medium">
-                        No has creado ninguna sección todavía.<br/>
-                        <span className="text-sm font-normal">Usa el formulario para empezar.</span>
-                      </td>
-                    </tr>
-                  ) : (
-                    secciones.map((sec) => (
-                      <tr key={sec.id} className="hover:bg-slate-50/80 transition-colors group">
-                        <td className="p-5 font-bold text-slate-800">{sec.grado}</td>
-                        <td className="p-5 text-center">
-                          <span className="inline-flex items-center justify-center w-8 h-8 rounded-lg bg-indigo-50 text-indigo-700 font-black text-sm border border-indigo-100">
-                            {sec.identificador}
-                          </span>
-                        </td>
-                        <td className="p-5">
-                          <span className={`inline-flex items-center px-2.5 py-1 rounded-md text-xs font-semibold border ${
-                            sec.tanda === 'Matutina' ? 'bg-amber-50 text-amber-700 border-amber-200' :
-                            sec.tanda === 'Vespertina' ? 'bg-orange-50 text-orange-700 border-orange-200' :
-                            sec.tanda === 'Jornada Extendida' ? 'bg-emerald-50 text-emerald-700 border-emerald-200' :
-                            'bg-slate-100 text-slate-700 border-slate-200'
-                          }`}>
-                            {sec.tanda || 'Matutina'}
-                          </span>
-                        </td>
-                        <td className="p-5 text-sm font-semibold text-slate-600">{sec.ano_escolar || 'Sin definir'}{anoEscolarCerrado(sec.ano_escolar) && <span className="ml-2 text-amber-800">Inactivo</span>}</td>
-                        <td className="p-5 text-center">
-                          <button
-                            disabled={anoEscolarCerrado(sec.ano_escolar)} onClick={() => editarSeccion(sec)}
-                            className="mr-2 rounded-lg bg-blue-50 px-3 py-2 text-xs font-bold text-blue-700 transition-all hover:bg-blue-100"
-                            title="Editar seccion"
-                          >
-                            Editar
-                          </button>
-                          <button 
-                            disabled={anoEscolarCerrado(sec.ano_escolar)} onClick={() => eliminarSeccion(sec.id, `${sec.grado} ${sec.identificador} (${sec.tanda || 'Matutina'})`)} 
-                            className="p-2 text-slate-300 hover:text-red-500 hover:bg-red-50 rounded-lg transition-all"
-                            title="Eliminar Sección"
-                          >
-                            <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" /></svg>
-                          </button>
-                        </td>
-                      </tr>
-                    ))
-                  )}
-                </tbody>
-              </table>
+            </fieldset>
+            {mensajeVisible}
+            <div className="grid grid-cols-1 gap-2 min-[420px]:flex min-[420px]:flex-wrap">
+              <button type="submit" disabled={guardando} className={primario}>
+                {guardando ? 'Guardando…' : seccionEditando ? 'Guardar cambios' : 'Crear sección'}
+              </button>
+              <button type="button" disabled={guardando} className={secundario} onClick={() => {
+                cerrarFormulario()
+                setMensaje({ texto: '', tipo: '' })
+              }}>Cancelar</button>
             </div>
-          </div>
-          
-          <div className="mt-6 bg-blue-50 border border-blue-100 p-4 rounded-2xl flex items-start gap-4">
-            <span className="text-xl">💡</span>
-            <p className="text-sm text-blue-800 font-medium">
-              <strong className="font-black">Nota para docentes:</strong> Puedes repetir grado, sección y tanda cuando correspondan a años escolares diferentes. El año escolar se guardará siempre con formato 20xx-20xx.
-            </p>
-          </div>
-        </div>
+          </form>
+        </section>
+      ) : mensajeVisible}
 
-      </div>
+      <section aria-labelledby="titulo-lista-secciones" className="space-y-3">
+        <div>
+          <h2 id="titulo-lista-secciones" className="text-lg font-semibold text-slate-950">Secciones registradas</h2>
+          <p className="mt-0.5 text-sm text-slate-600">Puedes repetir grado, sección y tanda en otro año escolar.</p>
+        </div>
+        {secciones.length ? (
+          <ul className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+            {secciones.map(sec => {
+              const cerrada = anoEscolarCerrado(sec.ano_escolar)
+              const grupo = `${sec.grado} ${sec.identificador}`
+              const contexto = `${grupo}, ${sec.tanda || 'Matutina'}, ${sec.ano_escolar || 'año sin definir'}`
+              return (
+                <li key={sec.id} className="flex min-w-0 flex-col rounded-xl border border-slate-200 bg-white p-4">
+                  <div className="flex flex-wrap items-start justify-between gap-2">
+                    <h3 className="text-base font-bold text-slate-950">{grupo}</h3>
+                    {cerrada && <span className="rounded-md bg-amber-50 px-2 py-1 text-xs font-semibold text-amber-900">Año cerrado · Solo lectura</span>}
+                  </div>
+                  <dl className="my-3 grid grid-cols-2 gap-2 text-sm">
+                    <div className="min-w-0"><dt className="text-xs text-slate-600">Tanda</dt><dd className="mt-0.5 font-medium text-slate-900">{sec.tanda || 'Matutina'}</dd></div>
+                    <div className="min-w-0"><dt className="text-xs text-slate-600">Año escolar</dt><dd className="mt-0.5 break-words font-medium text-slate-900">{sec.ano_escolar || 'Sin definir'}</dd></div>
+                  </dl>
+                  {!cerrada && (
+                    <div className="mt-auto flex flex-wrap items-center justify-between gap-x-3 gap-y-2 border-t border-slate-100 pt-3">
+                      <button type="button" className={secundario} aria-label={`Editar sección ${contexto}`}
+                        disabled={guardando || !!eliminando} onClick={e => editarSeccion(sec, e.currentTarget)}>Editar</button>
+                      <button type="button"
+                        className={boton + ' border border-transparent text-red-800 hover:bg-red-50'}
+                        aria-label={`Eliminar sección ${contexto}`}
+                        disabled={guardando || !!eliminando || formularioAbierto}
+                        onClick={() => void eliminarSeccion(sec.id, contexto)}>{eliminando === sec.id ? 'Eliminando…' : 'Eliminar'}</button>
+                    </div>
+                  )}
+                </li>
+              )
+            })}
+          </ul>
+        ) : !errorCarga && (
+          <p className="rounded-xl border border-dashed border-slate-300 bg-white p-5 text-sm text-slate-600">
+            Aún no tienes secciones. Usa «Nueva sección» para registrar la primera.
+          </p>
+        )}
+      </section>
     </div>
   )
 }

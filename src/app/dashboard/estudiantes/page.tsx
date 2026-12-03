@@ -1,23 +1,90 @@
 'use client'
 
-import { useState, useEffect, useRef } from 'react'
+import { useState, useCallback, useEffect, useMemo, useRef } from 'react'
 import { supabase } from '../../../lib/supabase'
 import { getCsvValue, readCsvFile } from '../../../lib/csv'
 
+type ResponsablePrincipal = {
+  estudiante_id: string
+  nombre_completo?: string | null
+  parentesco?: string | null
+  cedula?: string | null
+  telefono?: string | null
+  profesion_oficio?: string | null
+  nivel_educativo?: string | null
+}
+type Estudiante = {
+  id: string
+  numero_orden: number
+  nombre_completo: string
+  nombres?: string | null
+  apellidos?: string | null
+  sigerd_id?: string | null
+  sexo?: string | null
+  nacionalidad?: string | null
+  fecha_nacimiento?: string | null
+  nombre_tutor?: string | null
+  telefono_contacto?: string | null
+  libro?: string | null
+  folio?: string | null
+  parentesco_con_quien_vive?: string | null
+  direccion_residencia?: string | null
+  fecha_nuevo_inscrito?: string | null
+  fecha_retiro?: string | null
+  condicion_inicial?: string | null
+  neae?: string | null
+  enfermedades_alergias?: string | null
+  medicamentos_usa?: string | null
+  emergencia_nombre?: string | null
+  emergencia_telefono?: string | null
+  estado?: string | null
+  responsable_principal?: ResponsablePrincipal | null
+}
+type SeccionActiva = { grado: string; identificador: string; tanda?: string | null; ano_escolar?: string | null }
+
+const normalizarBusqueda = (valor: unknown) => String(valor ?? '').normalize('NFD')
+  .replace(/[\u0300-\u036f]/g, '').toLowerCase().trim()
+const botonSecundario = 'inline-flex min-h-11 items-center justify-center rounded-lg border border-slate-300 bg-white px-3 text-sm font-semibold text-slate-800 transition hover:bg-slate-100 focus-visible:outline-2 focus-visible:outline-blue-600'
+const botonPrincipal = 'inline-flex min-h-11 items-center justify-center rounded-lg bg-blue-700 px-4 text-sm font-semibold text-white transition hover:bg-blue-800 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600'
+const pestanas = [['generales', 'Generales'], ['salud', 'Salud'], ['responsable', 'Responsable']] as const
+
 export default function MisEstudiantes() {
-  const [estudiantes, setEstudiantes] = useState<any[]>([])
+  const [estudiantes, setEstudiantes] = useState<Estudiante[]>([])
   const [cargando, setCargando] = useState(true)
   const [mensaje, setMensaje] = useState({ texto: '', tipo: '' })
+  const [busqueda, setBusqueda] = useState('')
+  const [filtroEstado, setFiltroEstado] = useState<'todos' | 'activos' | 'retirados'>('todos')
   const [formularioAbierto, setFormularioAbierto] = useState(false)
   const [pestanaFormulario, setPestanaFormulario] = useState<'generales' | 'salud' | 'responsable'>('generales')
 
   const [seccionId, setSeccionId] = useState<string | null>(null)
-  const [infoSeccion, setInfoSeccion] = useState<any>(null)
+  const [infoSeccion, setInfoSeccion] = useState<SeccionActiva | null>(null)
   const [userId, setUserId] = useState<string | null>(null)
 
   const archivoInputRef = useRef<HTMLInputElement>(null)
-  // Referencia para controlar el scroll interno de esta página
-  const contenedorPrincipalRef = useRef<HTMLDivElement>(null)
+  const fichaRef = useRef<HTMLDialogElement>(null)
+  const cuerpoFichaRef = useRef<HTMLDivElement>(null)
+
+  useEffect(() => {
+    const ficha = fichaRef.current
+    if (!ficha) return
+    if (formularioAbierto && !ficha.open) ficha.showModal()
+    else if (!formularioAbierto && ficha.open) ficha.close()
+  }, [formularioAbierto, cargando])
+
+  useEffect(() => {
+    cuerpoFichaRef.current?.scrollTo({ top: 0 })
+  }, [formularioAbierto, pestanaFormulario])
+
+  const listaVisible = useMemo(() => {
+    const terminos = normalizarBusqueda(busqueda).split(/\s+/).filter(Boolean)
+    return estudiantes.filter(est => {
+      const retirado = est.estado === 'Retirado'
+      if ((filtroEstado === 'activos' && retirado) || (filtroEstado === 'retirados' && !retirado)) return false
+      return terminos.every(termino => [est.nombre_completo, est.sigerd_id, est.numero_orden]
+        .some(valor => normalizarBusqueda(valor).includes(termino)))
+    })
+  }, [busqueda, estudiantes, filtroEstado])
 
   // ==========================================
   // ESTADOS DEL FORMULARIO
@@ -76,6 +143,8 @@ export default function MisEstudiantes() {
 
   const abrirNuevoEstudiante = () => {
     limpiarFormulario()
+    setMensaje({ texto: '', tipo: '' })
+    setNuevoNumero(String(estudiantes.reduce((ultimo, est) => Math.max(ultimo, Number(est.numero_orden) || 0), 0) + 1))
     setPestanaFormulario('generales')
     setFormularioAbierto(true)
   }
@@ -86,38 +155,12 @@ export default function MisEstudiantes() {
     setPestanaFormulario('generales')
   }
 
-  useEffect(() => {
-    const params = new URLSearchParams(window.location.search)
-    const secId = params.get('seccion_id')
-    if (secId) {
-      setSeccionId(secId)
-      inicializarDatos(secId)
-    } else {
-      setCargando(false)
-    }
-  }, [])
-
-  const inicializarDatos = async (secId: string) => {
-    try {
-      const { data: { session } } = await supabase.auth.getSession()
-      if (!session) return
-      setUserId(session.user.id)
-
-      const { data: secData } = await supabase.from('secciones').select('*').eq('id', secId).eq('user_id', session.user.id).single()
-      if (secData) setInfoSeccion(secData)
-
-      cargarEstudiantes(secId, session.user.id)
-    } catch (error) {
-      setCargando(false)
-    }
-  }
-
-  const cargarEstudiantes = async (secId: string, maestroId: string) => {
+  const cargarEstudiantes = useCallback(async (secId: string, maestroId: string) => {
     try {
       const { data, error } = await supabase.from('estudiantes').select('*').eq('seccion_id', secId).eq('user_id', maestroId).order('numero_orden', { ascending: true })
       if (error) throw error
       const idsEstudiantes = (data || []).map(est => est.id)
-      let responsablesPorEstudiante = new Map<string, any>()
+      let responsablesPorEstudiante = new Map<string, ResponsablePrincipal>()
 
       if (idsEstudiantes.length > 0) {
         const { data: responsables, error: responsablesError } = await supabase
@@ -137,20 +180,35 @@ export default function MisEstudiantes() {
         responsable_principal: responsablesPorEstudiante.get(est.id) || null,
       })))
       
-      if (!idEditando) {
-        if (data && data.length > 0) {
-          const ultimoNumero = Math.max(...data.map(e => e.numero_orden))
-          setNuevoNumero((ultimoNumero + 1).toString())
-        } else {
-          setNuevoNumero('1')
-        }
-      }
-    } catch (error) {
+    } catch {
       setMensaje({ texto: 'Error al cargar la lista.', tipo: 'error' })
     } finally {
       setCargando(false)
     }
-  }
+  }, [])
+
+  useEffect(() => {
+    const secId = new URLSearchParams(window.location.search).get('seccion_id')
+    if (!secId) {
+      setCargando(false)
+      return
+    }
+    setSeccionId(secId)
+    const inicializar = async () => {
+      try {
+        const { data: { session } } = await supabase.auth.getSession()
+        if (!session) return
+        setUserId(session.user.id)
+
+        const { data: secData } = await supabase.from('secciones').select('*').eq('id', secId).eq('user_id', session.user.id).single()
+        if (secData) setInfoSeccion(secData)
+        await cargarEstudiantes(secId, session.user.id)
+      } catch {
+        setCargando(false)
+      }
+    }
+    void inicializar()
+  }, [cargarEstudiantes])
 
   // ==========================================
   // LÓGICA DE GUARDAR / ACTUALIZAR
@@ -262,7 +320,7 @@ export default function MisEstudiantes() {
   // ==========================================
   // PREPARAR PARA EDITAR
   // ==========================================
-  const cargarParaEditar = (est: any) => {
+  const cargarParaEditar = (est: Estudiante) => {
     const nombreResponsable = est.responsable_principal?.nombre_completo || est.nombre_tutor || ''
     const telefonoResponsable = est.responsable_principal?.telefono || est.telefono_contacto || ''
     const documentoResponsable = est.responsable_principal?.cedula || ''
@@ -297,13 +355,9 @@ export default function MisEstudiantes() {
     setResponsableProfesion(est.responsable_principal?.profesion_oficio || '')
     setResponsableNivelEducativo(est.responsable_principal?.nivel_educativo || '')
     setResponsableDocumentoExtranjero(esDocumentoExtranjero)
+    setMensaje({ texto: '', tipo: '' })
     setPestanaFormulario('generales')
     setFormularioAbierto(true)
-    
-    // Hacemos scroll suave hacia arriba en el contenedor interno
-    if (contenedorPrincipalRef.current) {
-      contenedorPrincipalRef.current.scrollTo({ top: 0, behavior: 'smooth' })
-    }
   }
 
   const limpiarFormulario = () => {
@@ -577,7 +631,7 @@ export default function MisEstudiantes() {
       setMensaje({ texto: `✅ Estudiante marcado como ${nuevoEstado}`, tipo: 'exito' })
       if (seccionId && userId) cargarEstudiantes(seccionId, userId)
       setTimeout(() => setMensaje({ texto: '', tipo: '' }), 3000)
-    } catch (error) {
+    } catch {
       setMensaje({ texto: 'Error al cambiar el estado.', tipo: 'error' })
     }
   }
@@ -590,385 +644,349 @@ export default function MisEstudiantes() {
       if (error) throw error
       if (seccionId && userId) cargarEstudiantes(seccionId, userId)
       if (idEditando === id) cerrarFormulario()
-    } catch (error) {
+    } catch {
       alert('Error al eliminar.')
     }
   }
 
-  if (cargando) return <div className="p-10 text-center text-slate-500 font-medium w-full">Cargando base de datos... </div>
-  if (!seccionId) return <div className="p-10 text-center text-slate-500 font-bold w-full">Por favor selecciona una sección en el Panel de Control.</div>
+  const aviso = mensaje.texto && (
+    <p role={mensaje.tipo === 'error' ? 'alert' : 'status'} className={`rounded-lg border p-3 text-sm font-medium ${mensaje.tipo === 'error' ? 'border-red-200 bg-red-50 text-red-800' : mensaje.tipo === 'exito' ? 'border-emerald-200 bg-emerald-50 text-emerald-800' : 'border-blue-200 bg-blue-50 text-blue-800'}`}>
+      {mensaje.texto}
+    </p>
+  )
+  const nombreTutor = (est: typeof estudiantes[number]) =>
+    est.responsable_principal?.nombre_completo || est.nombre_tutor || 'No registrado'
+  const nacimiento = (fecha?: string | null) => fecha ? new Date(fecha).toLocaleDateString('es-DO', { timeZone: 'UTC' }) : '—'
+  const etiquetaSexo = (sexo?: string | null) => sexo === 'M' ? 'Masculino' : sexo === 'F' ? 'Femenino' : '—'
+  const insigniaEstado = (est: typeof estudiantes[number]) => (
+    <span className={`inline-flex shrink-0 items-center rounded-md border px-2.5 py-1 text-xs font-semibold ${est.estado === 'Retirado' ? 'border-red-200 bg-red-50 text-red-800' : 'border-emerald-200 bg-emerald-50 text-emerald-800'}`}>
+      {est.estado || 'Activo'}
+    </span>
+  )
+  const accionesEstudiante = (est: typeof estudiantes[number]) => {
+    const accionEstado = est.estado === 'Retirado' ? 'Reactivar' : 'Retirar'
+    return (
+      <div className="flex flex-wrap items-center gap-2">
+        <button type="button" className={botonSecundario} aria-label={`Editar a ${est.nombre_completo}`} onClick={() => cargarParaEditar(est)}>Editar</button>
+        <button type="button" className={botonSecundario} aria-label={`${accionEstado} a ${est.nombre_completo}`} onClick={() => cambiarEstadoEstudiante(est.id, est.nombre_completo, est.estado || 'Activo')}>{accionEstado}</button>
+        <button type="button" className={botonSecundario + ' hover:border-red-200 hover:bg-red-50 hover:text-red-800'} aria-label={`Eliminar a ${est.nombre_completo}`} onClick={() => eliminarEstudiante(est.id, est.nombre_completo)}>Eliminar</button>
+      </div>
+    )
+  }
+
+  if (cargando) return <p role="status" className="p-6 text-sm text-slate-700">Cargando estudiantes…</p>
+  if (!seccionId) return <p role="status" className="p-6 text-sm text-slate-700">Selecciona una sección en Inicio para ver sus estudiantes.</p>
 
   return (
-    <div ref={contenedorPrincipalRef} className="h-full w-full overflow-y-auto bg-slate-50/50">
-      <div className="p-4 md:p-8 max-w-[1400px] mx-auto">
-        
-        {/* ENCABEZADO Y BOTÓN IMPORTAR */}
-        <div className="mb-6 md:mb-8 flex flex-col sm:flex-row justify-between items-start sm:items-end gap-4">
-          <div>
-            <h1 className="text-2xl font-black text-slate-800 tracking-tight">Registro de Estudiantes</h1>
-            <p className="text-sm text-slate-500 mt-1">
-              {infoSeccion ? `Sección Activa: ${infoSeccion.grado} "${infoSeccion.identificador}" ${infoSeccion.tanda ? `(${infoSeccion.tanda})` : ''}` : 'Ficha oficial del alumno.'}
-            </p>
+    <div className="mx-auto max-w-[1500px] space-y-5 p-4 md:p-6 xl:p-8">
+      <header className="flex flex-wrap items-start justify-between gap-4">
+        <div className="min-w-0">
+          <p className="text-sm font-semibold text-blue-800">{infoSeccion ? `Sección ${infoSeccion.grado} ${infoSeccion.identificador}` : 'Panel docente'}</p>
+          <h1 className="text-2xl font-bold tracking-tight text-slate-950">Registro de estudiantes</h1>
+          <p className="mt-1 text-sm text-slate-600">{[infoSeccion?.tanda, infoSeccion?.ano_escolar].filter(Boolean).join(' · ') || 'Gestiona las fichas de tu sección.'}</p>
+        </div>
+        <div className="grid w-full grid-cols-2 gap-2 sm:flex sm:w-auto sm:flex-wrap">
+          <input type="file" accept=".csv" ref={archivoInputRef} onChange={manejarImportacionCSV} className="hidden" />
+          <button type="button" onClick={abrirNuevoEstudiante} className={botonPrincipal + ' col-span-2'}>+ Nuevo estudiante</button>
+          <button type="button" onClick={() => archivoInputRef.current?.click()} className={botonSecundario}>Importar CSV</button>
+          <a href="/plantillas/plantilla_estudiantes.csv" download className={botonSecundario}>Plantilla CSV</a>
+        </div>
+      </header>
+
+      {!formularioAbierto && aviso}
+
+      <section aria-labelledby="lista-estudiantes-titulo" className="space-y-3">
+        <div className="rounded-xl border border-slate-200 bg-white p-3 sm:p-4">
+          <h2 id="lista-estudiantes-titulo" className="font-semibold text-slate-950">Lista de estudiantes</h2>
+          <div className="mt-3 grid gap-3 sm:grid-cols-[minmax(0,1fr)_minmax(10rem,14rem)]">
+            <label className="block min-w-0 text-sm font-medium text-slate-700">
+              Buscar estudiante
+              <input type="search" placeholder="Nombre, orden o ID SIGERD" value={busqueda} onChange={e => setBusqueda(e.target.value)}
+                className="mt-1 block min-h-11 w-full min-w-0 rounded-lg border border-slate-300 px-3 text-base focus-visible:outline-2 focus-visible:outline-blue-600 sm:text-sm" />
+            </label>
+            <label className="block text-sm font-medium text-slate-700">
+              Estado
+              <select value={filtroEstado} onChange={e => setFiltroEstado(e.target.value as typeof filtroEstado)}
+                className="mt-1 block min-h-11 w-full rounded-lg border border-slate-300 bg-white px-3 text-base focus-visible:outline-2 focus-visible:outline-blue-600 sm:text-sm">
+                <option value="todos">Todos</option>
+                <option value="activos">Activos</option>
+                <option value="retirados">Retirados</option>
+              </select>
+            </label>
           </div>
-          
-          <div className="flex w-full flex-col gap-3 sm:w-auto sm:flex-row sm:items-center">
-            <input type="file" accept=".csv" ref={archivoInputRef} onChange={manejarImportacionCSV} className="hidden" />
-            <button
-              onClick={abrirNuevoEstudiante}
-              className="w-full rounded-xl bg-blue-600 px-5 py-2.5 text-sm font-bold text-white shadow-sm transition-all hover:bg-blue-700 sm:w-auto"
-            >
-              + Nuevo estudiante
-            </button>
-            <button 
-              onClick={() => archivoInputRef.current?.click()} 
-              className="w-full sm:w-auto bg-white border border-slate-200 text-slate-700 hover:text-emerald-600 hover:border-emerald-300 px-5 py-2.5 rounded-xl font-bold transition-all flex justify-center items-center gap-2 shadow-sm text-sm"
-            >
-              <span className="text-emerald-500 text-lg">📄</span> Importar CSV
-            </button>
-            <a
-              href="/plantillas/plantilla_estudiantes.csv"
-              download
-              className="w-full rounded-xl border border-slate-200 bg-white px-5 py-2.5 text-center text-sm font-bold text-slate-700 shadow-sm transition-all hover:border-blue-300 hover:text-blue-600 sm:w-auto"
-            >
-              Plantilla
-            </a>
-          </div>
+          <p role="status" className="mt-3 text-sm text-slate-600">{listaVisible.length} de {estudiantes.length} estudiantes</p>
         </div>
 
-        {mensaje.texto && (
-          <div className={`mb-6 p-4 rounded-xl text-sm font-semibold border shadow-sm ${mensaje.tipo === 'error' ? 'bg-red-50 text-red-700 border-red-200' : mensaje.tipo === 'exito' ? 'bg-emerald-50 text-emerald-700 border-emerald-200' : 'bg-blue-50 text-blue-700 border-blue-200'}`}>
-            {mensaje.texto}
-          </div>
-        )}
-
-        <div className="grid grid-cols-1 xl:grid-cols-12 gap-6 md:gap-8">
-          
-          {/* ========================================================
-              FORMULARIO (min-w-0 evita que empuje la cuadrícula)
-              ======================================================== */}
-          <div
-            className={`${formularioAbierto ? 'fixed inset-0 z-40 flex justify-end bg-slate-950/35 backdrop-blur-[1px]' : 'hidden'}`}
-            onClick={cerrarFormulario}
-          >
-            <div
-              className="h-full w-full max-w-2xl overflow-y-auto border-l border-slate-200 bg-white p-5 shadow-2xl md:p-8"
-              onClick={(e) => e.stopPropagation()}
-            >
-              
-              <div className="flex items-center justify-between mb-6 border-b border-slate-100 pb-4">
-                <h2 className="text-lg font-bold text-slate-800 flex items-center gap-2">
-                  {idEditando ? 'Editando Alumno' : 'Nuevo Alumno'}
-                </h2>
-                <button onClick={cerrarFormulario} type="button" className="rounded-lg bg-slate-50 px-3 py-2 text-xs font-bold text-slate-500 transition-colors hover:bg-slate-100 hover:text-slate-800">
-                  Cerrar
-                </button>
-              </div>
-
-              <div className="mb-5 grid grid-cols-3 gap-2 rounded-xl bg-slate-100 p-1 text-xs font-bold text-slate-500">
-                {[
-                  ['generales', 'Generales'],
-                  ['salud', 'Salud'],
-                  ['responsable', 'Responsable'],
-                ].map(([clave, etiqueta]) => (
-                  <button
-                    key={clave}
-                    type="button"
-                    onClick={() => setPestanaFormulario(clave as typeof pestanaFormulario)}
-                    className={`rounded-lg px-3 py-2 transition-colors ${pestanaFormulario === clave ? 'bg-white text-blue-700 shadow-sm' : 'hover:text-slate-800'}`}
-                  >
-                    {etiqueta}
-                  </button>
-                ))}
-              </div>
-              
-              <form onSubmit={guardarEstudiante} className="space-y-4">
-                {pestanaFormulario === 'generales' && (
-                  <>
-                    <div className="grid grid-cols-2 gap-4">
-                      <div>
-                        <label className="mb-2 block text-xs font-bold uppercase tracking-wider text-slate-500">No. de orden</label>
-                        <input type="number" readOnly value={nuevoNumero} className="w-full rounded-xl border border-slate-200 bg-slate-100 p-3 text-center font-black text-slate-500 outline-none"/>
-                      </div>
-                      <div>
-                        <label className="mb-2 block text-xs font-bold uppercase tracking-wider text-slate-500">Sexo</label>
-                        <select required value={sexo} onChange={(e) => setSexo(e.target.value)} className="w-full rounded-xl border border-slate-200 bg-slate-50 p-3 font-medium text-slate-700 outline-none transition-colors focus:ring-2 focus:ring-blue-500">
-                          <option value="">Seleccione</option>
-                          <option value="F">Femenino</option>
-                          <option value="M">Masculino</option>
-                        </select>
-                      </div>
+        {listaVisible.length === 0 ? (
+          <p className="rounded-xl border border-slate-200 bg-white p-6 text-center text-sm text-slate-700">
+            {estudiantes.length ? 'No hay estudiantes que coincidan con la búsqueda.' : 'Aún no hay estudiantes registrados. Agrega uno o importa tu archivo CSV.'}
+          </p>
+        ) : (
+          <>
+            <ul className="grid gap-3 sm:grid-cols-2 xl:hidden" aria-label="Fichas de estudiantes">
+              {listaVisible.map(est => (
+                <li key={est.id} className="flex min-w-0 flex-col gap-3 rounded-xl border border-slate-200 bg-white p-3 shadow-sm sm:p-4">
+                  <div className="flex flex-wrap items-start justify-between gap-x-3 gap-y-2">
+                    <div className="min-w-0 flex-1">
+                      <p className="text-xs font-semibold text-slate-600">Orden {est.numero_orden}</p>
+                      <h3 className="mt-0.5 break-words font-semibold text-slate-950">{est.nombre_completo}</h3>
                     </div>
-
-                    <div className="grid grid-cols-2 gap-4">
-                      <div>
-                        <label className="mb-2 block text-xs font-bold uppercase tracking-wider text-slate-500">Nombres</label>
-                        <input type="text" required value={nombres} onChange={(e) => setNombres(e.target.value)} className="w-full rounded-xl border border-slate-200 bg-slate-50 p-3 font-medium text-slate-700 outline-none transition-colors focus:ring-2 focus:ring-blue-500"/>
-                      </div>
-                      <div>
-                        <label className="mb-2 block text-xs font-bold uppercase tracking-wider text-slate-500">Apellidos</label>
-                        <input type="text" required value={apellidos} onChange={(e) => setApellidos(e.target.value)} className="w-full rounded-xl border border-slate-200 bg-slate-50 p-3 font-medium text-slate-700 outline-none transition-colors focus:ring-2 focus:ring-blue-500"/>
-                      </div>
-                    </div>
-
-                    <div>
-                      <label className="mb-2 block text-xs font-bold uppercase tracking-wider text-slate-500">Condicion inicial de inscripcion</label>
-                      <select required value={condicionInicial} onChange={(e) => setCondicionInicial(e.target.value)} className="w-full rounded-xl border border-slate-200 bg-slate-50 p-3 text-sm font-medium text-slate-700 outline-none transition-colors focus:ring-2 focus:ring-blue-500">
-                        <option value="">Seleccione una condicion</option>
-                        {condicionInicialOpciones.map(opcion => <option key={opcion} value={opcion}>{opcion}</option>)}
-                      </select>
-                    </div>
-
-                    <div className="grid grid-cols-2 gap-4">
-                      <div>
-                        <label className="mb-2 block text-xs font-bold uppercase tracking-wider text-slate-500">Fecha de nacimiento</label>
-                        <input type="date" required value={fechaNacimiento} onChange={(e) => setFechaNacimiento(e.target.value)} className="w-full rounded-xl border border-slate-200 bg-slate-50 p-3 text-sm font-medium text-slate-700 outline-none transition-colors focus:ring-2 focus:ring-blue-500"/>
-                      </div>
-                      <div>
-                        <label className="mb-2 block text-xs font-bold uppercase tracking-wider text-slate-500">Nacionalidad</label>
-                        <input list="nacionalidades-estudiante" required value={nacionalidad} onChange={(e) => setNacionalidad(e.target.value)} className="w-full rounded-xl border border-slate-200 bg-slate-50 p-3 text-sm font-medium text-slate-700 outline-none transition-colors focus:ring-2 focus:ring-blue-500"/>
-                        <datalist id="nacionalidades-estudiante">
-                          {nacionalidadOpciones.map(opcion => <option key={opcion} value={opcion} />)}
-                        </datalist>
-                      </div>
-                    </div>
-
-                    <div>
-                      <label className="mb-2 block text-xs font-bold uppercase tracking-wider text-slate-500">Direccion donde reside</label>
-                      <textarea required value={direccionResidencia} onChange={(e) => setDireccionResidencia(e.target.value)} rows={3} className="w-full resize-none rounded-xl border border-slate-200 bg-slate-50 p-3 text-sm font-medium text-slate-700 outline-none transition-colors focus:ring-2 focus:ring-blue-500"/>
-                    </div>
-
-                    <div>
-                      <label className="mb-2 block text-xs font-bold uppercase tracking-wider text-slate-500">Parentesco de la persona con quien vive</label>
-                      <select required value={parentescoVive} onChange={(e) => setParentescoVive(e.target.value)} className="w-full rounded-xl border border-slate-200 bg-slate-50 p-3 text-sm font-medium text-slate-700 outline-none transition-colors focus:ring-2 focus:ring-blue-500">
-                        <option value="">Seleccione</option>
-                        {parentescoViveOpciones.map(opcion => <option key={opcion} value={opcion}>{opcion}</option>)}
-                      </select>
-                    </div>
-
-                    <div className="grid grid-cols-2 gap-4">
-                      <div>
-                        <label className="mb-2 block text-xs font-bold uppercase tracking-wider text-slate-500">ID SIGERD</label>
-                        <input type="text" value={sigerdId} onChange={(e) => setSigerdId(e.target.value)} className="w-full rounded-xl border border-slate-200 bg-slate-50 p-3 text-sm font-medium text-slate-700 outline-none transition-colors focus:ring-2 focus:ring-blue-500"/>
-                      </div>
-                      <div>
-                        <label className="mb-2 block text-xs font-bold uppercase tracking-wider text-slate-500">Libro / folio</label>
-                        <div className="grid grid-cols-2 gap-2">
-                          <input type="text" value={libro} onChange={(e) => setLibro(e.target.value)} placeholder="Libro" className="w-full rounded-xl border border-slate-200 bg-slate-50 p-3 text-sm font-medium text-slate-700 outline-none transition-colors focus:ring-2 focus:ring-blue-500"/>
-                          <input type="text" value={folio} onChange={(e) => setFolio(e.target.value)} placeholder="Folio" className="w-full rounded-xl border border-slate-200 bg-slate-50 p-3 text-sm font-medium text-slate-700 outline-none transition-colors focus:ring-2 focus:ring-blue-500"/>
-                        </div>
-                      </div>
-                    </div>
-
-                    <div className="rounded-xl border border-slate-200 bg-slate-50 p-4">
-                      <p className="mb-3 text-xs font-black uppercase tracking-widest text-slate-500">Situacion de inscripcion</p>
-                      <div className="grid grid-cols-2 gap-4">
-                        <div>
-                          <label className="mb-2 block text-xs font-bold uppercase tracking-wider text-slate-500">Nuevo inscrito</label>
-                          <input type="date" value={fechaNuevoInscrito} onChange={(e) => setFechaNuevoInscrito(e.target.value)} className="w-full rounded-xl border border-slate-200 bg-white p-3 text-sm font-medium text-slate-700 outline-none transition-colors focus:ring-2 focus:ring-blue-500"/>
-                        </div>
-                        <div>
-                          <label className="mb-2 block text-xs font-bold uppercase tracking-wider text-slate-500">Retirado</label>
-                          <input type="date" value={fechaRetiro} onChange={(e) => setFechaRetiro(e.target.value)} className="w-full rounded-xl border border-slate-200 bg-white p-3 text-sm font-medium text-slate-700 outline-none transition-colors focus:ring-2 focus:ring-blue-500"/>
-                        </div>
-                      </div>
-                    </div>
-                  </>
-                )}
-
-                {pestanaFormulario === 'salud' && (
-                  <div className="space-y-4">
-                    <div>
-                      <div className="mb-2 flex items-center justify-between gap-3">
-                        <label className="block text-xs font-bold uppercase tracking-wider text-slate-500">Necesidades Especificas de Apoyo Educativo (NEAE)</label>
-                        <label className="flex items-center gap-2 text-xs font-bold text-slate-500">
-                          <input type="checkbox" checked={neae === 'Ninguna'} onChange={(e) => setNeae(e.target.checked ? 'Ninguna' : '')} className="h-4 w-4 rounded border-slate-300"/>
-                          Ninguna
-                        </label>
-                      </div>
-                      <textarea value={neae === 'Ninguna' ? '' : neae} disabled={neae === 'Ninguna'} onChange={(e) => setNeae(e.target.value)} rows={3} className="w-full resize-none rounded-xl border border-slate-200 bg-slate-50 p-3 text-sm font-medium text-slate-700 outline-none transition-colors focus:ring-2 focus:ring-blue-500 disabled:bg-slate-100"/>
-                    </div>
-
-                    <div>
-                      <div className="mb-2 flex items-center justify-between gap-3">
-                        <label className="block text-xs font-bold uppercase tracking-wider text-slate-500">Enfermedades o condiciones alergicas</label>
-                        <label className="flex items-center gap-2 text-xs font-bold text-slate-500">
-                          <input type="checkbox" checked={enfermedadesAlergias === 'Ninguna'} onChange={(e) => setEnfermedadesAlergias(e.target.checked ? 'Ninguna' : '')} className="h-4 w-4 rounded border-slate-300"/>
-                          Ninguna
-                        </label>
-                      </div>
-                      <textarea value={enfermedadesAlergias === 'Ninguna' ? '' : enfermedadesAlergias} disabled={enfermedadesAlergias === 'Ninguna'} onChange={(e) => setEnfermedadesAlergias(e.target.value)} rows={3} className="w-full resize-none rounded-xl border border-slate-200 bg-slate-50 p-3 text-sm font-medium text-slate-700 outline-none transition-colors focus:ring-2 focus:ring-blue-500 disabled:bg-slate-100"/>
-                    </div>
-
-                    <div>
-                      <label className="mb-2 block text-xs font-bold uppercase tracking-wider text-slate-500">Medicamentos que usa</label>
-                      <input type="text" value={medicamentosUsa} onChange={(e) => setMedicamentosUsa(e.target.value)} className="w-full rounded-xl border border-slate-200 bg-slate-50 p-3 text-sm font-medium text-slate-700 outline-none transition-colors focus:ring-2 focus:ring-blue-500"/>
-                    </div>
-
-                    <div>
-                      <label className="mb-2 block text-xs font-bold uppercase tracking-wider text-slate-500">Contacto de emergencia</label>
-                      <input type="text" required value={emergenciaNombre} onChange={(e) => setEmergenciaNombre(e.target.value)} className="w-full rounded-xl border border-slate-200 bg-slate-50 p-3 text-sm font-medium text-slate-700 outline-none transition-colors focus:ring-2 focus:ring-blue-500"/>
-                    </div>
-
-                    <div>
-                      <label className="mb-2 block text-xs font-bold uppercase tracking-wider text-slate-500">Telefono de emergencia</label>
-                      <input type="tel" inputMode="numeric" maxLength={14} required value={emergenciaTelefono} onChange={(e) => setEmergenciaTelefono(formatearTelefono(e.target.value))} className="w-full rounded-xl border border-slate-200 bg-slate-50 p-3 text-sm font-medium text-slate-700 outline-none transition-colors focus:ring-2 focus:ring-blue-500"/>
-                    </div>
+                    {insigniaEstado(est)}
                   </div>
-                )}
+                  <dl className="grid grid-cols-2 gap-x-3 gap-y-2 border-t border-slate-100 pt-3 text-sm">
+                    <div className="min-w-0"><dt className="text-xs font-medium text-slate-600">SIGERD</dt><dd className="break-words">{est.sigerd_id || '—'}</dd></div>
+                    <div className="min-w-0"><dt className="text-xs font-medium text-slate-600">Sexo</dt><dd>{etiquetaSexo(est.sexo)}</dd></div>
+                    <div className="min-w-0"><dt className="text-xs font-medium text-slate-600">Nacimiento</dt><dd>{nacimiento(est.fecha_nacimiento)}</dd></div>
+                    <div className="min-w-0"><dt className="text-xs font-medium text-slate-600">Nacionalidad</dt><dd className="break-words">{est.nacionalidad || '—'}</dd></div>
+                    <div className="col-span-2 min-w-0"><dt className="text-xs font-medium text-slate-600">Tutor</dt><dd className="break-words">{nombreTutor(est)}</dd></div>
+                  </dl>
+                  <div className="mt-auto border-t border-slate-100 pt-3">{accionesEstudiante(est)}</div>
+                </li>
+              ))}
+            </ul>
 
-                {pestanaFormulario === 'responsable' && (
-                  <div className="space-y-4">
-                    <div>
-                      <label className="mb-2 block text-xs font-bold uppercase tracking-wider text-slate-500">Nombre y apellido del responsable</label>
-                      <input type="text" required value={responsableNombre} onChange={(e) => { setResponsableNombre(e.target.value); setTutor(e.target.value) }} className="w-full rounded-xl border border-slate-200 bg-slate-50 p-3 text-sm font-medium text-slate-700 outline-none transition-colors focus:ring-2 focus:ring-blue-500"/>
-                    </div>
-
-                    <div>
-                      <label className="mb-2 block text-xs font-bold uppercase tracking-wider text-slate-500">Parentesco</label>
-                      <select required value={responsableParentesco} onChange={(e) => setResponsableParentesco(e.target.value)} className="w-full rounded-xl border border-slate-200 bg-slate-50 p-3 text-sm font-medium text-slate-700 outline-none transition-colors focus:ring-2 focus:ring-blue-500">
-                        <option value="">Seleccione</option>
-                        {responsableParentescoOpciones.map(opcion => <option key={opcion} value={opcion}>{opcion}</option>)}
-                      </select>
-                    </div>
-
-                    <div>
-                      <div className="mb-2 flex items-center justify-between gap-3">
-                        <label className="block text-xs font-bold uppercase tracking-wider text-slate-500">Cedula o documento</label>
-                        <button type="button" onClick={() => { setResponsableDocumentoExtranjero(!responsableDocumentoExtranjero); setResponsableCedula('') }} className="rounded-lg border border-slate-200 px-2.5 py-1 text-[11px] font-bold text-slate-500 transition-colors hover:border-blue-300 hover:text-blue-700">
-                          {responsableDocumentoExtranjero ? 'Usar cedula' : 'Es extranjero / Pasaporte'}
-                        </button>
-                      </div>
-                      <input type="text" required inputMode={responsableDocumentoExtranjero ? 'text' : 'numeric'} maxLength={responsableDocumentoExtranjero ? 30 : 13} value={responsableCedula} onChange={(e) => setResponsableCedula(responsableDocumentoExtranjero ? e.target.value.toUpperCase() : formatearCedula(e.target.value))} className="w-full rounded-xl border border-slate-200 bg-slate-50 p-3 text-sm font-medium text-slate-700 outline-none transition-colors focus:ring-2 focus:ring-blue-500"/>
-                    </div>
-
-                    <div>
-                      <label className="mb-2 block text-xs font-bold uppercase tracking-wider text-slate-500">Telefono</label>
-                      <input type="tel" inputMode="numeric" maxLength={14} required value={responsableTelefono} onChange={(e) => { const telefonoFormateado = formatearTelefono(e.target.value); setResponsableTelefono(telefonoFormateado); setTelefono(telefonoFormateado) }} className="w-full rounded-xl border border-slate-200 bg-slate-50 p-3 text-sm font-medium text-slate-700 outline-none transition-colors focus:ring-2 focus:ring-blue-500"/>
-                    </div>
-
-                    <div>
-                      <label className="mb-2 block text-xs font-bold uppercase tracking-wider text-slate-500">Profesion u oficio</label>
-                      <input type="text" value={responsableProfesion} onChange={(e) => setResponsableProfesion(e.target.value)} className="w-full rounded-xl border border-slate-200 bg-slate-50 p-3 text-sm font-medium text-slate-700 outline-none transition-colors focus:ring-2 focus:ring-blue-500"/>
-                    </div>
-
-                    <div>
-                      <label className="mb-2 block text-xs font-bold uppercase tracking-wider text-slate-500">Nivel educativo alcanzado</label>
-                      <select required value={responsableNivelEducativo} onChange={(e) => setResponsableNivelEducativo(e.target.value)} className="w-full rounded-xl border border-slate-200 bg-slate-50 p-3 text-sm font-medium text-slate-700 outline-none transition-colors focus:ring-2 focus:ring-blue-500">
-                        <option value="">Seleccione</option>
-                        {responsableNivelOpciones.map(opcion => <option key={opcion} value={opcion}>{opcion}</option>)}
-                      </select>
-                    </div>
-                  </div>
-                )}
-
-                <button type="submit" className={`w-full text-white font-bold py-4 rounded-xl transition-all shadow-md mt-4 flex justify-center items-center gap-2 ${idEditando ? 'bg-amber-500 hover:bg-amber-600' : 'bg-blue-600 hover:bg-blue-700'}`}>
-                  {idEditando ? 'Actualizar Alumno' : '+ Guardar Alumno'}
-                </button>
-              </form>
-            </div>
-          </div>
-
-          {/* ========================================================
-              TABLA (min-w-0 permite overflow-x-auto)
-              ======================================================== */}
-          <div className="xl:col-span-12 min-w-0">
-            <div className="bg-white rounded-3xl shadow-sm border border-slate-200 overflow-hidden w-full">
-              <div className="overflow-x-auto w-full">
-                <table className="w-full text-left border-collapse min-w-[900px]">
-                  <thead>
-                    <tr className="bg-slate-50/50 border-b border-slate-200 text-slate-400 text-[11px] uppercase tracking-widest">
-                      <th className="p-4 font-bold text-center w-12">No.</th>
-                      <th className="p-4 font-bold">Apellidos, Nombres</th>
-                      <th className="p-4 font-bold">SIGERD</th>
-                      <th className="p-4 font-bold text-center">Sexo</th>
-                      <th className="p-4 font-bold">Nacimiento</th>
-                      <th className="p-4 font-bold text-center">Estado</th>
-                      <th className="p-4 font-bold text-center w-[120px]">Acciones</th>
+            <div className="hidden overflow-x-auto rounded-xl border border-slate-200 bg-white xl:block">
+              <table className="w-full border-collapse text-left text-sm">
+                <thead className="bg-slate-100 text-slate-800">
+                  <tr>
+                    {['Orden', 'Estudiante', 'SIGERD', 'Sexo', 'Nacimiento', 'Estado', 'Acciones'].map(texto =>
+                      <th scope="col" key={texto} className="px-3 py-3 font-semibold">{texto}</th>)}
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {listaVisible.map(est => (
+                    <tr key={est.id} className="hover:bg-slate-50">
+                      <td className="p-3 tabular-nums text-slate-600">{est.numero_orden}</td>
+                      <th scope="row" className="p-3 font-semibold text-slate-900">
+                        <p className="break-words">{est.nombre_completo}</p>
+                        <p className="mt-0.5 break-words text-xs font-normal text-slate-600">Tutor: {nombreTutor(est)}</p>
+                      </th>
+                      <td className="p-3 [overflow-wrap:anywhere]">{est.sigerd_id || '—'}</td>
+                      <td className="p-3">{etiquetaSexo(est.sexo)}</td>
+                      <td className="p-3">
+                        <p>{nacimiento(est.fecha_nacimiento)}</p>
+                        <p className="text-xs text-slate-600">{est.nacionalidad}</p>
+                      </td>
+                      <td className="p-3">{insigniaEstado(est)}</td>
+                      <td className="p-3">{accionesEstudiante(est)}</td>
                     </tr>
-                  </thead>
-                  <tbody className="divide-y divide-slate-100">
-                    {estudiantes.length === 0 ? (
-                      <tr>
-                        <td colSpan={7} className="p-12 text-center text-slate-400 font-medium">
-                          No hay estudiantes registrados.<br/>
-                          <span className="text-sm font-normal">Agrega uno o importa tu archivo CSV.</span>
-                        </td>
-                      </tr>
-                    ) : (
-                      estudiantes.map((est) => (
-                        <tr key={est.id} className="hover:bg-slate-50/80 transition-colors text-sm group">
-                          <td className="p-4 text-center font-bold text-slate-400">{est.numero_orden}</td>
-                          <td className="p-4 font-bold text-slate-800 flex flex-col">
-                            {est.nombre_completo}
-                            <span className="text-[10px] text-slate-400 font-normal uppercase mt-0.5 truncate max-w-[200px]">Tutor: {est.responsable_principal?.nombre_completo || est.nombre_tutor || 'No registrado'}</span>
-                          </td>
-                          <td className="p-4">
-                            <span className="font-mono text-xs text-slate-600">{est.sigerd_id || '-'}</span>
-                          </td>
-                          <td className="p-4 text-center">
-                            {est.sexo === 'M' ? (
-                              <span className="inline-flex w-7 h-7 items-center justify-center rounded-lg bg-blue-50 text-blue-600 font-bold border border-blue-100" title="Masculino">M</span>
-                            ) : est.sexo === 'F' ? (
-                              <span className="inline-flex w-7 h-7 items-center justify-center rounded-lg bg-pink-50 text-pink-600 font-bold border border-pink-100" title="Femenino">F</span>
-                            ) : (
-                              <span className="text-slate-300">-</span>
-                            )}
-                          </td>
-                          <td className="p-4">
-                            <div className="flex flex-col">
-                              <span className="text-slate-700 font-medium">{est.fecha_nacimiento ? new Date(est.fecha_nacimiento).toLocaleDateString('es-DO', {timeZone: 'UTC'}) : '-'}</span>
-                              <span className="text-[10px] text-slate-400 uppercase">{est.nacionalidad}</span>
-                            </div>
-                          </td>
-                          
-                          {/* COLUMNA DE ESTADO */}
-                          <td className="p-4 text-center">
-                            <span className={`inline-flex items-center px-2.5 py-1 rounded-md text-[10px] font-bold uppercase tracking-wider border ${
-                              est.estado === 'Retirado' ? 'bg-red-50 text-red-600 border-red-200' : 'bg-emerald-50 text-emerald-600 border-emerald-200'
-                            }`}>
-                              {est.estado || 'Activo'}
-                            </span>
-                          </td>
-
-                          {/* COLUMNA DE ACCIONES */}
-                          <td className="p-4">
-                            <div className="flex items-center justify-center gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
-                              
-                              {/* EDITAR */}
-                              <button onClick={() => cargarParaEditar(est)} className="p-2 text-slate-400 hover:text-amber-500 hover:bg-amber-50 rounded-lg transition-colors" title="Editar">
-                                <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15.232 5.232l3.536 3.536m-2.036-5.036a2.5 2.5 0 113.536 3.536L6.5 21.036H3v-3.572L16.732 3.732z" /></svg>
-                              </button>
-                              
-                              {/* RETIRAR / REACTIVAR */}
-                              <button 
-                                onClick={() => cambiarEstadoEstudiante(est.id, est.nombre_completo, est.estado || 'Activo')} 
-                                className={`p-2 rounded-lg transition-colors ${est.estado === 'Retirado' ? 'text-emerald-500 hover:bg-emerald-50' : 'text-orange-400 hover:text-orange-600 hover:bg-orange-50'}`} 
-                                title={est.estado === 'Retirado' ? 'Reactivar Alumno' : 'Retirar Alumno'}
-                              >
-                                {est.estado === 'Retirado' ? (
-                                  <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M3 10h10a8 8 0 018 8v2M3 10l6 6m-6-6l6-6" /></svg>
-                                ) : (
-                                  <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M18.364 18.364A9 9 0 005.636 5.636m12.728 12.728A9 9 0 015.636 5.636m12.728 12.728L5.636 5.636" /></svg>
-                                )}
-                              </button>
-
-                              {/* ELIMINAR */}
-                              <button onClick={() => eliminarEstudiante(est.id, est.nombre_completo)} className="p-2 text-slate-400 hover:text-red-500 hover:bg-red-50 rounded-lg transition-colors" title="Eliminar">
-                                <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" /></svg>
-                              </button>
-                            </div>
-                          </td>
-                        </tr>
-                      ))
-                    )}
-                  </tbody>
-                </table>
-              </div>
+                  ))}
+                </tbody>
+              </table>
             </div>
-          </div>
+          </>
+        )}
+      </section>
 
+      <dialog ref={fichaRef} aria-labelledby="titulo-ficha-estudiante"
+        onCancel={e => { e.preventDefault(); cerrarFormulario() }}
+        onClick={e => { if (e.target === e.currentTarget) cerrarFormulario() }}
+        className="fixed inset-y-0 right-0 left-auto m-0 h-dvh max-h-dvh w-full max-w-2xl border-0 bg-white p-0 text-slate-900 shadow-2xl backdrop:bg-slate-950/50">
+        <div className="flex h-full min-h-0 flex-col">
+          <header className="shrink-0 border-b border-slate-200 bg-white px-4 pt-3 sm:px-6">
+            <div className="mb-3 flex items-center justify-between gap-3">
+              <h2 id="titulo-ficha-estudiante" className="text-lg font-semibold">{idEditando ? 'Editar estudiante' : 'Nuevo estudiante'}</h2>
+              <button type="button" className={botonSecundario} onClick={cerrarFormulario}>Cerrar</button>
+            </div>
+            <div role="group" aria-label="Apartados de la ficha" className="mb-3 grid grid-cols-3 gap-1 rounded-lg bg-slate-100 p-1">
+              {pestanas.map(([clave, etiqueta]) => (
+                <button key={clave} type="button" aria-pressed={pestanaFormulario === clave}
+                  onClick={() => setPestanaFormulario(clave)}
+                  className={`min-h-11 rounded-md px-1 text-xs font-semibold focus-visible:outline-2 focus-visible:outline-blue-600 sm:text-sm ${pestanaFormulario === clave ? 'bg-white text-blue-800 shadow-sm' : 'text-slate-700 hover:text-slate-950'}`}>
+                  {etiqueta}
+                </button>
+              ))}
+            </div>
+          </header>
+          <form onSubmit={guardarEstudiante} className="flex min-h-0 flex-1 flex-col">
+            <div ref={cuerpoFichaRef} className="flex-1 space-y-4 overflow-y-auto overscroll-contain px-4 py-4 sm:px-6">
+              {formularioAbierto && aviso}
+              {pestanaFormulario === 'generales' && (
+                <>
+                  <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                    <div className="min-w-0">
+                      <label htmlFor="ficha-estudiante-1" className="mb-2 block text-xs font-bold uppercase tracking-wider text-slate-500">No. de orden</label>
+                      <input id="ficha-estudiante-1" type="number" readOnly value={nuevoNumero} className="w-full min-w-0 rounded-xl border border-slate-200 bg-slate-100 p-3 text-center font-black text-slate-500 outline-none"/>
+                    </div>
+                    <div className="min-w-0">
+                      <label htmlFor="ficha-estudiante-2" className="mb-2 block text-xs font-bold uppercase tracking-wider text-slate-500">Sexo</label>
+                      <select id="ficha-estudiante-2" required value={sexo} onChange={(e) => setSexo(e.target.value)} className="w-full min-w-0 rounded-xl border border-slate-200 bg-slate-50 p-3 text-base font-medium text-slate-700 outline-none transition-colors focus:ring-2 focus:ring-blue-500">
+                        <option value="">Seleccione</option>
+                        <option value="F">Femenino</option>
+                        <option value="M">Masculino</option>
+                      </select>
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                    <div className="min-w-0">
+                      <label htmlFor="ficha-estudiante-3" className="mb-2 block text-xs font-bold uppercase tracking-wider text-slate-500">Nombres</label>
+                      <input id="ficha-estudiante-3" type="text" required value={nombres} onChange={(e) => setNombres(e.target.value)} className="w-full min-w-0 rounded-xl border border-slate-200 bg-slate-50 p-3 text-base font-medium text-slate-700 outline-none transition-colors focus:ring-2 focus:ring-blue-500"/>
+                    </div>
+                    <div className="min-w-0">
+                      <label htmlFor="ficha-estudiante-4" className="mb-2 block text-xs font-bold uppercase tracking-wider text-slate-500">Apellidos</label>
+                      <input id="ficha-estudiante-4" type="text" required value={apellidos} onChange={(e) => setApellidos(e.target.value)} className="w-full min-w-0 rounded-xl border border-slate-200 bg-slate-50 p-3 text-base font-medium text-slate-700 outline-none transition-colors focus:ring-2 focus:ring-blue-500"/>
+                    </div>
+                  </div>
+
+                  <div className="min-w-0">
+                    <label htmlFor="ficha-estudiante-5" className="mb-2 block text-xs font-bold uppercase tracking-wider text-slate-500">Condición inicial de inscripción</label>
+                    <select id="ficha-estudiante-5" required value={condicionInicial} onChange={(e) => setCondicionInicial(e.target.value)} className="w-full min-w-0 rounded-xl border border-slate-200 bg-slate-50 p-3 text-base font-medium text-slate-700 outline-none transition-colors focus:ring-2 focus:ring-blue-500">
+                      <option value="">Seleccione una condición</option>
+                      {condicionInicialOpciones.map(opcion => <option key={opcion} value={opcion}>{opcion}</option>)}
+                    </select>
+                  </div>
+
+                  <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                    <div className="min-w-0">
+                      <label htmlFor="ficha-estudiante-6" className="mb-2 block text-xs font-bold uppercase tracking-wider text-slate-500">Fecha de nacimiento</label>
+                      <input id="ficha-estudiante-6" type="date" required value={fechaNacimiento} onChange={(e) => setFechaNacimiento(e.target.value)} className="w-full min-w-0 rounded-xl border border-slate-200 bg-slate-50 p-3 text-base font-medium text-slate-700 outline-none transition-colors focus:ring-2 focus:ring-blue-500"/>
+                    </div>
+                    <div className="min-w-0">
+                      <label htmlFor="ficha-estudiante-7" className="mb-2 block text-xs font-bold uppercase tracking-wider text-slate-500">Nacionalidad</label>
+                      <input id="ficha-estudiante-7" list="nacionalidades-estudiante" required value={nacionalidad} onChange={(e) => setNacionalidad(e.target.value)} className="w-full min-w-0 rounded-xl border border-slate-200 bg-slate-50 p-3 text-base font-medium text-slate-700 outline-none transition-colors focus:ring-2 focus:ring-blue-500"/>
+                      <datalist id="nacionalidades-estudiante">
+                        {nacionalidadOpciones.map(opcion => <option key={opcion} value={opcion} />)}
+                      </datalist>
+                    </div>
+                  </div>
+
+                  <div className="min-w-0">
+                    <label htmlFor="ficha-estudiante-8" className="mb-2 block text-xs font-bold uppercase tracking-wider text-slate-500">Dirección donde reside</label>
+                    <textarea id="ficha-estudiante-8" required value={direccionResidencia} onChange={(e) => setDireccionResidencia(e.target.value)} rows={3} className="w-full min-w-0 resize-none rounded-xl border border-slate-200 bg-slate-50 p-3 text-base font-medium text-slate-700 outline-none transition-colors focus:ring-2 focus:ring-blue-500"/>
+                  </div>
+
+                  <div className="min-w-0">
+                    <label htmlFor="ficha-estudiante-9" className="mb-2 block text-xs font-bold uppercase tracking-wider text-slate-500">Parentesco de la persona con quien vive</label>
+                    <select id="ficha-estudiante-9" required value={parentescoVive} onChange={(e) => setParentescoVive(e.target.value)} className="w-full min-w-0 rounded-xl border border-slate-200 bg-slate-50 p-3 text-base font-medium text-slate-700 outline-none transition-colors focus:ring-2 focus:ring-blue-500">
+                      <option value="">Seleccione</option>
+                      {parentescoViveOpciones.map(opcion => <option key={opcion} value={opcion}>{opcion}</option>)}
+                    </select>
+                  </div>
+
+                  <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                    <div className="min-w-0">
+                      <label htmlFor="ficha-estudiante-10" className="mb-2 block text-xs font-bold uppercase tracking-wider text-slate-500">ID SIGERD</label>
+                      <input id="ficha-estudiante-10" type="text" value={sigerdId} onChange={(e) => setSigerdId(e.target.value)} className="w-full min-w-0 rounded-xl border border-slate-200 bg-slate-50 p-3 text-base font-medium text-slate-700 outline-none transition-colors focus:ring-2 focus:ring-blue-500"/>
+                    </div>
+                    <div className="min-w-0">
+                      <p className="mb-2 text-xs font-bold uppercase tracking-wider text-slate-500">Libro / folio</p>
+                      <div className="grid grid-cols-2 gap-2">
+                        <input type="text" value={libro} onChange={(e) => setLibro(e.target.value)} aria-label="Libro" placeholder="Libro" className="w-full min-w-0 rounded-xl border border-slate-200 bg-slate-50 p-3 text-base font-medium text-slate-700 outline-none transition-colors focus:ring-2 focus:ring-blue-500"/>
+                        <input type="text" value={folio} onChange={(e) => setFolio(e.target.value)} aria-label="Folio" placeholder="Folio" className="w-full min-w-0 rounded-xl border border-slate-200 bg-slate-50 p-3 text-base font-medium text-slate-700 outline-none transition-colors focus:ring-2 focus:ring-blue-500"/>
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="rounded-xl border border-slate-200 bg-slate-50 p-4">
+                    <p className="mb-3 text-xs font-black uppercase tracking-widest text-slate-500">Situación de inscripción</p>
+                    <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                      <div className="min-w-0">
+                        <label htmlFor="ficha-estudiante-11" className="mb-2 block text-xs font-bold uppercase tracking-wider text-slate-500">Nuevo inscrito</label>
+                        <input id="ficha-estudiante-11" type="date" value={fechaNuevoInscrito} onChange={(e) => setFechaNuevoInscrito(e.target.value)} className="w-full min-w-0 rounded-xl border border-slate-200 bg-white p-3 text-base font-medium text-slate-700 outline-none transition-colors focus:ring-2 focus:ring-blue-500"/>
+                      </div>
+                      <div className="min-w-0">
+                        <label htmlFor="ficha-estudiante-12" className="mb-2 block text-xs font-bold uppercase tracking-wider text-slate-500">Retirado</label>
+                        <input id="ficha-estudiante-12" type="date" value={fechaRetiro} onChange={(e) => setFechaRetiro(e.target.value)} className="w-full min-w-0 rounded-xl border border-slate-200 bg-white p-3 text-base font-medium text-slate-700 outline-none transition-colors focus:ring-2 focus:ring-blue-500"/>
+                      </div>
+                    </div>
+                  </div>
+                </>
+              )}
+
+              {pestanaFormulario === 'salud' && (
+                <div className="space-y-4">
+                  <div className="min-w-0">
+                    <div className="mb-2 flex flex-wrap items-center justify-between gap-x-3">
+                      <label htmlFor="est-neae" className="block text-xs font-bold uppercase tracking-wider text-slate-500">Necesidades Específicas de Apoyo Educativo (NEAE)</label>
+                      <label className="flex min-h-11 items-center gap-2 text-sm font-semibold text-slate-700">
+                        <input type="checkbox" checked={neae === 'Ninguna'} onChange={(e) => setNeae(e.target.checked ? 'Ninguna' : '')} className="h-5 w-5 rounded border-slate-300"/>
+                        Ninguna
+                      </label>
+                    </div>
+                    <textarea id="est-neae" value={neae === 'Ninguna' ? '' : neae} disabled={neae === 'Ninguna'} onChange={(e) => setNeae(e.target.value)} rows={3} className="w-full min-w-0 resize-none rounded-xl border border-slate-200 bg-slate-50 p-3 text-base font-medium text-slate-700 outline-none transition-colors focus:ring-2 focus:ring-blue-500 disabled:bg-slate-100"/>
+                  </div>
+
+                  <div className="min-w-0">
+                    <div className="mb-2 flex flex-wrap items-center justify-between gap-x-3">
+                      <label htmlFor="est-alergias" className="block text-xs font-bold uppercase tracking-wider text-slate-500">Enfermedades o condiciones alérgicas</label>
+                      <label className="flex min-h-11 items-center gap-2 text-sm font-semibold text-slate-700">
+                        <input type="checkbox" checked={enfermedadesAlergias === 'Ninguna'} onChange={(e) => setEnfermedadesAlergias(e.target.checked ? 'Ninguna' : '')} className="h-5 w-5 rounded border-slate-300"/>
+                        Ninguna
+                      </label>
+                    </div>
+                    <textarea id="est-alergias" value={enfermedadesAlergias === 'Ninguna' ? '' : enfermedadesAlergias} disabled={enfermedadesAlergias === 'Ninguna'} onChange={(e) => setEnfermedadesAlergias(e.target.value)} rows={3} className="w-full min-w-0 resize-none rounded-xl border border-slate-200 bg-slate-50 p-3 text-base font-medium text-slate-700 outline-none transition-colors focus:ring-2 focus:ring-blue-500 disabled:bg-slate-100"/>
+                  </div>
+
+                  <div className="min-w-0">
+                    <label htmlFor="ficha-estudiante-13" className="mb-2 block text-xs font-bold uppercase tracking-wider text-slate-500">Medicamentos que usa</label>
+                    <input id="ficha-estudiante-13" type="text" value={medicamentosUsa} onChange={(e) => setMedicamentosUsa(e.target.value)} className="w-full min-w-0 rounded-xl border border-slate-200 bg-slate-50 p-3 text-base font-medium text-slate-700 outline-none transition-colors focus:ring-2 focus:ring-blue-500"/>
+                  </div>
+
+                  <div className="min-w-0">
+                    <label htmlFor="ficha-estudiante-14" className="mb-2 block text-xs font-bold uppercase tracking-wider text-slate-500">Contacto de emergencia</label>
+                    <input id="ficha-estudiante-14" type="text" required value={emergenciaNombre} onChange={(e) => setEmergenciaNombre(e.target.value)} className="w-full min-w-0 rounded-xl border border-slate-200 bg-slate-50 p-3 text-base font-medium text-slate-700 outline-none transition-colors focus:ring-2 focus:ring-blue-500"/>
+                  </div>
+
+                  <div className="min-w-0">
+                    <label htmlFor="ficha-estudiante-15" className="mb-2 block text-xs font-bold uppercase tracking-wider text-slate-500">Teléfono de emergencia</label>
+                    <input id="ficha-estudiante-15" type="tel" inputMode="numeric" maxLength={14} required value={emergenciaTelefono} onChange={(e) => setEmergenciaTelefono(formatearTelefono(e.target.value))} className="w-full min-w-0 rounded-xl border border-slate-200 bg-slate-50 p-3 text-base font-medium text-slate-700 outline-none transition-colors focus:ring-2 focus:ring-blue-500"/>
+                  </div>
+                </div>
+              )}
+
+              {pestanaFormulario === 'responsable' && (
+                <div className="space-y-4">
+                  <div className="min-w-0">
+                    <label htmlFor="ficha-estudiante-16" className="mb-2 block text-xs font-bold uppercase tracking-wider text-slate-500">Nombre y apellido del responsable</label>
+                    <input id="ficha-estudiante-16" type="text" required value={responsableNombre} onChange={(e) => { setResponsableNombre(e.target.value); setTutor(e.target.value) }} className="w-full min-w-0 rounded-xl border border-slate-200 bg-slate-50 p-3 text-base font-medium text-slate-700 outline-none transition-colors focus:ring-2 focus:ring-blue-500"/>
+                  </div>
+
+                  <div className="min-w-0">
+                    <label htmlFor="ficha-estudiante-17" className="mb-2 block text-xs font-bold uppercase tracking-wider text-slate-500">Parentesco</label>
+                    <select id="ficha-estudiante-17" required value={responsableParentesco} onChange={(e) => setResponsableParentesco(e.target.value)} className="w-full min-w-0 rounded-xl border border-slate-200 bg-slate-50 p-3 text-base font-medium text-slate-700 outline-none transition-colors focus:ring-2 focus:ring-blue-500">
+                      <option value="">Seleccione</option>
+                      {responsableParentescoOpciones.map(opcion => <option key={opcion} value={opcion}>{opcion}</option>)}
+                    </select>
+                  </div>
+
+                  <div className="min-w-0">
+                    <div className="mb-2 flex flex-wrap items-center justify-between gap-x-3">
+                      <label htmlFor="est-cedula" className="block text-xs font-bold uppercase tracking-wider text-slate-500">Cédula o documento</label>
+                      <button type="button" onClick={() => { setResponsableDocumentoExtranjero(!responsableDocumentoExtranjero); setResponsableCedula('') }} className="min-h-11 rounded-lg border border-slate-300 px-3 text-sm font-semibold text-slate-700 transition-colors hover:border-blue-300 hover:text-blue-700">
+                        {responsableDocumentoExtranjero ? 'Usar cédula' : 'Es extranjero / Pasaporte'}
+                      </button>
+                    </div>
+                    <input id="est-cedula" type="text" required inputMode={responsableDocumentoExtranjero ? 'text' : 'numeric'} maxLength={responsableDocumentoExtranjero ? 30 : 13} value={responsableCedula} onChange={(e) => setResponsableCedula(responsableDocumentoExtranjero ? e.target.value.toUpperCase() : formatearCedula(e.target.value))} className="w-full min-w-0 rounded-xl border border-slate-200 bg-slate-50 p-3 text-base font-medium text-slate-700 outline-none transition-colors focus:ring-2 focus:ring-blue-500"/>
+                  </div>
+
+                  <div className="min-w-0">
+                    <label htmlFor="ficha-estudiante-18" className="mb-2 block text-xs font-bold uppercase tracking-wider text-slate-500">Teléfono</label>
+                    <input id="ficha-estudiante-18" type="tel" inputMode="numeric" maxLength={14} required value={responsableTelefono} onChange={(e) => { const telefonoFormateado = formatearTelefono(e.target.value); setResponsableTelefono(telefonoFormateado); setTelefono(telefonoFormateado) }} className="w-full min-w-0 rounded-xl border border-slate-200 bg-slate-50 p-3 text-base font-medium text-slate-700 outline-none transition-colors focus:ring-2 focus:ring-blue-500"/>
+                  </div>
+
+                  <div className="min-w-0">
+                    <label htmlFor="ficha-estudiante-19" className="mb-2 block text-xs font-bold uppercase tracking-wider text-slate-500">Profesión u oficio</label>
+                    <input id="ficha-estudiante-19" type="text" value={responsableProfesion} onChange={(e) => setResponsableProfesion(e.target.value)} className="w-full min-w-0 rounded-xl border border-slate-200 bg-slate-50 p-3 text-base font-medium text-slate-700 outline-none transition-colors focus:ring-2 focus:ring-blue-500"/>
+                  </div>
+
+                  <div className="min-w-0">
+                    <label htmlFor="ficha-estudiante-20" className="mb-2 block text-xs font-bold uppercase tracking-wider text-slate-500">Nivel educativo alcanzado</label>
+                    <select id="ficha-estudiante-20" required value={responsableNivelEducativo} onChange={(e) => setResponsableNivelEducativo(e.target.value)} className="w-full min-w-0 rounded-xl border border-slate-200 bg-slate-50 p-3 text-base font-medium text-slate-700 outline-none transition-colors focus:ring-2 focus:ring-blue-500">
+                      <option value="">Seleccione</option>
+                      {responsableNivelOpciones.map(opcion => <option key={opcion} value={opcion}>{opcion}</option>)}
+                    </select>
+                  </div>
+                </div>
+              )}
+
+            </div>
+            <footer className="shrink-0 border-t border-slate-200 bg-white px-4 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:px-6">
+              <button type="submit" className={botonPrincipal + ' w-full'}>{idEditando ? 'Guardar cambios' : 'Guardar estudiante'}</button>
+            </footer>
+          </form>
         </div>
-      </div>
+      </dialog>
     </div>
   )
 }

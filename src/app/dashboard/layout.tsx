@@ -1,6 +1,6 @@
 'use client'
 
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useRouter, usePathname } from 'next/navigation'
 import { supabase } from '../../lib/supabase'
 import Image from 'next/image'
@@ -36,6 +36,20 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
   const router = useRouter()
   const pathname = usePathname()
   const [menuAbierto, setMenuAbierto] = useState(false)
+  const menuMovil = useRef<HTMLDialogElement>(null)
+
+  const cerrarMenu = () => menuMovil.current?.close()
+  const abrirMenu = () => {
+    if (!menuMovil.current?.open) menuMovil.current?.showModal()
+    setMenuAbierto(true)
+  }
+
+  useEffect(() => {
+    const escritorio = window.matchMedia('(min-width: 80rem)')
+    const ajustar = () => { if (escritorio.matches) menuMovil.current?.close() }
+    escritorio.addEventListener('change', ajustar)
+    return () => escritorio.removeEventListener('change', ajustar)
+  }, [])
   const [validandoSesion, setValidandoSesion] = useState(true)
 
   useEffect(() => {
@@ -53,6 +67,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
 
   const cerrarSesion = async () => {
     if (!window.dispatchEvent(new Event('eline:antes-navegar', { cancelable: true }))) return
+    cerrarMenu()
     await supabase.auth.signOut()
     localStorage.removeItem('ultimaSeccionActiva')
     router.push('/')
@@ -66,12 +81,12 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
     if (requiereSeccion && !seccionId) {
       alert('Primero selecciona una sección en el panel principal.')
       router.push('/dashboard')
-      setMenuAbierto(false)
+      cerrarMenu()
       return
     }
 
     router.push(requiereSeccion && seccionId ? `${ruta}?seccion_id=${seccionId}` : ruta)
-    setMenuAbierto(false)
+    cerrarMenu()
   }
 
   if (validandoSesion) {
@@ -82,72 +97,85 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
     )
   }
 
-  return (
-    <div className="flex h-screen overflow-hidden bg-slate-50 text-slate-900">
-      <div className="fixed left-0 top-0 z-50 flex h-14 w-full items-center justify-between border-b border-slate-200 bg-white px-4 md:hidden">
-        <div className="flex items-center gap-2">
-          <Image src="/logo.png" alt="ELINE" width={26} height={26} className="rounded-md object-contain" />
-          <span className="text-sm font-semibold tracking-wide text-slate-900">ELINE</span>
-        </div>
-        <button
-          onClick={() => setMenuAbierto(!menuAbierto)}
-          className="inline-flex h-9 w-9 items-center justify-center rounded-md border border-slate-200 text-slate-600"
-          aria-label={menuAbierto ? 'Cerrar menú' : 'Abrir menú'}
-        >
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" className="h-4 w-4">
-            {menuAbierto ? <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="m6 6 12 12M18 6 6 18" /> : <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 7h16M4 12h16M4 17h16" />}
-          </svg>
-        </button>
-      </div>
-
-      {menuAbierto && <button className="fixed inset-0 z-40 bg-slate-950/25 md:hidden" onClick={() => setMenuAbierto(false)} aria-label="Cerrar menú" />}
-
-      <aside
-        className={`fixed inset-y-0 left-0 z-50 flex w-64 -translate-x-full flex-col border-r border-slate-200 bg-white transition-transform md:static md:translate-x-0 ${
-          menuAbierto ? 'translate-x-0' : ''
-        }`}
-      >
-        <div className="border-b border-slate-100 px-5 py-5">
-          <div className="flex items-center gap-3">
-            <Image src="/logo.png" alt="Logo ELINE" width={34} height={34} className="rounded-md object-contain" />
-            <div>
-              <h2 className="text-base font-semibold text-slate-950">ELINE</h2>
-              <p className="text-xs font-medium text-slate-500">Panel docente</p>
-            </div>
-          </div>
-        </div>
-
-        <nav className="flex-1 space-y-1 px-3 py-5 mt-14 md:mt-0" aria-label="Navegación principal">
-          {menuItems.map((item) => {
-            const activo = pathname === item.ruta || (item.ruta !== '/dashboard' && pathname.startsWith(item.ruta + '/'))
-            return (
-              <button
-                key={item.ruta}
-                onClick={() => navegarConContexto(item.ruta, item.requiereSeccion)}
-                className={`flex h-10 w-full items-center gap-3 rounded-md px-3 text-sm font-medium transition ${
-                  activo ? 'bg-slate-900 text-white shadow-sm' : 'text-slate-600 hover:bg-slate-100 hover:text-slate-950'
-                }`}
-              >
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" className="h-4 w-4 shrink-0">
-                  <Icono tipo={item.icono} />
-                </svg>
-                <span className="truncate">{item.label}</span>
-              </button>
-            )
-          })}
-        </nav>
-
-        <div className="border-t border-slate-100 p-3">
-          <button
-            onClick={cerrarSesion}
-            className="flex h-10 w-full items-center justify-center rounded-md border border-slate-200 px-3 text-sm font-medium text-slate-600 transition hover:border-rose-200 hover:bg-rose-50 hover:text-rose-700"
-          >
-            Cerrar sesión
+  const enlaces = (
+    <nav className="flex-1 space-y-1 overflow-y-auto overscroll-contain px-3 py-3" aria-label="Navegación principal">
+      {menuItems.map(item => {
+        const activo = pathname === item.ruta || (item.ruta !== '/dashboard' && pathname.startsWith(item.ruta + '/'))
+        return (
+          <button key={item.ruta} type="button" aria-current={activo ? 'page' : undefined}
+            onClick={() => navegarConContexto(item.ruta, item.requiereSeccion)}
+            className={'flex min-h-11 w-full items-center gap-3 rounded-lg px-3 text-left text-sm font-medium focus-visible:outline-2 focus-visible:outline-blue-700 ' +
+              (activo ? 'bg-blue-50 text-blue-900' : 'text-slate-700 hover:bg-slate-100 hover:text-slate-950')}>
+            <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" className="h-4 w-4 shrink-0">
+              <Icono tipo={item.icono} />
+            </svg>
+            <span>{item.label}</span>
           </button>
+        )
+      })}
+    </nav>
+  )
+
+  const marca = (
+    <div className="flex items-center gap-3">
+      <Image src="/logo.png" alt="" width={34} height={34} className="rounded-md object-contain" />
+      <div>
+        <p className="text-sm font-semibold text-slate-950">ELINE</p>
+        <p className="text-xs text-slate-500">Panel docente</p>
+      </div>
+    </div>
+  )
+
+  const salir = (
+    <div className="shrink-0 border-t border-slate-200 p-3">
+      <button type="button" onClick={cerrarSesion}
+        className="flex min-h-11 w-full items-center justify-center rounded-lg border border-slate-300 px-3 text-sm font-medium text-slate-700 hover:border-rose-200 hover:bg-rose-50 hover:text-rose-800 focus-visible:outline-2 focus-visible:outline-blue-700">
+        Cerrar sesión
+      </button>
+    </div>
+  )
+
+  return (
+    <div className="flex h-dvh min-h-0 flex-col overflow-hidden bg-slate-50 text-slate-900 xl:flex-row">
+      <header className="z-30 flex min-h-14 shrink-0 items-center justify-between gap-3 border-b border-slate-200 bg-white px-4 xl:hidden">
+        <div className="flex min-w-0 items-center gap-2">
+          <Image src="/logo.png" alt="" width={26} height={26} className="rounded-md object-contain" />
+          <span className="text-sm font-semibold text-slate-950">ELINE</span>
         </div>
+        <button type="button" onClick={abrirMenu}
+          className="inline-flex min-h-11 shrink-0 items-center gap-2 rounded-md px-2 text-sm font-semibold text-slate-700 hover:bg-slate-100 focus-visible:outline-2 focus-visible:outline-blue-700"
+          aria-label="Abrir menú" aria-expanded={menuAbierto} aria-controls="menu-docente-movil">
+          <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" className="h-5 w-5">
+            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M4 7h16M4 12h16M4 17h16" />
+          </svg>
+          Menú
+        </button>
+      </header>
+
+      <dialog id="menu-docente-movil" ref={menuMovil} onClose={() => setMenuAbierto(false)}
+        aria-label="Menú docente" onClick={event => { if (event.target === event.currentTarget) cerrarMenu() }}
+        className="fixed inset-y-0 left-0 right-auto m-0 h-dvh max-h-none w-72 max-w-[calc(100vw-2rem)] border-0 bg-white p-0 text-slate-900 shadow-xl backdrop:bg-slate-950/40">
+        <div className="flex h-full min-h-0 flex-col">
+          <div className="flex shrink-0 items-center justify-between gap-2 border-b border-slate-200 p-3">
+            {marca}
+            <button type="button" onClick={cerrarMenu} className="flex size-11 items-center justify-center rounded-md text-slate-700 hover:bg-slate-100 focus-visible:outline-2 focus-visible:outline-blue-700" aria-label="Cerrar menú">
+              <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" className="size-5">
+                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="m6 6 12 12M18 6 6 18" />
+              </svg>
+            </button>
+          </div>
+          {enlaces}
+          {salir}
+        </div>
+      </dialog>
+
+      <aside className="hidden min-h-0 w-64 shrink-0 flex-col border-r border-slate-200 bg-white xl:flex">
+        <div className="shrink-0 border-b border-slate-200 px-4 py-5">{marca}</div>
+        {enlaces}
+        {salir}
       </aside>
 
-      <main className="flex-1 overflow-y-auto overflow-x-hidden pt-14 md:pt-0">{children}</main>
+      <main className="min-h-0 min-w-0 flex-1 overflow-y-auto overflow-x-hidden">{children}</main>
     </div>
   )
 }

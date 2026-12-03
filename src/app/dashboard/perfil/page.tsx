@@ -1,6 +1,6 @@
 'use client'
 
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useId, useState } from 'react'
 import { supabase } from '../../../lib/supabase'
 
 type Mensaje = { texto: string; tipo: 'info' | 'exito' | 'error' | '' }
@@ -17,9 +17,13 @@ type Colegio = {
   tanda?: string | null
 }
 
-const campoBase = 'w-full rounded-lg border border-slate-200 bg-white px-3 py-2.5 text-sm text-slate-800 outline-none transition focus:border-blue-400 focus:ring-2 focus:ring-blue-100'
+const campoBase = 'min-h-11 w-full min-w-0 rounded-lg border border-slate-300 bg-white px-3 py-2 text-base text-slate-900 outline-none focus:border-blue-600 focus:ring-2 focus:ring-blue-100'
+const labelClase = 'mb-1.5 block text-sm font-semibold text-slate-800'
+const bloque = 'min-w-0 rounded-xl border border-slate-200 bg-white p-4 shadow-sm sm:p-6'
+const accion = 'inline-flex min-h-11 min-w-0 items-center justify-center rounded-lg px-4 py-2.5 text-center text-sm font-semibold focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-700 disabled:opacity-60'
 
 export default function PerfilMaestro() {
+  const [vista, setVista] = useState<'datos' | 'seguridad'>('datos')
   const [cargando, setCargando] = useState(true)
   const [guardando, setGuardando] = useState(false)
   const [guardandoPassword, setGuardandoPassword] = useState(false)
@@ -46,11 +50,18 @@ export default function PerfilMaestro() {
   const [mostrarPasswordNueva, setMostrarPasswordNueva] = useState(false)
   const [mostrarPasswordConfirmacion, setMostrarPasswordConfirmacion] = useState(false)
 
-  useEffect(() => {
-    cargarPerfil()
+  const cargarCentroEnFormulario = useCallback((centro: Colegio | null) => {
+    setNombreCentro(centro?.nombre || '')
+    setCodigoCentro(centro?.codigo_centro || '')
+    setTelefonoCentro(centro?.telefono_centro || '')
+    setDistritoEducativo(centro?.distrito_educativo || '')
+    setRegionalEducacion(centro?.regional_educacion || '')
+    setProvincia(centro?.provincia || '')
+    setMunicipio(centro?.municipio || '')
+    setTanda(centro?.tanda || '')
   }, [])
 
-  const cargarPerfil = async () => {
+  const cargarPerfil = useCallback(async () => {
     try {
       const { data: { session } } = await supabase.auth.getSession()
       if (!session) return
@@ -77,23 +88,16 @@ export default function PerfilMaestro() {
     } finally {
       setCargando(false)
     }
-  }
+  }, [cargarCentroEnFormulario])
 
-  const cargarCentroEnFormulario = (centro: Colegio | null) => {
-    setNombreCentro(centro?.nombre || '')
-    setCodigoCentro(centro?.codigo_centro || '')
-    setTelefonoCentro(centro?.telefono_centro || '')
-    setDistritoEducativo(centro?.distrito_educativo || '')
-    setRegionalEducacion(centro?.regional_educacion || '')
-    setProvincia(centro?.provincia || '')
-    setMunicipio(centro?.municipio || '')
-    setTanda(centro?.tanda || '')
-  }
+  useEffect(() => {
+    void cargarPerfil()
+  }, [cargarPerfil])
 
   const manejarCambioCentro = (id: string) => {
     setColegioId(id)
     const centro = colegios.find(item => item.id === id)
-    if (centro) cargarCentroEnFormulario(centro)
+    cargarCentroEnFormulario(centro ?? null)
   }
 
   const guardarPerfil = async (event: React.FormEvent) => {
@@ -140,8 +144,7 @@ export default function PerfilMaestro() {
 
       setColegioId(centroIdFinal)
       await cargarPerfil()
-      setMensaje({ texto: 'Perfil guardado. Estos datos se usaran en los boletines.', tipo: 'exito' })
-      setTimeout(() => setMensaje({ texto: '', tipo: '' }), 3500)
+      setMensaje({ texto: 'Perfil guardado. Estos datos se usarán en los boletines.', tipo: 'exito' })
     } catch (error) {
       console.error(error)
       setMensaje({ texto: 'No se pudo guardar. Verifica que los campos SQL ya existan en Supabase.', tipo: 'error' })
@@ -203,8 +206,8 @@ export default function PerfilMaestro() {
       setPasswordActual('')
       setPasswordNueva('')
       setPasswordConfirmacion('')
+      ocultarContrasenas()
       setMensajePassword({ texto: 'Contraseña actualizada correctamente.', tipo: 'exito' })
-      setTimeout(() => setMensajePassword({ texto: '', tipo: '' }), 3500)
     } catch (error) {
       console.error(error)
       setMensajePassword({ texto: 'No se pudo actualizar la contraseña. Intenta nuevamente.', tipo: 'error' })
@@ -213,204 +216,133 @@ export default function PerfilMaestro() {
     }
   }
 
-  if (cargando) return <div className="p-10 text-center text-slate-500 font-medium">Cargando perfil...</div>
+  const ocultarContrasenas = () => {
+    setMostrarPasswordActual(false)
+    setMostrarPasswordNueva(false)
+    setMostrarPasswordConfirmacion(false)
+  }
+
+  if (cargando) return <p role="status" className="p-6 text-sm text-slate-600">Cargando perfil…</p>
 
   return (
-    <div className="h-full overflow-y-auto bg-slate-50/50">
-      <div className="mx-auto max-w-5xl p-6 md:p-10">
-        <div className="mb-8">
-          <h1 className="text-2xl font-black tracking-tight text-slate-800">Perfil del maestro</h1>
-          <p className="mt-1 text-sm text-slate-500">
-            Completa tus datos y los del centro educativo para que se arrastren automaticamente a los boletines.
-          </p>
-        </div>
+    <div className="mx-auto max-w-5xl space-y-5 p-4 sm:p-6 lg:p-8">
+      <header>
+        <p className="text-sm font-semibold text-blue-800">Cuenta docente</p>
+        <h1 className="text-2xl font-bold tracking-tight text-slate-950">Perfil del maestro</h1>
+        <p className="mt-1 text-sm text-slate-600">Actualiza tus datos para los boletines o administra tu contraseña de ELINE.</p>
+      </header>
 
-        <form onSubmit={guardarPerfil} className="space-y-6">
-          <section className="rounded-lg border border-slate-200 bg-white p-6 shadow-sm">
-            <h2 className="text-base font-bold text-slate-800">Datos del docente</h2>
-            <div className="mt-5 grid gap-5 md:grid-cols-2">
-              <div>
-                <label className="mb-2 block text-xs font-bold uppercase tracking-wide text-slate-500">Nombre completo</label>
-                <input className={campoBase} value={nombreDocente} onChange={(e) => setNombreDocente(e.target.value)} required />
-              </div>
-              <div>
-                <label className="mb-2 block text-xs font-bold uppercase tracking-wide text-slate-500">Centro asociado</label>
-                <select className={campoBase} value={colegioId} onChange={(e) => manejarCambioCentro(e.target.value)}>
-                  <option value="">Crear nuevo centro</option>
-                  {colegios.map(centro => (
-                    <option key={centro.id} value={centro.id}>{centro.nombre}</option>
-                  ))}
-                </select>
-              </div>
+      <div className="grid max-w-md grid-cols-2 gap-1 rounded-xl border border-slate-200 bg-slate-100 p-1" role="group" aria-label="Opciones del perfil">
+        {([['datos', 'Datos y centro'], ['seguridad', 'Seguridad']] as const).map(([id, nombre]) => (
+          <button key={id} type="button" aria-pressed={vista === id} aria-controls={'perfil-' + id}
+            onClick={() => { ocultarContrasenas(); setVista(id) }}
+            className={accion + (vista === id ? ' bg-white text-blue-800 shadow-sm' : ' text-slate-700 hover:bg-white/70')}>
+            {nombre}
+          </button>
+        ))}
+      </div>
+
+      <form onSubmit={guardarPerfil} id="perfil-datos" hidden={vista !== 'datos'} className="space-y-4">
+        <section className={bloque} aria-labelledby="perfil-docente">
+          <h2 id="perfil-docente" className="text-lg font-bold text-slate-950">Datos del docente</h2>
+          <div className="mt-4 grid gap-4 sm:grid-cols-2">
+            <Campo label="Nombre completo" value={nombreDocente} onChange={setNombreDocente} autoComplete="name" required />
+            <div className="min-w-0">
+              <label htmlFor="perfil-correo" className={labelClase}>Correo de acceso</label>
+              <input id="perfil-correo" className={campoBase + ' bg-slate-50 text-slate-700'} value={emailUsuario} type="email" readOnly />
             </div>
-          </section>
+          </div>
+        </section>
 
-          <section className="rounded-lg border border-slate-200 bg-white p-6 shadow-sm">
-            <div className="flex flex-col gap-1 md:flex-row md:items-end md:justify-between">
-              <div>
-                <h2 className="text-base font-bold text-slate-800">Datos del centro educativo</h2>
-                <p className="mt-1 text-sm text-slate-500">Estos campos alimentan la portada del informe de aprendizaje.</p>
-              </div>
-              {colegioId && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    setColegioId('')
-                    cargarCentroEnFormulario(null)
-                  }}
-                  className="rounded-md border border-slate-200 px-3 py-2 text-sm font-semibold text-slate-600 hover:bg-slate-50"
-                >
-                  Crear otro centro
-                </button>
-              )}
+        <section className={bloque} aria-labelledby="perfil-centro">
+          <h2 id="perfil-centro" className="text-lg font-bold text-slate-950">Centro educativo</h2>
+          <p className="mt-1 text-sm text-slate-600">Los datos de esta sección aparecen en la portada del informe de aprendizaje.</p>
+          <div className="mt-4 grid gap-4 sm:grid-cols-2">
+            <div className="min-w-0 sm:col-span-2">
+              <label htmlFor="perfil-centro-asociado" className={labelClase}>Centro asociado</label>
+              <select id="perfil-centro-asociado" className={campoBase} value={colegioId} onChange={e => manejarCambioCentro(e.target.value)}>
+                <option value="">Crear nuevo centro</option>
+                {colegios.map(centro => <option key={centro.id} value={centro.id}>{centro.nombre}</option>)}
+              </select>
             </div>
-
-            <div className="mt-5 grid gap-5 md:grid-cols-2">
-              <Campo label="Centro educativo" value={nombreCentro} onChange={setNombreCentro} required />
-              <Campo label="Codigo del centro" value={codigoCentro} onChange={setCodigoCentro} />
-              <Campo label="Telefono del centro" value={telefonoCentro} onChange={setTelefonoCentro} />
-              <Campo label="Distrito educativo" value={distritoEducativo} onChange={setDistritoEducativo} />
-              <Campo label="Regional educativa" value={regionalEducacion} onChange={setRegionalEducacion} />
-              <Campo label="Provincia" value={provincia} onChange={setProvincia} />
-              <Campo label="Municipio" value={municipio} onChange={setMunicipio} />
-              <Campo label="Tanda general del centro" value={tanda} onChange={setTanda} />
-            </div>
-          </section>
-
-          {mensaje.texto && (
-            <div className={`rounded-lg border p-4 text-sm font-semibold ${
-              mensaje.tipo === 'error' ? 'border-red-200 bg-red-50 text-red-700' :
-              mensaje.tipo === 'exito' ? 'border-emerald-200 bg-emerald-50 text-emerald-700' :
-              'border-blue-200 bg-blue-50 text-blue-700'
-            }`}>
-              {mensaje.texto}
-            </div>
-          )}
-
-          <div className="flex justify-end">
-            <button
-              type="submit"
-              disabled={guardando}
-              className="rounded-lg bg-slate-900 px-7 py-3 text-sm font-bold text-white shadow-sm transition hover:bg-slate-700 disabled:cursor-not-allowed disabled:opacity-60"
-            >
-              {guardando ? 'Guardando...' : 'Guardar perfil'}
+            <Campo label="Nombre del centro educativo" value={nombreCentro} onChange={setNombreCentro} autoComplete="organization" required />
+            <Campo label="Código del centro" value={codigoCentro} onChange={setCodigoCentro} />
+            <Campo label="Teléfono del centro" value={telefonoCentro} onChange={setTelefonoCentro} type="tel" />
+            <Campo label="Tanda general del centro" value={tanda} onChange={setTanda} />
+            <Campo label="Regional educativa" value={regionalEducacion} onChange={setRegionalEducacion} />
+            <Campo label="Distrito educativo" value={distritoEducativo} onChange={setDistritoEducativo} />
+            <Campo label="Provincia" value={provincia} onChange={setProvincia} />
+            <Campo label="Municipio" value={municipio} onChange={setMunicipio} />
+          </div>
+          <div className="mt-5 flex flex-col gap-3 border-t border-slate-200 pt-4 sm:flex-row sm:items-center sm:justify-between">
+            <MensajePerfil mensaje={mensaje} />
+            <button type="submit" disabled={guardando} className={accion + ' shrink-0 bg-blue-700 text-white hover:bg-blue-800'}>
+              {guardando ? 'Guardando…' : 'Guardar perfil'}
             </button>
           </div>
-        </form>
+        </section>
+      </form>
 
-        <form onSubmit={cambiarPassword} className="mt-6 space-y-6">
-          <section className="rounded-lg border border-slate-200 bg-white p-6 shadow-sm">
-            <div>
-              <h2 className="text-base font-bold text-slate-800">Seguridad</h2>
-              <p className="mt-1 text-sm text-slate-500">Actualiza tu contraseña de acceso al portal ELINE.</p>
+      <form onSubmit={cambiarPassword} id="perfil-seguridad" hidden={vista !== 'seguridad'}>
+        <section className={bloque} aria-labelledby="perfil-password">
+          <h2 id="perfil-password" className="text-lg font-bold text-slate-950">Cambiar contraseña</h2>
+          <p className="mt-1 text-sm text-slate-600">Usa al menos 8 caracteres para tu nueva contraseña.</p>
+          <input name="username" autoComplete="username" value={emailUsuario} readOnly type="email" tabIndex={-1} className="sr-only" aria-label="Correo de esta cuenta" />
+          <div className="mt-4 grid gap-4 sm:grid-cols-2">
+            <div className="sm:col-span-2">
+              <CampoPassword label="Contraseña actual" value={passwordActual} onChange={setPasswordActual}
+                visible={mostrarPasswordActual} onToggle={() => setMostrarPasswordActual(prev => !prev)} autoComplete="current-password" />
             </div>
-
-            <div className="mt-5 grid gap-5 md:grid-cols-3">
-              <CampoPassword
-                label="Contraseña actual"
-                value={passwordActual}
-                onChange={setPasswordActual}
-                visible={mostrarPasswordActual}
-                onToggle={() => setMostrarPasswordActual(prev => !prev)}
-                autoComplete="current-password"
-              />
-              <CampoPassword
-                label="Nueva contraseña"
-                value={passwordNueva}
-                onChange={setPasswordNueva}
-                visible={mostrarPasswordNueva}
-                onToggle={() => setMostrarPasswordNueva(prev => !prev)}
-                autoComplete="new-password"
-              />
-              <CampoPassword
-                label="Confirmar nueva contraseña"
-                value={passwordConfirmacion}
-                onChange={setPasswordConfirmacion}
-                visible={mostrarPasswordConfirmacion}
-                onToggle={() => setMostrarPasswordConfirmacion(prev => !prev)}
-                autoComplete="new-password"
-              />
-            </div>
-
-            {mensajePassword.texto && (
-              <div className={`mt-5 rounded-lg border p-4 text-sm font-semibold ${
-                mensajePassword.tipo === 'error' ? 'border-red-200 bg-red-50 text-red-700' :
-                mensajePassword.tipo === 'exito' ? 'border-emerald-200 bg-emerald-50 text-emerald-700' :
-                'border-blue-200 bg-blue-50 text-blue-700'
-              }`}>
-                {mensajePassword.texto}
-              </div>
-            )}
-
-            <div className="mt-6 flex justify-end">
-              <button
-                type="submit"
-                disabled={guardandoPassword}
-                className="rounded-lg bg-blue-600 px-7 py-3 text-sm font-bold text-white shadow-sm transition hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-60"
-              >
-                {guardandoPassword ? 'Actualizando...' : 'Actualizar contraseña'}
-              </button>
-            </div>
-          </section>
-        </form>
-      </div>
+            <CampoPassword label="Nueva contraseña" value={passwordNueva} onChange={setPasswordNueva}
+              visible={mostrarPasswordNueva} onToggle={() => setMostrarPasswordNueva(prev => !prev)} autoComplete="new-password" />
+            <CampoPassword label="Confirmar nueva contraseña" value={passwordConfirmacion} onChange={setPasswordConfirmacion}
+              visible={mostrarPasswordConfirmacion} onToggle={() => setMostrarPasswordConfirmacion(prev => !prev)} autoComplete="new-password" />
+          </div>
+          <div className="mt-5 flex flex-col gap-3 border-t border-slate-200 pt-4 sm:flex-row sm:items-center sm:justify-between">
+            <MensajePerfil mensaje={mensajePassword} />
+            <button type="submit" disabled={guardandoPassword} className={accion + ' shrink-0 bg-blue-700 text-white hover:bg-blue-800'}>
+              {guardandoPassword ? 'Actualizando…' : 'Actualizar contraseña'}
+            </button>
+          </div>
+        </section>
+      </form>
     </div>
   )
 }
 
-function Campo({
-  label,
-  value,
-  onChange,
-  required = false,
-}: {
-  label: string
-  value: string
-  onChange: (value: string) => void
-  required?: boolean
-}) {
-  return (
-    <div>
-      <label className="mb-2 block text-xs font-bold uppercase tracking-wide text-slate-500">{label}</label>
-      <input className={campoBase} value={value} onChange={(e) => onChange(e.target.value)} required={required} />
-    </div>
-  )
+function MensajePerfil({ mensaje }: { mensaje: Mensaje }) {
+  return <p className={'min-w-0 text-sm font-medium ' + (
+    mensaje.tipo === 'error' ? 'text-red-800' : mensaje.tipo === 'exito' ? 'text-emerald-800' : 'text-slate-600'
+  )} role="status" aria-live="polite">{mensaje.texto}</p>
 }
 
-function CampoPassword({
-  label,
-  value,
-  onChange,
-  visible,
-  onToggle,
-  autoComplete,
-}: {
-  label: string
-  value: string
-  onChange: (value: string) => void
-  visible: boolean
-  onToggle: () => void
-  autoComplete: string
+function Campo({ label, value, onChange, required, autoComplete, type = 'text' }: {
+  label: string; value: string; onChange: (value: string) => void
+  required?: boolean; autoComplete?: string; type?: 'text' | 'tel'
 }) {
-  return (
-    <div>
-      <label className="mb-2 block text-xs font-bold uppercase tracking-wide text-slate-500">{label}</label>
-      <div className="relative">
-        <input
-          type={visible ? 'text' : 'password'}
-          className={`${campoBase} pr-20`}
-          value={value}
-          onChange={(e) => onChange(e.target.value)}
-          autoComplete={autoComplete}
-        />
-        <button
-          type="button"
-          onClick={onToggle}
-          className="absolute right-2 top-1/2 -translate-y-1/2 rounded-md px-2 py-1 text-xs font-bold text-slate-500 transition hover:bg-slate-100 hover:text-slate-800"
-        >
-          {visible ? 'Ocultar' : 'Mostrar'}
-        </button>
-      </div>
+  const id = useId()
+  return <div className="min-w-0">
+    <label htmlFor={id} className={labelClase}>{label}</label>
+    <input id={id} type={type} className={campoBase} value={value} required={required}
+      autoComplete={autoComplete} onChange={e => onChange(e.target.value)} />
+  </div>
+}
+
+function CampoPassword({ label, value, onChange, visible, onToggle, autoComplete }: {
+  label: string; value: string; onChange: (value: string) => void
+  visible: boolean; onToggle: () => void; autoComplete: string
+}) {
+  const id = useId()
+  const etiqueta = (visible ? 'Ocultar: ' : 'Mostrar: ') + label
+  return <div className="min-w-0">
+    <label htmlFor={id} className={labelClase}>{label}</label>
+    <div className="flex min-w-0 gap-2">
+      <input id={id} type={visible ? 'text' : 'password'} className={campoBase} value={value}
+        onChange={e => onChange(e.target.value)} autoComplete={autoComplete} autoCapitalize="none" spellCheck={false} />
+      <button type="button" aria-label={etiqueta} aria-controls={id} onClick={onToggle}
+        className={accion + ' shrink-0 border border-slate-300 bg-white px-3 text-slate-700 hover:bg-slate-100'}>
+        {visible ? 'Ocultar' : 'Mostrar'}
+      </button>
     </div>
-  )
+  </div>
 }
