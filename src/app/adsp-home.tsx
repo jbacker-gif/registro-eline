@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from 'react'
 import Image from 'next/image'
 import { hero } from './adsp-photo-assets'
+import ElinePlanes from './eline-planes'
 import { useRouter } from 'next/navigation'
 import { supabase } from '../lib/supabase'
 import { AvisoAcceso, CampoContrasena, campoAcceso, labelAcceso, principalAcceso, secundarioAcceso } from '../components/acceso-eline-ui'
@@ -68,7 +69,7 @@ const funcionesRegistro = [
   'Registro de asistencia mensual',
   'Carga y resumen de calificaciones',
   'Generación de boletines',
-  'Descarga de plantillas CSV',
+  'Plantillas descargables',
 ]
 
 const preguntas = [
@@ -464,7 +465,10 @@ export default function HomeInstitucional() {
               <p className="max-w-md text-[15px] leading-relaxed text-white/80">
                 Herramienta de ADSP para registrar datos escolares, consultar información por sección y mantener organizado el proceso académico.
               </p>
-              <button onClick={abrirLogin} aria-haspopup="dialog" aria-controls="dialogo-acceso-eline" aria-expanded={accesoAbierto} className="mt-7 inline-flex items-center gap-2 rounded-full bg-white px-7 py-4 font-semibold text-[#142037]">Entrar a ELINE <ArrowIcon /></button>
+              <div className="mt-7 flex flex-wrap items-center gap-3">
+                <button onClick={abrirLogin} aria-haspopup="dialog" aria-controls="dialogo-acceso-eline" aria-expanded={accesoAbierto} className="inline-flex items-center gap-2 rounded-full bg-white px-7 py-4 font-semibold text-[#142037]">Entrar a ELINE <ArrowIcon /></button>
+                <a href="#planes-eline" className="inline-flex min-h-11 items-center gap-2 rounded-full border border-[#9ce3cc]/50 px-5 py-2.5 text-sm font-semibold text-[#9ce3cc] transition hover:bg-white/10 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#9ce3cc]">Ver planes <ArrowIcon direction="down" /></a>
+              </div>
             </div>
 
             <div className="grid gap-3">
@@ -486,6 +490,7 @@ export default function HomeInstitucional() {
               ))}
             </div>
           </div>
+          <ElinePlanes />
           <div className="mx-auto mt-20 max-w-6xl border-t border-white/15 pt-14">
             <div className="max-w-3xl">
               <p className="mb-3 text-xs font-semibold uppercase tracking-[0.2em] text-[#9ce3cc]">Experiencia real · Plan piloto</p>
