@@ -3,9 +3,10 @@ const centroWhatsApp = 'https://wa.me/18496297248?text=' + encodeURIComponent(
 )
 
 const pasosPiloto = [
-  'Importa tus notas desde una plantilla de Excel.',
-  'Revisa y edita una observación sugerida por ELINE-IA.',
-  'Comprueba el boletín antes de imprimir.',
+  'Registra la asistencia diaria y corrige las marcas cuando haga falta.',
+  'Digita las notas en ELINE o impórtalas desde una plantilla de Excel.',
+  'Revisa, edita y aprueba las observaciones que ELINE-IA propone para el interior del boletín en cada período: P1, P2, P3 y P4.',
+  'Comprueba que las notas, la asistencia y las observaciones aprobadas estén correctas en el boletín en formato MINERD antes de imprimir.',
 ]
 
 const focusStyle = 'focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#9ce3cc]'
@@ -18,14 +19,14 @@ export default function ElinePlanes() {
         Notas, asistencia y boletines en un solo lugar
       </h3>
       <p className="mt-4 max-w-2xl text-base leading-relaxed text-white/80">
-        ELINE te ayuda a organizar tu registro y preparar el boletín sin volver a digitar las notas.
+        Lo que registras durante el período se aprovecha en el boletín. Así no tienes que volver a digitar las notas ni llevar la asistencia por separado.
       </p>
       <div className="mt-8 grid items-start gap-4 lg:grid-cols-5">
         <article className="rounded-3xl border border-[#9ce3cc]/60 bg-[#193743] p-6 shadow-xl shadow-black/10 sm:p-7 lg:col-span-3">
           <p className="inline-flex rounded-full bg-[#9ce3cc] px-3 py-1 text-xs font-semibold text-[#102d2a]">Piloto de Primaria</p>
-          <h4 className="mt-4 text-2xl font-semibold tracking-tight">De Excel al boletín</h4>
+          <h4 className="mt-4 text-2xl font-semibold tracking-tight">Del registro diario al boletín</h4>
           <p className="mt-2 max-w-lg text-sm leading-relaxed text-white/80">
-            Conoce el recorrido con una sección de prueba, sin usar datos reales de estudiantes.
+            Prueba con una sección ficticia cómo la asistencia, las notas y las observaciones de P1 a P4 se reúnen en un mismo boletín.
           </p>
           <details className="group mt-5">
             <summary className={`flex min-h-11 w-fit cursor-pointer list-none items-center gap-3 rounded-full bg-white px-5 py-2.5 text-sm font-semibold text-[#142037] transition hover:bg-[#e2f7ee] [&::-webkit-details-marker]:hidden ${focusStyle}`}>
