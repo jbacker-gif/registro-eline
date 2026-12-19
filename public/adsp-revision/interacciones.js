@@ -439,5 +439,4 @@ const servicios = [
     else $('#piloto').close();
   });
 
-  if(new URLSearchParams(location.search).get('acceso')==='docente') showDialog('acceso',$('.access'));
 })();
