@@ -2,11 +2,11 @@
 
 import Image from 'next/image'
 import { useRouter } from 'next/navigation'
-import { useState, type FormEvent } from 'react'
+import { useEffect, useState, type FormEvent } from 'react'
 import { supabase } from '../../lib/supabase'
 import { AvisoAcceso, CampoContrasena, campoAcceso, labelAcceso, principalAcceso, secundarioAcceso } from '../../components/acceso-eline-ui'
 
-export default function FormularioAcceso() {
+export default function FormularioAcceso({ flotante = false }: { flotante?: boolean }) {
   const router = useRouter()
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
@@ -15,6 +15,16 @@ export default function FormularioAcceso() {
   const [modoAcceso, setModoAcceso] = useState<'login' | 'recuperacion'>('login')
   const [mensaje, setMensaje] = useState({ texto: '', tipo: '' })
   const enfocarCorreo = (id: string) => requestAnimationFrame(() => document.getElementById(id)?.focus())
+
+  useEffect(() => {
+    if (!flotante || window.parent === window) return
+    const manejarEscape = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') window.parent.postMessage({ type: 'adsp:cerrar-acceso' }, window.location.origin)
+    }
+    window.addEventListener('keydown', manejarEscape)
+    return () => window.removeEventListener('keydown', manejarEscape)
+  }, [flotante])
+
 
   const manejarLogin = async (e: FormEvent) => {
     e.preventDefault()
@@ -27,7 +37,11 @@ export default function FormularioAcceso() {
       if (error) throw error
       setMensaje({ texto: 'Acceso concedido.', tipo: 'exito' })
       setPassword('')
-      router.push('/dashboard')
+      if (flotante && window.parent !== window) {
+        window.parent.postMessage({ type: 'adsp:acceso-confirmado' }, window.location.origin)
+      } else {
+        router.push('/dashboard')
+      }
     } catch {
       setMensaje({ texto: 'No pudimos iniciar sesión. Revisa tu correo y contraseña o recupera el acceso.', tipo: 'error' })
       setCargando(false)
@@ -70,7 +84,7 @@ export default function FormularioAcceso() {
   }
 
   return (
-    <section aria-labelledby="titulo-acceso-eline" className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
+    <section aria-labelledby="titulo-acceso-eline" className={flotante ? "bg-white" : "overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm"}>
       <div className="border-b border-slate-200 px-5 py-5 sm:px-7">
         <div className="mb-3 flex items-center gap-2 text-sm font-bold text-blue-800">
           <Image src="/adsp-revision/assets/eline.webp" alt="" width={36} height={36} className="rounded-md" /> ELINE

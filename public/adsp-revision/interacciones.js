@@ -286,6 +286,30 @@ const servicios = [
     });
   });
   $$('[data-dialog]').forEach(b=>b.addEventListener('click',()=>showDialog(b.dataset.dialog,b)));
+  // El formulario de ELINE se carga cuando se abre la ventana, en este mismo origen.
+  const acceso = $('#acceso-flotante');
+  const panelAcceso = $('.login-panel',acceso);
+  function abrirAcceso(trigger) {
+    if (acceso.open) return;
+    const frame = document.createElement('iframe');
+    frame.title = 'Formulario de acceso docente de ELINE';
+    frame.src = '/acceso-docente/panel';
+    panelAcceso.replaceChildren(frame);
+    showDialog('acceso-flotante',trigger);
+  }
+  $$('[data-abrir-acceso]').forEach(link=>link.addEventListener('click',event=>{
+    if (event.button!==0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+    event.preventDefault();
+    abrirAcceso(link);
+  }));
+  acceso.addEventListener('close',()=>panelAcceso.replaceChildren());
+  window.addEventListener('message',event=>{
+    if (!acceso.open || event.origin!==location.origin || event.source!==$('iframe',panelAcceso)?.contentWindow) return;
+    if (event.data?.type==='adsp:cerrar-acceso') acceso.close();
+    if (event.data?.type==='adsp:acceso-confirmado') location.assign('/dashboard');
+  });
+  if (new URLSearchParams(location.search).get('acceso')==='docente') abrirAcceso($('.access'));
+
   $('#detail-eline').addEventListener('click',()=>{ returnTo=null; $('#detalle').close(); });
   $$('[data-service]').forEach(b=> b.addEventListener('click',() => {
     const item = servicios.find(s=>s.key===b.dataset.service);

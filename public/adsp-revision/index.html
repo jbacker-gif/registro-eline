@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#ffffff">
   <meta name="robots" content="noindex,nofollow">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; font-src 'self'; script-src 'self'; form-action https://wa.me; base-uri 'none'; object-src 'none'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; font-src 'self'; script-src 'self'; frame-src 'self'; form-action https://wa.me; base-uri 'none'; object-src 'none'">
   <meta name="description" content="Impresión, empastado, encuadernación y asesoría académica en Ciudad Universitaria, Santo Domingo. Conoce el registro escolar ELINE de AD Soluciones Profesionales.">
   <title>AD Soluciones Profesionales | Impresión y servicios académicos</title>
   <link rel="icon" href="/adsp-revision/assets/ad.svg" type="image/svg+xml">
@@ -79,7 +79,7 @@
         <a class="nav-link mobile-only" href="#faq">Preguntas frecuentes</a>
       </nav>
       <div class="nav-cta">
-        <a class="btn btn-blue access" href="/acceso-docente">
+        <a class="btn btn-blue access" href="/acceso-docente" data-abrir-acceso aria-haspopup="dialog" aria-controls="acceso-flotante">
           <svg class="icon i-graduation-cap" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="#ic-graduation-cap"></use></svg><span>Acceso docente</span>
         </a>
         <button class="burger" type="button" aria-label="Abrir menú" aria-controls="navegacion" aria-expanded="false"><svg class="icon i-menu" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="#ic-menu"></use></svg><svg class="icon i-x" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="#ic-x"></use></svg></button>
@@ -264,7 +264,7 @@
               <span class="plan-label">En preparación</span>
               <h4>Docente</h4>
               <p>Gestiona tus secciones, las notas de cada período, la asistencia y los boletines desde una cuenta.</p>
-              <a class="text-link" href="/acceso-docente">Ya tengo acceso <svg class="icon i-arrow-right" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="#ic-arrow-right"></use></svg></a>
+              <a class="text-link" href="/acceso-docente" data-abrir-acceso aria-haspopup="dialog" aria-controls="acceso-flotante">Ya tengo acceso <svg class="icon i-arrow-right" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="#ic-arrow-right"></use></svg></a>
             </article>
             <article>
               <span class="plan-label">Consulta institucional</span>
@@ -316,7 +316,7 @@
     <div class="wrap footer-main">
       <a class="brand" href="#inicio" aria-label="Ir al inicio"><img loading="lazy" src="/adsp-revision/assets/logo-adsp-header.webp" width="500" height="210" alt="AD Soluciones Profesionales"></a>
       <div class="footer-nav"><a href="#servicios">Servicios</a><a href="#nosotros">Nosotros</a><a href="#registro">ELINE</a><a href="#faq">Preguntas frecuentes</a><a href="#contacto">Contacto</a></div>
-      <a class="text-link" href="/acceso-docente">Acceso docente <svg class="icon i-arrow-up-right" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="#ic-arrow-up-right"></use></svg></a>
+      <a class="text-link" href="/acceso-docente" data-abrir-acceso aria-haspopup="dialog" aria-controls="acceso-flotante">Acceso docente <svg class="icon i-arrow-up-right" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="#ic-arrow-up-right"></use></svg></a>
     </div>
     <div class="wrap footer-sub"><span>© 2026 AD Soluciones Profesionales, S.R.L.</span><button type="button" data-dialog="creditos">Créditos de fotografía</button>
       <a class="up" href="#inicio">Volver arriba <svg class="icon i-arrow-up" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="#ic-arrow-up"></use></svg></a>
@@ -386,6 +386,15 @@
         <button class="circle" type="button" data-photo="1" aria-label="Trabajo siguiente"><svg class="icon i-arrow-right" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="#ic-arrow-right"></use></svg></button>
       </div>
     </div>
+  </dialog>
+  <dialog id="acceso-flotante" aria-labelledby="acceso-flotante-titulo">
+    <div class="login-barra">
+      <h2 id="acceso-flotante-titulo">Portal docente</h2>
+      <button type="button" class="circle" data-close aria-label="Cerrar acceso docente">
+        <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#ic-x"></use></svg>
+      </button>
+    </div>
+    <div class="login-panel"></div>
   </dialog>
   <dialog id="piloto" aria-labelledby="pilot-title">
     <div class="dialog-body">

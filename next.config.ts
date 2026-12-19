@@ -1,12 +1,10 @@
 import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
-  async redirects() {
+  async headers() {
     return [{
-      source: "/",
-      has: [{ type: "query", key: "acceso", value: "docente" }],
-      destination: "/acceso-docente",
-      permanent: false,
+      source: "/acceso-docente/panel",
+      headers: [{ key: "Content-Security-Policy", value: "frame-ancestors 'self'" }],
     }];
   },
   async rewrites() {
