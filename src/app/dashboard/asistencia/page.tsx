@@ -4,8 +4,8 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { ESTADOS, NOMBRES_ESTADOS, esEstado, fechaISO as obtenerFechaISO, marcarPresentes, prepararCambios, rangoEscolar, type EstadoAsistencia, type MapaAsistencia } from './attendance-delta'
 import { anoEscolarCerrado } from '../../../lib/ano-escolar'
 import { supabase } from '../../../lib/supabase'
-import { getCsvValue } from '../../../lib/csv'
-import { EXTENSIONES_MATRIZ, leerMatriz, matrizAsistencia } from '../../../lib/matriz-excel'
+import type { CsvRow } from '../../../lib/csv'
+import { EXTENSION_MATRIZ_IDENTIFICADA, leerListaParaMatriz, leerMatriz, matrizAsistencia, resolverFilasMatriz } from '../../../lib/matriz-excel'
 import DescargarMatriz from '../descargar-matriz'
 
 type Estudiante = { id: string; numero_orden: number | null; nombre_completo: string | null; estado: string | null }
@@ -42,6 +42,7 @@ export default function Asistencia() {
   const archivoCsvRef = useRef<HTMLInputElement>(null)
   const guardarEnCurso = useRef(false)
   const importarEnCurso = useRef(false)
+  const filasImportadas = useRef(new Map<string, CsvRow>())
 
   const diasDelMes = new Date(anioActual, mesActual + 1, 0).getDate()
   const arrayDias = Array.from({ length: diasDelMes }, (_, i) => i + 1)
@@ -97,6 +98,7 @@ export default function Asistencia() {
         setSeccionId(secId)
         setInfoSeccion(sec)
         setEstudiantes(lista.data)
+        filasImportadas.current.clear()
         setAsistencia(mapa)
         setAsistenciaBase(mapa)
         setBloqueos(fechasBloqueadas)
@@ -241,6 +243,9 @@ export default function Asistencia() {
     try {
       const { data: { session }, error: sesionError } = await supabase.auth.getSession()
       if (sesionError || session?.user.id !== userId) throw new Error('La sesión cambió o venció. Tus cambios siguen pendientes.')
+      const identidades = new Set(cambios.marcas.map(x => x.estudiante_id))
+      const filas = Array.from(filasImportadas.current).filter(([id]) => identidades.has(id)).map(([,fila])=>fila)
+      if (filas.length) resolverFilasMatriz(filas, await leerListaParaMatriz(supabase, seccionId, userId), 'asistencia')
       const { data, error } = await supabase.rpc('eline_guardar_asistencia_cambios', {
         p_seccion_id: seccionId,
         p_ano_escolar: infoSeccion.ano_escolar,
@@ -257,6 +262,7 @@ export default function Asistencia() {
       if (data?.marcas !== cambios.marcas.length || data?.bloqueos !== cambios.bloqueos.length) {
         throw new Error('No se pudo confirmar el guardado completo. Tus cambios siguen pendientes.')
       }
+      filasImportadas.current.clear()
       setAsistenciaBase(asistencia)
       setBloqueosBase(bloqueos)
       setMensaje({ texto: 'Asistencia guardada correctamente.', tipo: 'exito' })
@@ -278,7 +284,7 @@ export default function Asistencia() {
   }
 
   const importarAsistenciaCSV = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    if (!editable || importarEnCurso.current) return
+    if (!editable || !seccionId || !userId || importarEnCurso.current) return
     const file = e.target.files?.[0]
     if (!file) return
     importarEnCurso.current = true
@@ -286,27 +292,20 @@ export default function Asistencia() {
 
     try {
       const filas = await leerMatriz(file,{tipo:'asistencia',seccion:seccionId,alcance:inicioMes.slice(0,7)})
-      const estudiantesPorNumero = new Map(estudiantesActivos.map(est => [Number(est.numero_orden), est]))
+      const lista = await leerListaParaMatriz(supabase, seccionId, userId)
+      const vinculadas = resolverFilasMatriz(filas, lista, 'asistencia')
+      const nuevasIdentidades = new Map<string,CsvRow>()
       const nuevosRegistros: MapaAsistencia = {}
       let aplicadas = 0
-      let sinEstudiante = 0
       let fechaInvalida = 0
       let otroMes = 0
       let estadoInvalido = 0
       let diaBloqueado = 0
       let celdasVacias = 0
 
-      filas.forEach(row => {
-        const numeroOrden = Number(getCsvValue(row, ['numero_orden', 'numero_de_orden', 'no_orden', 'no_lista', 'numero_lista', 'numero', 'orden']))
-        const estudiante = estudiantesPorNumero.get(numeroOrden)
-
-        if (!estudiante) {
-          sinEstudiante++
-          return
-        }
-
+      vinculadas.forEach(({fila: row, alumno: estudiante}) => {
         Object.entries(row).forEach(([columna, valor]) => {
-          if (['numero_orden', 'numero_de_orden', 'no_orden', 'no_lista', 'numero_lista', 'numero', 'orden', 'estudiante', 'nombre', 'nombre_completo'].includes(columna)) return
+          if (['eline_estudiante_id', 'numero_orden', 'numero_de_orden', 'no_orden', 'no_lista', 'numero_lista', 'numero', 'orden', 'estudiante', 'nombre', 'nombre_completo'].includes(columna)) return
 
           const estado = valor.trim().toUpperCase()
           if (!estado) {
@@ -340,16 +339,19 @@ export default function Asistencia() {
           const clave = `${estudiante.id}_${fecha}`
           if (Object.hasOwn(nuevosRegistros,clave)) throw new Error('El archivo repite una marca para el mismo estudiante y fecha.')
           nuevosRegistros[clave] = estado
+          nuevasIdentidades.set(estudiante.id,row)
           aplicadas++
         })
       })
 
       if (aplicadas > 0) {
+        for (const [id,fila] of nuevasIdentidades) filasImportadas.current.set(id,fila)
+        setEstudiantes(lista)
         setAsistencia(prev => ({ ...prev, ...nuevosRegistros }))
       }
 
       setMensaje({
-        texto: `Matriz por estudiante cargada: ${aplicadas} registros aplicados. Celdas vacías ignoradas: ${celdasVacias}. Sin estudiante: ${sinEstudiante}. Fecha inválida: ${fechaInvalida}. Otro mes: ${otroMes}. Estado inválido: ${estadoInvalido}. Día bloqueado/no laborable: ${diaBloqueado}. Revisa y presiona Guardar asistencia.`,
+        texto: `Matriz por estudiante cargada: ${aplicadas} registros aplicados. Celdas vacías ignoradas: ${celdasVacias}. Fecha inválida: ${fechaInvalida}. Otro mes: ${otroMes}. Estado inválido: ${estadoInvalido}. Día bloqueado/no laborable: ${diaBloqueado}. Revisa y presiona Guardar asistencia.`,
         tipo: aplicadas > 0 ? 'exito' : 'error',
       })
     } catch (error) {
@@ -472,10 +474,10 @@ export default function Asistencia() {
               </label>
               <button type="button" aria-label="Mes siguiente" disabled={deshabilitarFecha} onClick={() => cambiarMes(1)} className={btnSecundario}>›</button>
               <button type="button" disabled={deshabilitarFecha} onClick={irAlMesActual} className={btnSecundario}>Hoy</button>
-              {listo && !mesFuera && <DescargarMatriz modelo={matrizAsistencia(inicioMes.slice(0,7),seccionId,estudiantesActivos,bloqueos)}
+              {listo && !mesFuera && seccionId && userId && <DescargarMatriz modelo={async () => matrizAsistencia(inicioMes.slice(0,7),seccionId,await leerListaParaMatriz(supabase,seccionId,userId),bloqueos)}
                 nombre={'plantilla_asistencia_'+inicioMes.slice(0,7)} className={btnSecundario} disabled={ocupada}>Descargar matriz Excel</DescargarMatriz>}
-              <input type="file" accept={EXTENSIONES_MATRIZ} ref={archivoCsvRef} onChange={importarAsistenciaCSV} className="hidden" />
-              <button type="button" disabled={!editable} onClick={() => archivoCsvRef.current?.click()} className={btnSecundario}>Importar Excel o CSV</button>
+              <input type="file" accept={EXTENSION_MATRIZ_IDENTIFICADA} ref={archivoCsvRef} onChange={importarAsistenciaCSV} className="hidden" />
+              <button type="button" disabled={!editable} onClick={() => archivoCsvRef.current?.click()} className={btnSecundario}>Importar Excel</button>
             </div>
             <p className="mt-3 text-sm font-medium text-slate-700">{totalDiasLaborables} días laborables · P: Presente · A: Ausente · E: Excusa · T: Tardanza</p>
           </section>

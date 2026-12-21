@@ -4,20 +4,12 @@ import { useEffect, useRef, useState } from 'react'
 import { asignaturasDeSeccion, resolverAsignaturaDeCelda, type AsignaturaNotas } from '../../../lib/asignaturas-notas'
 import { anoEscolarCerrado } from '../../../lib/ano-escolar'
 import { supabase } from '../../../lib/supabase'
-import { EXTENSIONES_MATRIZ, gradoConRecuperacion, leerMatriz, matrizNotas, notaAdmiteRecuperacion } from '../../../lib/matriz-excel'
+import { EXTENSION_MATRIZ_IDENTIFICADA, gradoConRecuperacion, leerListaParaMatriz, leerMatriz, matrizNotas, notaAdmiteRecuperacion, resolverFilasMatriz } from '../../../lib/matriz-excel'
 import DescargarMatriz from '../descargar-matriz'
-import { CsvRow, getCsvValue } from '../../../lib/csv'
+import type { CsvRow } from '../../../lib/csv'
 import { claveNota, guardarNotasSeguras, leerNotasSeguras, valorNota, type CambioNota, type CeldaNota } from '../../../lib/notas-seguras'
 
 type Periodo = 'P1' | 'P2' | 'P3' | 'P4'
-
-type Estudiante = {
-  id: string
-  numero_orden: number
-  sigerd_id?: string | null
-  nombre_completo: string
-  estado?: string | null
-}
 
 type VistaPrevia = {
   estudiante: string
@@ -32,6 +24,7 @@ const periodos: Periodo[] = ['P1', 'P2', 'P3', 'P4']
 const competencias = ['C1', 'C1_RP', 'C2', 'C2_RP', 'C3', 'C3_RP']
 const etiquetaCompetencia = (competencia: string) => competencia.replace(/_RP$/, ' · Recuperación')
 const columnasIdentidad = [
+  'eline_estudiante_id',
   'numero_orden',
   'numero_de_orden',
   'no_orden',
@@ -65,6 +58,7 @@ export default function CalificacionesMasivas() {
   const [guardando, setGuardando] = useState(false)
   const [importando, setImportando] = useState(false)
   const operacionActiva = useRef(false)
+  const filasPendientes = useRef<CsvRow[]>([])
   const [mensaje, setMensaje] = useState({ texto: '', tipo: '' })
   const [periodo, setPeriodo] = useState<Periodo>('P1')
   const [seccionId, setSeccionId] = useState<string | null>(null)
@@ -72,17 +66,14 @@ export default function CalificacionesMasivas() {
   const [infoSeccion, setInfoSeccion] = useState<{ grado: string; identificador: string; tanda: string | null; ano_escolar: string | null } | null>(null)
   const anoCerrado = anoEscolarCerrado(infoSeccion?.ano_escolar)
   const soloLectura = anoCerrado || !infoSeccion?.ano_escolar
-  const [estudiantes, setEstudiantes] = useState<Estudiante[]>([])
   const [asignaturas, setAsignaturas] = useState<AsignaturaNotas[]>([])
   const [notasPendientes, setNotasPendientes] = useState<CambioNota[]>([])
   const [vistaPrevia, setVistaPrevia] = useState<VistaPrevia[]>([])
   const [resumen, setResumen] = useState({
     aplicadas: 0,
     celdasVacias: 0,
-    sinEstudiante: 0,
     columnaInvalida: 0,
     notaInvalida: 0,
-    retirados: 0,
     iguales: 0,
   })
 
@@ -106,11 +97,9 @@ export default function CalificacionesMasivas() {
 
       const [
         { data: secData, error: errorSeccion },
-        { data: listaEstudiantes, error: errorEstudiantes },
         { data: listaAsignaturas, error: errorAsignaturas },
       ] = await Promise.all([
         supabase.from('secciones').select('*').eq('id', secId).eq('user_id', session.user.id).single(),
-        supabase.from('estudiantes').select('id, numero_orden, sigerd_id, nombre_completo, estado').eq('seccion_id', secId).eq('user_id', session.user.id).order('numero_orden', { ascending: true }),
         supabase.from('asignaturas').select('id, nombre').order('nombre', { ascending: true }),
       ])
 
@@ -119,12 +108,11 @@ export default function CalificacionesMasivas() {
         return
       }
 
-      if (errorEstudiantes || errorAsignaturas) {
+      if (errorAsignaturas) {
         setMensaje({ texto: 'No se pudieron cargar estudiantes o asignaturas. No se puede importar la matriz.', tipo: 'error' })
         return
       }
       setInfoSeccion(secData)
-      setEstudiantes((listaEstudiantes || []) as Estudiante[])
       setAsignaturas(asignaturasDeSeccion(listaAsignaturas ?? [], secData))
     } catch {
       setMensaje({ texto: 'Error al cargar la carga masiva de calificaciones.', tipo: 'error' })
@@ -148,9 +136,10 @@ export default function CalificacionesMasivas() {
   }, [notasPendientes.length])
 
   const limpiarImportacion = () => {
+    filasPendientes.current = []
     setNotasPendientes([])
     setVistaPrevia([])
-    setResumen({ aplicadas: 0, celdasVacias: 0, sinEstudiante: 0, columnaInvalida: 0, notaInvalida: 0, retirados: 0, iguales: 0 })
+    setResumen({ aplicadas: 0, celdasVacias: 0, columnaInvalida: 0, notaInvalida: 0, iguales: 0 })
   }
 
   const buscarAsignatura = (alias: string) =>
@@ -164,43 +153,21 @@ export default function CalificacionesMasivas() {
     operacionActiva.current = true
     setImportando(true)
     try {
-      const esExcel = /\.xlsx$/i.test(file.name)
+      limpiarImportacion()
       const filas = await leerMatriz(file,{tipo:'notas',seccion:seccionId,alcance:periodo})
-      const estudiantesPorNumero = new Map(estudiantes.map(est => [Number(est.numero_orden), est]))
-      const estudiantesPorSigerd = new Map(
-        estudiantes
-          .filter(est => est.sigerd_id)
-          .map(est => [String(est.sigerd_id).trim(), est])
-      )
+      const lista = await leerListaParaMatriz(supabase, seccionId, userId)
+      const vinculadas = resolverFilasMatriz(filas, lista, 'notas')
       const candidatas = new Map<string, { celda: CeldaNota; asignatura: AsignaturaNotas; nota: number; vista: VistaPrevia }>()
       const asignaturasSet = new Set<string>()
       const nuevoResumen = {
         aplicadas: 0,
         celdasVacias: 0,
-        sinEstudiante: 0,
         columnaInvalida: 0,
         notaInvalida: 0,
-        retirados: 0,
         iguales: 0,
       }
 
-      filas.forEach((row: CsvRow) => {
-        const numero = getCsvValue(row, ['numero_orden', 'numero_de_orden', 'no_orden', 'no_lista', 'numero_lista', 'numero', 'orden']).trim()
-        const sigerd = getCsvValue(row, ['sigerd_id', 'id_sigerd', 'sigerd']).trim()
-        const porNumero = numero ? estudiantesPorNumero.get(Number(numero)) : undefined
-        const porSigerd = sigerd ? estudiantesPorSigerd.get(sigerd) : undefined
-        const estudiante = sigerd ? porSigerd : porNumero
-
-        if (!estudiante || (sigerd && numero && estudiante.id !== porNumero?.id)) {
-          nuevoResumen.sinEstudiante++
-          return
-        }
-
-        if ((estudiante.estado ?? '').trim().toLowerCase() === 'retirado') {
-          nuevoResumen.retirados++
-          return
-        }
-
+      vinculadas.forEach(({fila: row, alumno: estudiante}) => {
         Object.entries(row).forEach(([columna, valor]) => {
           if (columnasIdentidad.includes(columna)) return
 
@@ -232,8 +199,8 @@ export default function CalificacionesMasivas() {
           const clave = claveNota(celda)
           if (candidatas.has(clave)) throw new Error('El archivo incluye una nota repetida para el mismo estudiante, asignatura y competencia.')
           candidatas.set(clave, { celda, asignatura, nota, vista: {
-            estudiante: estudiante.nombre_completo,
-            numero: estudiante.numero_orden,
+            estudiante: estudiante.nombre_completo ?? 'Estudiante',
+            numero: Number(estudiante.numero_orden),
             asignatura: asignatura.nombre,
             competencia: datosColumna.competencia,
             nota,
@@ -247,7 +214,7 @@ export default function CalificacionesMasivas() {
       if (candidatas.size) {
         const base = await leerNotasSeguras(supabase, seccionId, userId, infoSeccion.ano_escolar, { asignaturas: Array.from(asignaturasSet), periodo })
         for (const { celda, asignatura, nota, vista } of candidatas.values()) {
-          if (esExcel && celda.competencia.endsWith('_RP')) {
+          if (celda.competencia.endsWith('_RP')) {
             const ordinaria = { ...celda, competencia: celda.competencia.slice(0, -3) }
             const ordinariaId = resolverAsignaturaDeCelda(asignatura, id =>
               base.has(claveNota({ ...ordinaria, asignatura_id: id })))
@@ -268,6 +235,7 @@ export default function CalificacionesMasivas() {
       }
 
       nuevoResumen.aplicadas = nuevas.length
+      filasPendientes.current = filas
       setNotasPendientes(nuevas)
       setVistaPrevia(nuevaVista)
       setResumen(nuevoResumen)
@@ -292,6 +260,9 @@ export default function CalificacionesMasivas() {
     setGuardando(true)
     setMensaje({ texto: 'Guardando los cambios de la matriz…', tipo: 'info' })
     try {
+      const { data: { session }, error: sesionError } = await supabase.auth.getSession()
+      if (sesionError || !userId || session?.user.id !== userId) throw new Error('La sesión cambió o venció. No se guardó ningún cambio.')
+      resolverFilasMatriz(filasPendientes.current, await leerListaParaMatriz(supabase, seccionId, userId), 'notas')
       await guardarNotasSeguras(supabase, seccionId, infoSeccion.ano_escolar, notasPendientes)
       setMensaje({ texto: `Cambios guardados: ${notasPendientes.length} notas de ${periodo}. Las demás se conservaron.`, tipo: 'exito' })
       limpiarImportacion()
@@ -305,15 +276,15 @@ export default function CalificacionesMasivas() {
 
   if (cargando) return <div className="p-10 text-center text-sm font-medium text-slate-500">Cargando carga masiva...</div>
   if (!seccionId) return <div className="p-10 text-center text-sm font-semibold text-slate-500">Selecciona una sección en el Panel de Control.</div>
-  const plantilla = asignaturas.length && seccionId && infoSeccion ? matrizNotas(asignaturas,seccionId,periodo,infoSeccion.grado,estudiantes) : null
+  const plantilla = asignaturas.length && seccionId && infoSeccion && userId
+    ? async () => matrizNotas(asignaturas, seccionId, periodo, infoSeccion.grado, await leerListaParaMatriz(supabase, seccionId, userId))
+    : null
 
   const resumenItems = [
     ['Notas listas', resumen.aplicadas, 'text-slate-950'],
     ['Vacías', resumen.celdasVacias, 'text-slate-700'],
-    ['Sin estudiante', resumen.sinEstudiante, 'text-amber-700'],
     ['Columnas inválidas', resumen.columnaInvalida, 'text-red-700'],
     ['Notas inválidas', resumen.notaInvalida, 'text-red-700'],
-    ['Retirados', resumen.retirados, 'text-slate-700'],
     ['Sin cambios', resumen.iguales, 'text-slate-700'],
   ] as const
 
@@ -351,14 +322,14 @@ export default function CalificacionesMasivas() {
               >
                 Descargar plantilla Excel
               </DescargarMatriz>}
-              <input type="file" accept={EXTENSIONES_MATRIZ} ref={archivoCsvRef} onChange={importarCSV} className="hidden" />
+              <input type="file" accept={EXTENSION_MATRIZ_IDENTIFICADA} ref={archivoCsvRef} onChange={importarCSV} className="hidden" />
               <button
                 disabled={soloLectura || guardando || importando} onClick={() => {
                   if (!notasPendientes.length || window.confirm('¿Importar otro archivo y reemplazar la vista previa?')) archivoCsvRef.current?.click()
                 }}
                 className="h-10 rounded-md bg-slate-900 px-4 text-sm font-semibold text-white transition hover:bg-slate-700"
               >
-                {importando ? 'Leyendo archivo…' : 'Elegir Excel o CSV'}
+                {importando ? 'Leyendo archivo…' : 'Elegir Excel'}
               </button>
             </div>
           </div>
@@ -433,7 +404,7 @@ export default function CalificacionesMasivas() {
           <aside className="rounded-lg border border-slate-200 bg-white p-5 shadow-sm">
             <h2 className="text-sm font-semibold text-slate-950">Columnas admitidas</h2>
             <div className="mt-4 space-y-3 text-sm text-slate-600">
-              <p>Identidad: <span className="font-mono text-xs text-slate-800">numero_orden, sigerd_id</span></p>
+              <p>Conserva el número, el nombre y la columna oculta de cada estudiante.</p>
               <p>Notas: <span className="font-mono text-xs text-slate-800">lengua_c1, matematica_c2, sociales_c3_rp</span></p>
               <p>El período activo se aplica a todo el archivo importado.</p>
             </div>

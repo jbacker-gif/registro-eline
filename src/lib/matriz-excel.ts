@@ -1,23 +1,62 @@
+import type { SupabaseClient } from '@supabase/supabase-js'
 import type { Cell, Worksheet } from 'exceljs'
 import type { AsignaturaNotas } from './asignaturas-notas'
 import { readCsvFile, type CsvRow } from './csv'
 import { diasDePlantilla } from './plantillas-docente'
 
 export const EXTENSIONES_MATRIZ = '.xlsx,.csv'
+export const EXTENSION_MATRIZ_IDENTIFICADA = '.xlsx'
 const MIME = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
 const TAMANO_MAX = 4 * 1024 * 1024
 const MAX_FILAS = 1000
 const MAX_COLUMNAS = 96
 const FILA_CLAVES = 4
 export type ContextoMatriz = { tipo: 'notas' | 'asistencia' | 'estudiantes'; seccion?: string | null; alcance?: string }
-type AlumnoMatriz = { numero_orden: number | null; nombre_completo: string | null; estado?: string | null; sigerd_id?: string | null }
-type Columna = { clave: string; nombre: string; ancho?: number; formato?: 'nota' | 'asistencia' | 'texto'; grupo?: number }
+type AlumnoMatriz = { id?: string; numero_orden: number | null; nombre_completo: string | null; estado?: string | null; sigerd_id?: string | null }
+type Columna = { clave: string; nombre: string; ancho?: number; formato?: 'nota' | 'asistencia' | 'texto'; grupo?: number; oculta?: boolean }
 type ModeloMatriz = { contexto: ContextoMatriz; titulo: string; instrucciones: string[]; columnas: Columna[]; filas: (string | number)[][] }
 
 const orden: Columna = { clave: 'numero_orden', nombre: 'N.º de orden', ancho: 13 }
 const nombreAlumno: Columna = { clave: 'nombre_completo', nombre: 'Estudiante', ancho: 36 }
 const activos = (alumnos: readonly AlumnoMatriz[]) => alumnos.filter(a => a.estado?.trim().toLowerCase() !== 'retirado' && Number.isSafeInteger(a.numero_orden) && Number(a.numero_orden)>0)
 const sigerd: Columna = { clave: 'sigerd_id', nombre: 'ID SIGERD', ancho: 20, formato: 'texto' }
+
+const identidad: Columna = { clave: 'eline_estudiante_id', nombre: 'ID interno ELINE', formato: 'texto', oculta: true }
+export const ERROR_IDENTIDAD_MATRIZ =
+  'La plantilla no coincide con la lista actual de estudiantes. No se aplicó ningún cambio. Descarga una plantilla nueva de esta sección y copia solo los valores, cotejando cada estudiante.'
+type AlumnoIdentificado = AlumnoMatriz & { id: string; estado: string | null }
+
+export async function leerListaParaMatriz(client: SupabaseClient, seccion: string, docente: string): Promise<AlumnoIdentificado[]> {
+  const { data, error } = await client.from('estudiantes').select('id,numero_orden,nombre_completo,estado,sigerd_id')
+    .eq('seccion_id', seccion).eq('user_id', docente).order('numero_orden').order('id').range(0, 999)
+  if (error || !data || data.length >= 1000) throw new Error('No se pudo verificar toda la lista de estudiantes. No se aplicó ningún cambio. Intenta de nuevo.')
+  return data
+}
+
+const normalizarNombre = (v: string | null | undefined) => (v ?? '').normalize('NFC').trim().replace(/\s+/g,' ').toLocaleLowerCase('es')
+
+export function resolverFilasMatriz<T extends AlumnoIdentificado>(filas: readonly CsvRow[], alumnos: readonly T[], tipo: 'notas' | 'asistencia') {
+  const porId = new Map<string,T>(), porSigerd = new Map<string,T|null>(), porOrden = new Map<number,T|null>()
+  for (const alumno of alumnos) {
+    if (!alumno.id || porId.has(alumno.id)) throw new Error(ERROR_IDENTIDAD_MATRIZ)
+    porId.set(alumno.id, alumno)
+    const sigerd = alumno.sigerd_id?.trim(), n = Number(alumno.numero_orden)
+    if (sigerd) porSigerd.set(sigerd, porSigerd.has(sigerd) ? null : alumno)
+    if (Number.isSafeInteger(n) && n > 0) porOrden.set(n, porOrden.has(n) ? null : alumno)
+  }
+  const vistos = new Set<string>()
+  return filas.map(fila => {
+    const id = fila[identidad.clave], sigerd = fila.sigerd_id, orden = Number(fila.numero_orden)
+    // Plantillas anteriores de notas solo cuando el SIGERD único y la lista vigente confirman la identidad.
+    const alumno = id ? porId.get(id) : tipo === 'notas' && sigerd ? porSigerd.get(sigerd) : null
+    if (!alumno || vistos.has(alumno.id) || porOrden.get(orden)?.id !== alumno.id ||
+        alumno.estado?.trim().toLowerCase() === 'retirado' ||
+        normalizarNombre(fila.nombre_completo) !== normalizarNombre(alumno.nombre_completo) ||
+        (sigerd && porSigerd.get(sigerd)?.id !== alumno.id)) throw new Error(ERROR_IDENTIDAD_MATRIZ)
+    vistos.add(alumno.id)
+    return { fila, alumno }
+  })
+}
 
 export const gradoConRecuperacion = (grado: string) => Boolean(grado.trim()) && !['1ro', '2do'].includes(grado.trim().toLowerCase())
 export const notaAdmiteRecuperacion = (nota: number | null) => nota !== null && Number.isFinite(nota) && nota >= 0 && nota < 65
@@ -30,6 +69,7 @@ export function matrizNotas(asignaturas: readonly AsignaturaNotas[], seccion: st
       'Una fila por estudiante. Escribe notas entre 0 y 100 en las columnas de competencia.',
       'Las celdas vacías no reemplazan las notas. Usa 0 si la calificación es cero.',
       ...(incluyeRecuperacion ? ['Llena Recuperación solo si la nota ordinaria de esa competencia es menor de 65, en el archivo o ya registrada en ELINE.'] : []),
+      'Conserva el número, el nombre y las columnas ocultas; pega solo los valores de calificaciones.',
       'Importa en Importar notas (Excel), en la misma sección y período. Revisa y confirma antes de guardar.',
     ],
     columnas: [orden, nombreAlumno, sigerd, ...asignaturas.flatMap((a, grupo) => ['c1','c2','c3'].flatMap(c => {
@@ -37,19 +77,20 @@ export function matrizNotas(asignaturas: readonly AsignaturaNotas[], seccion: st
       return incluyeRecuperacion
         ? [nota, { ...nota, clave: nota.clave + '_rp', nombre: nota.nombre + ' · Recuperación', ancho: 26 }]
         : [nota]
-    }))],
-    filas: activos(alumnos).map(a => [Number(a.numero_orden), a.nombre_completo ?? '', a.sigerd_id ?? '']),
+    })), identidad],
+    filas: activos(alumnos).map(a => [Number(a.numero_orden), a.nombre_completo ?? '', a.sigerd_id ?? '', ...Array(asignaturas.length * (incluyeRecuperacion ? 6 : 3)).fill(''), a.id ?? '']),
   }
 }
 
 export function matrizAsistencia(mes: string, seccion?: string | null, alumnos: readonly AlumnoMatriz[] = [], excluir: readonly string[] = []): ModeloMatriz {
+  const dias = diasDePlantilla(mes).filter(d => !excluir.includes(d))
   return {
     contexto: { tipo: 'asistencia', seccion, alcance: mes }, titulo: 'ELINE | Asistencia · ' + mes,
-    instrucciones: ['Una fila por estudiante y una columna por día. P: Presente · A: Ausente · E: Excusa · T: Tardanza.', 'Las celdas vacías no cambian las marcas existentes.', 'Importa en la vista mensual del mismo mes. Revisa los cambios antes de guardarlos.'],
-    columnas: [orden, nombreAlumno, ...diasDePlantilla(mes).filter(d => !excluir.includes(d)).map(fecha => ({
+    instrucciones: ['Una fila por estudiante y una columna por día. P: Presente · A: Ausente · E: Excusa · T: Tardanza.', 'Las celdas vacías no cambian las marcas existentes; conserva los nombres, números y columnas ocultas.', 'Importa en la vista mensual del mismo mes. Revisa los cambios antes de guardarlos.'],
+    columnas: [orden, nombreAlumno, ...dias.map(fecha => ({
       clave: fecha, nombre: fecha.slice(8) + '/' + fecha.slice(5,7), ancho: 11, formato: 'asistencia' as const,
-    }))],
-    filas: activos(alumnos).map(a => [Number(a.numero_orden), a.nombre_completo ?? '']),
+    })), identidad],
+    filas: activos(alumnos).map(a => [Number(a.numero_orden), a.nombre_completo ?? '', ...Array(dias.length).fill(''), a.id ?? '']),
   }
 }
 
@@ -88,7 +129,7 @@ export async function crearMatrizExcel(modelo: ModeloMatriz): Promise<Uint8Array
   const meta = libro.addWorksheet('ELINE')
   meta.state = 'veryHidden'
   meta.addRows([['ELINE-MATRIZ-1'],[modelo.contexto.tipo],[modelo.contexto.seccion ?? ''],[modelo.contexto.alcance ?? '']])
-  hoja.columns = modelo.columnas.map(c => ({ width:c.ancho ?? 16 }))
+  hoja.columns = modelo.columnas.map(c => ({ width:c.ancho ?? 16, hidden:c.oculta ?? false }))
   hoja.getCell('A1').value = modelo.titulo
   hoja.mergeCells(1,1,1,Math.min(4,modelo.columnas.length))
   hoja.getCell('A1').font = {name:'Calibri',size:18,bold:true,color:{argb:'FF123A32'}}
@@ -147,6 +188,7 @@ function verificarContexto(meta: Worksheet | undefined, esperado: ContextoMatriz
   if(!meta || meta.getCell('A1').value!=='ELINE-MATRIZ-1') throw new Error('Usa una plantilla Excel descargada desde ELINE.')
   if(meta.getCell('A2').value!==esperado.tipo) throw new Error('Esta plantilla corresponde a otro módulo.')
   const sec=meta.getCell('A3').value, alcance=meta.getCell('A4').value
+  if (esperado.tipo !== 'estudiantes' && (!sec || !esperado.seccion)) throw new Error('Descarga una plantilla nueva de esta sección desde ELINE.')
   if(sec && sec!==esperado.seccion) throw new Error('La plantilla corresponde a otra sección.')
   if(esperado.alcance && alcance!==esperado.alcance) throw new Error('La plantilla corresponde a otro '+(esperado.tipo==='notas'?'período.':'mes.'))
 }
@@ -174,8 +216,8 @@ function verificarContenedor(buffer: ArrayBuffer) {
 
 export async function leerMatriz(file: File, contexto: ContextoMatriz): Promise<CsvRow[]> {
   if(file.size>TAMANO_MAX) throw new Error('El archivo supera el límite de 4 MB.')
-  if (/\.csv$/i.test(file.name)) return readCsvFile(file)
-  if (!/\.xlsx$/i.test(file.name)) throw new Error('Selecciona un archivo Excel .xlsx o un CSV anterior.')
+  if (/\.csv$/i.test(file.name) && contexto.tipo === 'estudiantes') return readCsvFile(file)
+  if (!/\.xlsx$/i.test(file.name)) throw new Error(contexto.tipo === 'estudiantes' ? 'Selecciona un Excel .xlsx o un CSV.' : 'Usa el Excel .xlsx descargado de esta sección para confirmar la identidad de los estudiantes.')
   const buffer=await file.arrayBuffer()
   verificarContenedor(buffer)
   const Excel=await obtenerExcel()
