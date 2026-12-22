@@ -8,19 +8,7 @@ import { supabase } from '../../lib/supabase'
 import Image from 'next/image'
 import { NombreDocente } from './nombre-docente'
 
-const menuItems = [
-  { label: 'Inicio', ruta: '/dashboard', clave: 'dashboard', requiereSeccion: false, icono: 'home' },
-  { label: 'Asistencia', ruta: '/dashboard/asistencia', clave: 'asistencia', requiereSeccion: true, icono: 'calendar' },
-  { label: 'Estudiantes', ruta: '/dashboard/estudiantes', clave: 'estudiantes', requiereSeccion: true, icono: 'users' },
-  { label: 'Digitar notas', ruta: '/dashboard/calificaciones', clave: 'calificaciones', requiereSeccion: true, icono: 'file' },
-  { label: 'Importar notas (Excel)', ruta: '/dashboard/calificaciones-masivas', clave: 'calificaciones-masivas', requiereSeccion: true, icono: 'upload' },
-  { label: 'Resumen', ruta: '/dashboard/resumen', clave: 'resumen', requiereSeccion: true, icono: 'report' },
-  { label: 'Boletines', ruta: '/dashboard/boletines', clave: 'boletines', requiereSeccion: true, icono: 'file' },
-  { label: 'Plantillas', ruta: '/dashboard/plantillas', clave: 'plantillas', requiereSeccion: false, icono: 'download' },
-  { label: 'Secciones', ruta: '/dashboard/secciones', clave: 'secciones', requiereSeccion: false, icono: 'layers' },
-  { label: 'Configuración IA', ruta: '/dashboard/configuracion-ia', clave: 'configuracion-ia', requiereSeccion: false, icono: 'sparkles' },
-  { label: 'Perfil', ruta: '/dashboard/perfil', clave: 'perfil', requiereSeccion: false, icono: 'user' },
-]
+import { menuItems } from './navegacion-docente'
 
 function Icono({ tipo }: { tipo: string }) {
   if (tipo === 'home') return <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M3 10.5 12 3l9 7.5M5.25 9.75V21h13.5V9.75" />
@@ -160,7 +148,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
 
   return (
     <div className="eline-shell flex h-dvh min-h-0 flex-col overflow-hidden bg-slate-50 text-slate-900 xl:flex-row print:block print:h-auto print:overflow-visible print:bg-white">
-      <header className="eline-header z-30 flex min-h-14 shrink-0 items-center justify-between gap-3 border-b border-slate-200 bg-white px-4 xl:hidden print:hidden">
+      {pathname !== '/dashboard' && <header className="eline-header z-30 flex min-h-14 shrink-0 items-center justify-between gap-3 border-b border-slate-200 bg-white px-4 xl:hidden print:hidden">
         <div className="flex min-w-0 items-center gap-2">
           <Image src="/eline-panel/eline.webp" alt="" width={26} height={26} className="rounded-md object-contain" />
           <span className="eline-brand text-sm font-bold">ELINE</span>
@@ -173,7 +161,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
           </svg>
           Menú
         </button>
-      </header>
+      </header>}
 
       <dialog id="menu-docente-movil" ref={menuMovil} onClose={() => setMenuAbierto(false)}
         aria-label="Menú docente" onClick={event => { if (event.target === event.currentTarget) cerrarMenu() }}
