@@ -46,7 +46,7 @@ function dbResult(role, table, op, data, filters) {
     if (filters.user_id !== teacher || filters.estudiante_id !== student || filters.ano_escolar !== schoolYear) return []
     return current.grades
   }
-  if (table === 'asignaturas' && role === 'admin' && op === 'select') return [{ id: 'lengua', nombre: 'Lengua Española' }]
+  if (table === 'asignaturas' && role === 'admin' && op === 'select') return current.catalogo ?? [{ id: 'lengua', nombre: 'Lengua Española' }]
   if (table === 'asistencia' && role === 'docente' && op === 'select') return [{ fecha: '2026-09-02', estado: 'P' }]
   if (table === 'boletin_observaciones' && role === 'docente') {
     if (op === 'select') return current.existing
@@ -186,3 +186,65 @@ for (const [name, overrides, options, status, code] of [
     assert.equal(s.usage.length, 0)
   })
 }
+
+function notas(periodo, asignatura_id, valores) {
+  return valores.map((nota, index) => ({ asignatura_id, periodo, competencia: 'C' + (index + 1), nota }))
+}
+
+async function comprobarComparacion({ actual, anterior, comparacion, catalogo, adicionales = [], periodo = 'P3' }) {
+  const s = scenario({ grades: [...actual, ...anterior, ...adicionales], catalogo, asistencia: [] })
+  const result = await request({ fields: { periodo } })
+  assert.equal(result.status, 200, JSON.stringify(result.body))
+  assert.equal(s.outbound.length, 1)
+  const evidencia = JSON.parse(s.outbound[0].input.split('\n').at(-1))
+  assert.deepEqual(evidencia.periodo_anterior, comparacion)
+  assert.deepEqual(s.saved[0].datos_fuente.periodo_anterior, comparacion)
+  assert.equal(s.saved[0].estado, 'sugerida')
+  return evidencia
+}
+
+test('cruce de materias entre P2 y P3: no envía el falso descenso de 42.4 puntos', async () => {
+  const evidencia = await comprobarComparacion({
+    actual: [...notas('P3', 'lengua', [90, null, null]), ...notas('P3', 'mat-id', [0, 58, null])],
+    anterior: notas('P2', 'lengua', [92, 89, 94]),
+    comparacion: { periodo: 'P2', comparable: false },
+    catalogo: [{ id: 'lengua', nombre: 'Lengua Española' }, { id: 'mat-id', nombre: 'Matemática' }],
+  })
+  const { competencias } = evidencia.calificaciones.materias.find(materia => materia.asignatura === 'Matemática')
+  assert.deepEqual(competencias.map(c => c.efectiva), [0, 58, null])
+  assert.ok(!JSON.stringify(evidencia).includes('mat-id'))
+})
+
+test('mismos nombres de asignatura no sustituyen sus identificadores', async () => {
+  await comprobarComparacion({
+    actual: notas('P3', 'lengua-nueva', [89, 87, 90]),
+    anterior: notas('P2', 'lengua-previa', [80, 78, 81]),
+    comparacion: { periodo: 'P2', comparable: false },
+    catalogo: [{ id: 'lengua-nueva', nombre: 'Lengua Española' }, { id: 'lengua-previa', nombre: 'Lengua Española' }],
+  })
+})
+
+test('misma asignatura y misma cantidad no bastan si cambiaron las competencias registradas', async () => {
+  await comprobarComparacion({
+    actual: [...notas('P3', 'lengua', [90, null, 89]), ...notas('P3', 'mat', [75])],
+    anterior: [...notas('P2', 'lengua', [92, 89, null]), ...notas('P2', 'mat', [75])],
+    comparacion: { periodo: 'P2', comparable: false },
+  })
+})
+
+test('pares idénticos, en otro orden, conservan la variación válida y usan el cero y la recuperación', async () => {
+  await comprobarComparacion({
+    actual: notas('P3', 'lengua', [0, 80, 50]).reverse(),
+    anterior: notas('P2', 'lengua', [0, 70, 54]),
+    adicionales: [{ periodo: 'P3', asignatura_id: 'lengua', competencia: 'C3_RP', nota: 71 }],
+    comparacion: { periodo: 'P2', comparable: true, promedio_general: 41.3, variacion_promedio: 9 },
+  })
+})
+
+test('sin notas anteriores: no envía una comparación', async () => {
+  await comprobarComparacion({
+    actual: notas('P3', 'lengua', [81, 77, 73]),
+    anterior: notas('P2', 'lengua', [null, null, null]),
+    comparacion: null,
+  })
+})

@@ -76,10 +76,13 @@ function resumenNotas(
     else item.competencias[base].nota = valor
   }
 
-  const materias = Array.from(porMateria.values()).map((materia) => {
+  // Las claves de comparación son internas: la evidencia enviada no incluye IDs.
+  const notasComparables = new Map<string, number>()
+  const materias = Array.from(porMateria.entries()).map(([asignaturaId, materia]) => {
     const competencias = ['C1', 'C2', 'C3'].map((comp) => {
       const registro = materia.competencias[comp] || { nota: null, recuperacion: null, efectiva: null }
       registro.efectiva = registro.recuperacion ?? registro.nota
+      if (registro.efectiva !== null) notasComparables.set(JSON.stringify([asignaturaId, comp]), registro.efectiva)
       return { competencia: comp, ...registro }
     })
     const valores = competencias.map((c) => c.efectiva).filter((v): v is number => typeof v === 'number')
@@ -90,12 +93,35 @@ function resumenNotas(
     }
   })
 
-  const todos = materias.flatMap((m) => m.competencias.map((c) => c.efectiva)).filter((v): v is number => typeof v === 'number')
-
+  const todos = [...notasComparables.values()]
   return {
-    materias,
-    cantidad_calificaciones: todos.length,
-    promedio_general: todos.length ? Math.round((todos.reduce((a, b) => a + b, 0) / todos.length) * 10) / 10 : null,
+    notasComparables,
+    resumen: {
+      materias,
+      cantidad_calificaciones: todos.length,
+      promedio_general: todos.length ? Math.round((todos.reduce((a, b) => a + b, 0) / todos.length) * 10) / 10 : null,
+    },
+  }
+}
+
+function compararPeriodos(
+  periodo: Periodo,
+  actual: ReturnType<typeof resumenNotas>,
+  anterior: ReturnType<typeof resumenNotas>,
+) {
+  const vigentes = actual.notasComparables
+  const previas = anterior.notasComparables
+  if (!previas.size) return null
+  // No inferir una tendencia global usando un subconjunto de competencias.
+  if (vigentes.size < 3 || vigentes.size !== previas.size || [...vigentes.keys()].some((clave) => !previas.has(clave))) {
+    return { periodo, comparable: false }
+  }
+  const diferencia = [...vigentes.entries()].reduce((suma, [clave, nota]) => suma + (nota - previas.get(clave)!), 0)
+  return {
+    periodo,
+    comparable: true,
+    promedio_general: anterior.resumen.promedio_general,
+    variacion_promedio: Math.round((diferencia / vigentes.size) * 10) / 10,
   }
 }
 
@@ -106,9 +132,9 @@ const INSTRUCCIONES_PEDAGOGICAS = [
   'No decidas aprobación o reprobación, no cambies notas y no atribuyas causas a las calificaciones.',
   'No menciones nombres propios ni que eres una inteligencia artificial; usa expresiones como “el/la estudiante”.',
   'La observación debe ser profesional, respetuosa, clara y útil para el docente.',
-  'Incluye una fortaleza observable, un aspecto que requiere apoyo y una recomendación pedagógica concreta.',
+  'Incluye una fortaleza o un aspecto que requiere apoyo solo si la evidencia lo respalda, y una recomendación pedagógica concreta.',
   'Usa la asistencia solo cuando los datos registrados aporten contexto relevante.',
-  'Evita repetir una lista de calificaciones exactas; sintetiza tendencias.',
+  'Describe avances o retrocesos entre períodos solo si periodo_anterior.comparable es true. Si no es comparable, céntrate en el período actual. Evita repetir una lista de calificaciones exactas.',
 ].join(' ')
 
 const NOMBRES_PROVEEDOR: Record<Proveedor, string> = {
@@ -501,7 +527,7 @@ Deno.serve(async (req: Request) => {
     }
 
     const actual = resumenNotas(notas || [], asignaturas, periodo)
-    if (actual.cantidad_calificaciones < 3) {
+    if (actual.resumen.cantidad_calificaciones < 3) {
       return json({
         error: 'No hay calificaciones suficientes registradas en este período para generar una observación responsable.',
         codigo: 'EVIDENCIA_INSUFICIENTE',
@@ -526,19 +552,13 @@ Deno.serve(async (req: Request) => {
       if (estado in asistenciaPeriodo) asistenciaPeriodo[estado as keyof typeof asistenciaPeriodo] += 1
     }
 
-    const variacion = anterior && anterior.promedio_general !== null && actual.promedio_general !== null
-      ? Math.round((actual.promedio_general - anterior.promedio_general) * 10) / 10
-      : null
-
     const evidencia = {
       periodo,
       grado: seccion.grado,
       nivel: seccion.nivel,
       ano_escolar: seccion.ano_escolar,
-      calificaciones: actual,
-      periodo_anterior: anteriorPeriodo && anterior?.cantidad_calificaciones
-        ? { periodo: anteriorPeriodo, promedio_general: anterior.promedio_general, variacion_promedio: variacion }
-        : null,
+      calificaciones: actual.resumen,
+      periodo_anterior: anteriorPeriodo && anterior ? compararPeriodos(anteriorPeriodo, actual, anterior) : null,
       asistencia: {
         presentes: asistenciaPeriodo.P,
         ausencias: asistenciaPeriodo.A,
