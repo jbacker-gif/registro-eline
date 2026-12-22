@@ -107,7 +107,7 @@ export default function Dashboard() {
         </Link>
       </div>
     </div>
-    <dialog ref={dialogo} aria-labelledby="inicio-panel-titulo" className="fixed inset-0 m-auto max-h-[min(80dvh,40rem)] w-[92vw] max-w-lg overflow-auto rounded-2xl border border-slate-200 bg-white p-4 text-slate-900 shadow-xl backdrop:bg-slate-950/45 print:hidden">
+    <dialog ref={dialogo} onKeyDown={event => { if (event.key === 'Escape') { event.preventDefault(); cerrarPanel() } }} aria-labelledby="inicio-panel-titulo" className="fixed inset-0 m-auto max-h-[min(80dvh,40rem)] w-[92vw] max-w-lg overflow-auto rounded-2xl border border-slate-200 bg-white p-4 text-slate-900 shadow-xl backdrop:bg-slate-950/45 print:hidden">
       <div className="mb-3 flex items-center justify-between gap-2">
         <h2 id="inicio-panel-titulo" className={titulo}>{panel === 'seccion' ? 'Cambiar sección' : panel === 'buscar' ? 'Buscar en ELINE' : 'Notificaciones'}</h2>
         <button type="button" onClick={cerrarPanel} className={boton}>Cerrar</button>
