@@ -197,6 +197,10 @@ export default function MatrizCalificaciones() {
     />
   }
 
+  const significadoLiteral: Record<string, string> = {
+    D: 'Destacado', I: 'Insuficiente', L: 'Logrado', P: 'En proceso',
+  }
+
   const resumen = (e: Estudiante) => {
     const promedios = competencias.map(c => {
       const validas = periodos.map(p => {
@@ -287,12 +291,25 @@ export default function MatrizCalificaciones() {
             </table>
           </div>
           <p className="hidden text-sm text-slate-600 lg:block">Usa Enter para bajar al siguiente estudiante en la misma columna.</p>
-        </> : <div className="overflow-x-auto rounded-lg border border-slate-200 bg-white">
+        </> : <div className="space-y-3">
+          <section aria-label="Significado de los literales" className="rounded-lg border border-slate-200 bg-white p-3">
+            <h2 className="text-sm font-bold text-slate-800">Significado de los literales</h2>
+            <dl className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-sm text-slate-700">
+              {Object.entries(significadoLiteral).map(([literal, significado]) => <div key={literal} className="flex items-baseline gap-1">
+                <dt className="font-bold">{literal}:</dt><dd>{significado}</dd>
+              </div>)}
+            </dl>
+          </section>
+          <div className="overflow-x-auto rounded-lg border border-slate-200 bg-white">
           <table className="w-full min-w-[550px] text-sm">
+            <caption className="sr-only">Resumen final de notas por estudiante</caption>
             <thead className="bg-slate-100"><tr>{['Estudiante','Prom. C1','Prom. C2','Prom. C3','Nota final','Literal'].map(c => <th scope="col" key={c} className="p-3">{c}</th>)}</tr></thead>
             <tbody>{estudiantes.map(e => <tr key={e.id} className="border-t"><th scope="row" className="p-3 text-left">{e.numero_orden}. {e.nombre_completo}</th>
-              {(retirado(e) ? ['—', '—', '—', '—', '—'] : resumen(e)).map((n, i) => <td key={i} className="p-3 text-center">{n ?? '—'}</td>)}</tr>)}</tbody>
+              {(retirado(e) ? ['—', '—', '—', '—', '—'] : resumen(e)).map((n, i) =>
+                <td key={i} className="p-3 text-center">{i === 4 && typeof n === 'string' && significadoLiteral[n]
+                  ? <><strong>{n}</strong> · {significadoLiteral[n]}</> : n ?? '—'}</td>)}</tr>)}</tbody>
           </table>
+          </div>
         </div>}
         {estudiantes.length === 0 && <p>No hay estudiantes registrados en esta sección.</p>}
         <footer className="sticky bottom-0 z-30 border-t border-slate-300 bg-white p-3 shadow-sm">

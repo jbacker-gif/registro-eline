@@ -39,3 +39,7 @@ export function faltaNotaBoletin<T extends { nombre: string; notas: Record<'C1' 
   }
   return null
 }
+
+export function periodosParaObservaciones(periodosElegidos: PeriodoBoletin[], periodoFijo?: PeriodoBoletin): PeriodoBoletin[] {
+  return periodoFijo ? [periodoFijo] : periodosElegidos
+}

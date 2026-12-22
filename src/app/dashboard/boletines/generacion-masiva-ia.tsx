@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import Link from 'next/link'
 import { supabase } from '../../../lib/supabase'
+import { periodosParaObservaciones } from '../../../lib/modos-boletin'
 
 type Periodo = 'P1' | 'P2' | 'P3' | 'P4'
 type Alumno = { id: string; seccion_id?: string | null; numero_orden?: number | null; nombre_completo?: string | null; nombres?: string | null; apellidos?: string | null }
@@ -20,14 +21,15 @@ const usd = (n:number) => 'USD ' + n.toFixed(8)
 const num = (n:number) => Math.round(n).toLocaleString('es-DO')
 const tope = 120
 
-export default function GeneracionMasivaIA({ alumnos,userId,seccionInicial,periodoInicial,deshabilitado,onBusy,onReview,onDone,onContextChange }: {
-  alumnos: Alumno[]; userId: string | null; seccionInicial: string; periodoInicial: Periodo; deshabilitado: boolean;
+export default function GeneracionMasivaIA({ alumnos,userId,seccionInicial,periodoInicial,periodoFijo,deshabilitado,onBusy,onReview,onDone,onContextChange }: {
+  alumnos: Alumno[]; userId: string | null; seccionInicial: string; periodoInicial: Periodo; periodoFijo?: Periodo; deshabilitado: boolean;
   onBusy:(b:boolean)=>void; onReview:(id:string,p:Periodo)=>void; onDone:()=>void;
   onContextChange:(c:{seccionId:string;grado:string;identificador:string;periodo:Periodo}|null)=>void
 }) {
   const [secciones,setSecciones] = useState<Seccion[]>([])
   const [seccionId,setSeccionId] = useState('')
-  const [periodos,setPeriodos] = useState<Periodo[]>([periodoInicial])
+  const [periodosConfigurados,setPeriodos] = useState<Periodo[]>([periodoInicial])
+  const periodos = periodosParaObservaciones(periodosConfigurados, periodoFijo)
   const [seleccion,setSeleccion] = useState<string[]>([])
   const [existentes,setExistentes] = useState<Record<string,string>>({})
   const [config,setConfig] = useState<Config|null>(null)
@@ -113,7 +115,8 @@ export default function GeneracionMasivaIA({ alumnos,userId,seccionInicial,perio
   const costoMedido=mediciones.filter(m=>m.costo_estimado_usd!=null)
   const iniciar = async()=>{
     if(ocupado.current||!listo||!seccion||!config||!userId||!tareas.length||tareas.length>tope||deshabilitado)return
-    const plan=[...tareas]
+    const plan=periodoFijo ? tareas.filter(tarea=>tarea.periodo===periodoFijo) : [...tareas]
+    if(!plan.length)return
     const contexto={...seccion}
     const proveedor={...config}
     if(!window.confirm('Generar hasta '+plan.length+' observaciones nuevas con '+NOMBRES[proveedor.proveedor]+' ('+proveedor.modelo+') usando tus créditos API. Se conservarán las observaciones existentes. '+(muestra?.costo!=null?'Costo orientativo: '+usd(plan.length*muestra.costo)+'. ':'No hay un costo estimado fiable. ')+'¿Continuar?'))return
@@ -170,7 +173,9 @@ export default function GeneracionMasivaIA({ alumnos,userId,seccionInicial,perio
         <button type="button" disabled={bloqueado||!seccionId} onClick={()=>setRevision(v=>v+1)} className="rounded-lg border border-slate-300 px-3 py-2 text-sm disabled:opacity-50">Actualizar datos</button>
       </div>
       {seccion&&<>
-        <div className="mt-4 flex flex-wrap gap-3">{PERIODOS.map(p=><label key={p} className="flex items-center gap-2 rounded-md border border-slate-200 px-3 py-2 text-sm font-semibold"><input type="checkbox" checked={periodos.includes(p)} disabled={bloqueado} onChange={e=>setPeriodos(prev=>e.target.checked?[...prev,p]:prev.filter(x=>x!==p))}/>{p}</label>)}</div>
+        {periodoFijo
+          ? <p className="mt-4 text-sm font-bold">Período del lote: {periodoFijo}. Para cambiarlo, selecciona otro período del boletín arriba.</p>
+          : <div className="mt-4 flex flex-wrap gap-3">{PERIODOS.map(p=><label key={p} className="flex items-center gap-2 rounded-md border border-slate-200 px-3 py-2 text-sm font-semibold"><input type="checkbox" checked={periodos.includes(p)} disabled={bloqueado} onChange={e=>setPeriodos(prev=>e.target.checked?[...prev,p]:prev.filter(x=>x!==p))}/>{p}</label>)}</div>}
         <details className="mt-3 rounded-lg border border-slate-200">
           <summary className="min-h-11 cursor-pointer px-3 py-2.5 text-sm font-semibold text-slate-800">{seleccion.length} de {alumnosSeccion.length} estudiantes · cambiar selección</summary>
           <div className="border-t border-slate-200 px-3 py-2">

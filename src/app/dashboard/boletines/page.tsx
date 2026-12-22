@@ -370,9 +370,10 @@ function PanelBoletines() {
     generarBoletin(estudianteSeleccionado)
   }, [estudianteSeleccionado, userId, modo, periodoDocumento])
 
+  const periodoObservacion = modo === 'periodo' ? periodoDocumento : periodoIA
   const seccionIA = boletinIndividual?.estudiante.id === estudianteSeleccionado ? boletinIndividual.infoSeccion : null
   const claveObservacion = estudianteSeleccionado && seccionIA?.ano_escolar
-    ? [estudianteSeleccionado, seccionIA.id, seccionIA.ano_escolar, periodoIA].join('|') : ''
+    ? [estudianteSeleccionado, seccionIA.id, seccionIA.ano_escolar, periodoObservacion].join('|') : ''
   const observacionLista = Boolean(claveObservacion && observacionCargada === claveObservacion)
   const ocupadoIA = generandoIA || guardandoIA || loteActivo
   const historico = anoEscolarCerrado(grupoActivo?.ano_escolar)
@@ -424,7 +425,7 @@ function PanelBoletines() {
         .eq('seccion_id', seccionIA.id)
         .eq('user_id', userId)
         .eq('ano_escolar', seccionIA.ano_escolar)
-        .eq('periodo', periodoIA)
+        .eq('periodo', periodoObservacion)
         .maybeSingle()
       if (!vigente) return
       if (error) {
@@ -438,7 +439,7 @@ function PanelBoletines() {
     }
     void cargarObservacion()
     return () => { vigente = false }
-  }, [claveObservacion, userId, estudianteSeleccionado, periodoIA, seccionIA?.id, seccionIA?.ano_escolar, revisionObservacion])
+  }, [claveObservacion, userId, estudianteSeleccionado, periodoObservacion, seccionIA?.id, seccionIA?.ano_escolar, revisionObservacion])
 
   const actualizarObservacionImprimible = (periodo: Periodo, texto: string | null) => {
     setVistaClave('')
@@ -744,7 +745,7 @@ function PanelBoletines() {
         },
         body: JSON.stringify({
           estudiante_id: estudianteSeleccionado,
-          periodo: periodoIA,
+          periodo: periodoObservacion,
           seccion_id: seccionIA.id,
           ano_escolar: seccionIA.ano_escolar,
           regenerar: Boolean(estadoObservacionIA),
@@ -761,7 +762,7 @@ function PanelBoletines() {
       setObservacionIA(resultado?.observacion || '')
       setEstadoObservacionIA('sugerida')
       setVersionObservacion(resultado?.registro?.actualizado_en || null)
-      actualizarObservacionImprimible(periodoIA, null)
+      actualizarObservacionImprimible(periodoObservacion, null)
       setMensajeIA(resultado?.mensaje || 'Observación generada. Revísala antes de aprobarla.')
     } catch {
       setMensajeIA('No fue posible generar la observación.')
@@ -802,7 +803,7 @@ function PanelBoletines() {
       .eq('seccion_id', estudiante.seccion_id)
       .eq('user_id', userId)
       .eq('ano_escolar', seccionIA.ano_escolar)
-      .eq('periodo', periodoIA)
+      .eq('periodo', periodoObservacion)
       .select('estado,observacion_final,actualizado_en')
       .maybeSingle()
 
@@ -812,7 +813,7 @@ function PanelBoletines() {
       return
     }
 
-    actualizarObservacionImprimible(periodoIA, data.estado === 'aprobada' ? data.observacion_final : null)
+    actualizarObservacionImprimible(periodoObservacion, data.estado === 'aprobada' ? data.observacion_final : null)
     setEstadoObservacionIA(data.estado || (aprobar ? 'aprobada' : 'revisada'))
     setVersionObservacion(data.actualizado_en || null)
     setMensajeIA(aprobar ? 'Observación aprobada por el docente.' : 'Revisión guardada.')
@@ -1124,13 +1125,14 @@ function PanelBoletines() {
             seccionInicial={contextoInicial.seccionId}
             key={modo + periodoDocumento}
             periodoInicial={modo === 'periodo' ? periodoDocumento : contextoInicial.periodo}
+            periodoFijo={modo === 'periodo' ? periodoDocumento : undefined}
             deshabilitado={generandoIA || guardandoIA || cargandoBoletin}
             onBusy={setLoteActivo}
             onDone={() => { setRevisionObservacion(v => v + 1) }}
             onContextChange={setContextoLote}
             onReview={(id, periodo) => {
+              if (modo === 'periodo' && periodo !== periodoDocumento) return
               invalidarVista()
-              if (modo === 'periodo' && periodo !== periodoDocumento) setPeriodoDocumento(periodo)
               setEstudianteSeleccionado(id)
               setPeriodoIA(periodo)
               setRevisionObservacion(v => v + 1)

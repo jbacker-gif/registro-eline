@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { access } from 'node:fs/promises'
 import { claveVistaBoletin, faltaNotaBoletin, fechasPeriodoBoletin, leerAnoBoletin,
-  obtenerGradoBoletin, gradosBoletin } from '../src/lib/modos-boletin.ts'
+  obtenerGradoBoletin, gradosBoletin, periodosParaObservaciones } from '../src/lib/modos-boletin.ts'
 import { modelosAnualesMinerd } from '../src/app/dashboard/boletines/modelos-minerd.ts'
 
 test('no usar primer grado para nivel sin plantilla', () => {
@@ -59,4 +59,12 @@ test('seis modelos anuales con dos caras distintas y grillas oficiales por grado
     assert.equal(Boolean(m.cajasPortada), i >= 2)
     for (const imagen of m.imagenes) await access(new URL('../public' + imagen, import.meta.url))
   }
+})
+
+test('el parcial solo genera para el período del boletín, aunque el lote conserve otra selección', () => {
+  const seleccion = ['P1', 'P2', 'P4']
+  for (const periodo of ['P1', 'P2', 'P3', 'P4']) {
+    assert.deepEqual(periodosParaObservaciones(seleccion, periodo), [periodo])
+  }
+  assert.deepEqual(periodosParaObservaciones(seleccion), ['P1', 'P2', 'P4'])
 })
