@@ -1,7 +1,8 @@
 'use client'
 
-import { useState } from 'react'
+import { useContext, useState } from 'react'
 import Link from 'next/link'
+import { NombreDocente } from './nombre-docente'
 import { anoEscolarCerrado } from '../../lib/ano-escolar'
 import { useSeccionCurricular, type SeccionCurricular } from './use-seccion-curricular'
 
@@ -25,6 +26,8 @@ const boton = 'inline-flex min-h-11 min-w-0 items-center justify-center rounded-
 export default function Dashboard() {
   const { secciones, seccion, asignaturas, cargando, errorSecciones, errorCatalogo, reintentar, elegirSeccion } =
     useSeccionCurricular('/dashboard')
+  const nombre = useContext(NombreDocente)
+  const nombreCorto = nombre.split(/\s+/)[0]
   const [busqueda, setBusqueda] = useState('')
   const terminos = normalizarBusqueda(busqueda).trim().split(/\s+/).filter(Boolean)
   const coincidencias = secciones.filter(sec => {
@@ -49,15 +52,20 @@ export default function Dashboard() {
   )
 
   return (
-    <div className="mx-auto max-w-6xl space-y-5 p-4 md:p-8">
-      <header>
-        <p className="text-sm font-semibold text-blue-800">Panel docente</p>
-        <h1 className="text-2xl font-bold tracking-tight text-slate-950">Registro escolar</h1>
-        {seccion && <p aria-live="polite" className="mt-1 text-sm text-slate-700">
-          <span className="font-semibold">Sección {seccion.grado} {seccion.identificador}</span>
+    <div className="eline-home mx-auto max-w-6xl space-y-5 p-4 md:p-8">
+      <header className="eline-hero">
+        <p className="eline-eyebrow">ELINE · PANEL DOCENTE</p>
+        <h1>{anoCerrado ? 'Archivo del año escolar' : nombreCorto ? `¡Hola, ${nombreCorto}!` : 'Tu registro escolar'}</h1>
+        <p>{anoCerrado ? 'Consulta tus registros de años anteriores.' : 'Asistencia, notas y boletines de tu aula en un solo lugar.'}</p>
+        {seccion && <p aria-live="polite" className="eline-contexto">
+          <strong>Sección {seccion.grado} {seccion.identificador}</strong>
           {[seccion.tanda, seccion.ano_escolar].filter(Boolean).map(dato => <span key={dato}> · {dato}</span>)}
-          {anoCerrado && <span className="ml-2 inline-block rounded bg-amber-50 px-2 py-1 text-xs font-semibold text-amber-900">Año cerrado · Solo lectura</span>}
+          {anoCerrado && <span> · Solo lectura</span>}
         </p>}
+        {seccion && <div className="eline-hero-actions">
+          <Link href={'/dashboard/asistencia?' + new URLSearchParams({ seccion_id: seccion.id })}>{anoCerrado ? 'Consultar asistencia' : 'Pasar lista'}</Link>
+          <Link href={'/dashboard/calificaciones?' + new URLSearchParams({ seccion_id: seccion.id })}>{anoCerrado ? 'Consultar notas' : 'Digitar notas'}</Link>
+        </div>}
       </header>
 
       {cargando ? <p role="status" className="rounded-xl border border-slate-200 bg-white p-4 text-sm text-slate-600">Cargando tus secciones…</p> : errorSecciones ? (
@@ -77,7 +85,13 @@ export default function Dashboard() {
           <div className="mt-2 grid gap-2 sm:grid-cols-3">
             {accionesPrincipales.map(accion => (
               <Link key={accion.ruta} href={accion.ruta + '?' + new URLSearchParams({ seccion_id: seccion.id })}
-                className={'flex min-h-12 min-w-0 flex-wrap items-center justify-between gap-x-2 gap-y-0.5 rounded-lg border border-blue-200 bg-white px-3 py-2.5 text-blue-900 hover:bg-blue-50 sm:block sm:px-4 sm:py-3 ' + foco}>
+                className={'eline-card-accion ' + foco}>
+                <span className="eline-card-icon" aria-hidden="true">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+                    {accion.titulo === 'Asistencia' ? <path d="M5 6h14v14H5zM8 3v5m8-5v5M5 10h14m-11 5 2 2 5-5" /> :
+                      accion.titulo === 'Digitar notas' ? <path d="M6 19h12M8 15l1-4 7-7 3 3-7 7z" /> : <path d="M6 3h8l4 4v14H6zM14 3v5h4M9 12h6m-6 4h6" />}
+                  </svg>
+                </span>
                 <span className="block text-sm font-bold">{accion.titulo}</span>
                 <span className="block text-xs text-slate-600 sm:mt-1">{anoCerrado && accion.titulo !== 'Boletines' ? 'Consultar registro' : accion.descripcion}</span>
               </Link>
