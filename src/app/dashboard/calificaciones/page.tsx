@@ -306,8 +306,7 @@ export default function MatrizCalificaciones() {
             <thead className="bg-slate-100"><tr>{['Estudiante','Prom. C1','Prom. C2','Prom. C3','Nota final','Literal'].map(c => <th scope="col" key={c} className="p-3">{c}</th>)}</tr></thead>
             <tbody>{estudiantes.map(e => <tr key={e.id} className="border-t"><th scope="row" className="p-3 text-left">{e.numero_orden}. {e.nombre_completo}</th>
               {(retirado(e) ? ['—', '—', '—', '—', '—'] : resumen(e)).map((n, i) =>
-                <td key={i} className="p-3 text-center">{i === 4 && typeof n === 'string' && significadoLiteral[n]
-                  ? <><strong>{n}</strong> · {significadoLiteral[n]}</> : n ?? '—'}</td>)}</tr>)}</tbody>
+                <td key={i} className="p-3 text-center">{i === 4 && typeof n === 'string' && significadoLiteral[n] ? <strong>{n}</strong> : n ?? '—'}</td>)}</tr>)}</tbody>
           </table>
           </div>
         </div>}
