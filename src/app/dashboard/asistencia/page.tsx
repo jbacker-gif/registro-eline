@@ -8,7 +8,14 @@ import type { CsvRow } from '../../../lib/csv'
 import { EXTENSION_MATRIZ_IDENTIFICADA, leerListaParaMatriz, leerMatriz, matrizAsistencia, resolverFilasMatriz } from '../../../lib/matriz-excel'
 import DescargarMatriz from '../descargar-matriz'
 
-type Estudiante = { id: string; numero_orden: number | null; nombre_completo: string | null; estado: string | null }
+type Estudiante = {
+  id: string
+  numero_orden: number | null
+  nombre_completo: string | null
+  nombres?: string | null
+  apellidos?: string | null
+  estado: string | null
+}
 type Seccion = { id: string; grado: string; nivel: string | null; identificador: string; tanda: string | null; ano_escolar: string | null }
 const formatoHoyRD = new Intl.DateTimeFormat('sv-SE', { timeZone: 'America/Santo_Domingo', year: 'numeric', month: '2-digit', day: '2-digit' })
 const fechaLegible = new Intl.DateTimeFormat('es-DO', { timeZone: 'America/Santo_Domingo', weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })
@@ -20,6 +27,14 @@ const coloresMarca = {
   T: 'border-amber-300 bg-amber-50 text-amber-900',
   sin: 'border-slate-200 bg-slate-100 text-slate-700',
 } as const
+function inicialesEstudiante(est: Pick<Estudiante, 'nombres' | 'apellidos' | 'nombre_completo'>) {
+  // Las fichas antiguas pueden traer solo el formato «Apellidos, Nombres».
+  const [apellidosGuardados, nombresGuardados] = est.nombre_completo?.split(',', 2) ?? []
+  const nombres = est.nombres?.trim() || nombresGuardados || ''
+  const apellidos = est.apellidos?.trim() || (nombresGuardados !== undefined ? apellidosGuardados : '') || ''
+  const inicial = (parte: string) => parte.match(/\p{L}/u)?.[0]?.toLocaleUpperCase('es-DO') ?? ''
+  return (inicial(nombres) + inicial(apellidos)) || '—'
+}
 const esRetirado = (est: Estudiante) => est.estado?.trim().toLowerCase() === 'retirado'
 const esFinDeSemana = (fecha: string) => [0, 6].includes(new Date(fecha + 'T12:00:00Z').getUTCDay())
 
@@ -92,7 +107,7 @@ export default function Asistencia() {
           return
         }
         const [lista, dias] = await Promise.all([
-          supabase.from('estudiantes').select('id,numero_orden,nombre_completo,estado')
+          supabase.from('estudiantes').select('id,numero_orden,nombre_completo,nombres,apellidos,estado')
             .eq('seccion_id', secId).eq('user_id', docenteId).order('numero_orden').range(0, 999),
           supabase.from('dias_bloqueados').select('fecha').eq('seccion_id', secId).gte('fecha', inicioMes).lte('fecha', finMes),
         ])
@@ -515,7 +530,7 @@ export default function Asistencia() {
               {visibles.map(est => {
                 const estado = asistencia[est.id + '_' + fechaDia]
                 const nombre = est.nombre_completo || 'Estudiante'
-                const iniciales = nombre.trim().split(/\s+/).slice(0, 2).map(p => p[0]).join('').toUpperCase()
+                const iniciales = inicialesEstudiante(est)
                 return <li key={est.id} className="space-y-2 px-3 py-3 sm:px-4">
                   <div className="flex min-w-0 items-center gap-2">
                     <span className="min-w-6 text-xs font-medium tabular-nums text-slate-600">{est.numero_orden == null ? '—' : String(est.numero_orden).padStart(2, '0')}</span>
