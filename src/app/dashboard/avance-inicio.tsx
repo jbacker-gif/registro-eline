@@ -34,14 +34,33 @@ async function leerEstudiantes(seccionId: string, userId: string): Promise<Estud
   }
 }
 
+
+async function contarAprobadas(seccionId: string, userId: string, ano: string, periodo: PeriodoNota, activos: EstudianteAvance[]) {
+  if (!activos.length) return 0
+  const inscritos = new Set(activos.map(e => e.id))
+  const aprobadas = new Set<string>()
+  for (let desde = 0; ; desde += 500) {
+    const { data, error } = await supabase.from('boletin_observaciones').select('estudiante_id')
+      .eq('seccion_id', seccionId).eq('user_id', userId).eq('ano_escolar', ano)
+      .eq('periodo', periodo).eq('estado', 'aprobada')
+      .not('observacion_final', 'is', null).neq('observacion_final', '')
+      .order('estudiante_id').range(desde, desde + 499)
+    if (error || !data) throw Error('No se pudieron cargar las observaciones.')
+    for (const fila of data) if (inscritos.has(fila.estudiante_id)) aprobadas.add(fila.estudiante_id)
+    if (data.length < 500) return aprobadas.size
+  }
+}
+
 export function AvanceInicio({ seccionId, ano, asignaturas, errorCatalogo, reintentarCatalogo }: Props) {
   const [periodo, setPeriodo] = useState<PeriodoNota>('P1')
   const [intento, setIntento] = useState(0)
   const [dato, setDato] = useState<Resultado | null>(null)
+  const [progresoBoletin, setProgresoBoletin] = useState<{ clave: string; aprobadas: number | null; error: boolean } | null>(null)
   const clave = JSON.stringify([seccionId, ano, periodo, intento, errorCatalogo, asignaturas.map(m => m.ids)])
   const resultado = dato?.clave === clave ? dato : null
   const estudiantes = resultado?.estudiantes ?? null
   const avance = resultado?.avance ?? null
+  const observaciones = progresoBoletin?.clave === clave ? progresoBoletin : null
 
   useEffect(() => {
     let vigente = true
@@ -54,6 +73,12 @@ export function AvanceInicio({ seccionId, ano, asignaturas, errorCatalogo, reint
         if (!session || !vigente) throw Error('No se pudo validar el acceso.')
         const activos = (await leerEstudiantes(seccionId, session.user.id)).filter(estudianteActivoEnAvance)
         if (!vigente) return
+        if (ano) {
+          void contarAprobadas(seccionId, session.user.id, ano, periodo, activos).then(
+            aprobadas => { if (vigente) setProgresoBoletin({ clave, aprobadas, error: false }) },
+            () => { if (vigente) setProgresoBoletin({ clave, aprobadas: null, error: true }) },
+          )
+        }
         try {
           if (!ano || errorCatalogo || !asignaturas.length) { mostrar(activos.length, null, null); return }
           const notas = activos.length ? await leerNotasSeguras(supabase, seccionId, session.user.id, ano,
@@ -75,7 +100,7 @@ export function AvanceInicio({ seccionId, ano, asignaturas, errorCatalogo, reint
     seccion_id: seccionId, asignatura_id: id, periodo,
   })
   return <section aria-label="Resumen de la sección" className="space-y-3">
-    <div className="grid grid-cols-2 gap-2 sm:gap-3">
+    <div className="grid grid-cols-2 gap-2 min-[380px]:grid-cols-3 sm:gap-3">
       <Link href={'/dashboard/estudiantes?' + new URLSearchParams({ seccion_id: seccionId })}
         className={ficha + ' block hover:border-teal-600 ' + foco}>
         <span aria-hidden="true" className="mb-2 inline-flex size-9 items-center justify-center rounded-xl bg-sky-100 text-sky-800">
@@ -90,6 +115,19 @@ export function AvanceInicio({ seccionId, ano, asignaturas, errorCatalogo, reint
         </span>
         <strong className="block text-2xl font-bold text-teal-950">{avance?.porcentaje != null ? avance.porcentaje + '%' : '—'}</strong>
         <span className="block text-sm font-medium text-slate-700">Notas completas · {periodo}</span>
+      </div>
+
+      <div className="col-span-2 min-w-0 min-[380px]:col-span-1">
+        <Link href={'/dashboard/boletines?' + new URLSearchParams({ seccion_id: seccionId, periodo })}
+          className={ficha + ' block h-full hover:border-teal-600 ' + foco}>
+          <span aria-hidden="true" className="mb-2 inline-flex size-9 items-center justify-center rounded-xl bg-amber-100 text-amber-800">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" className="size-5"><path d="M6 3h8l4 4v14H6zM14 3v5h4m-9 7 2 2 4-4" strokeLinecap="round" strokeLinejoin="round" /></svg>
+          </span>
+          <strong className="block text-2xl font-bold tabular-nums text-teal-950">{observaciones?.aprobadas != null && estudiantes != null && estudiantes > 0
+            ? <>{observaciones.aprobadas}<span className="text-sm font-semibold text-slate-600">/{estudiantes}</span></> : '—'}</strong>
+          <span className="block break-words text-xs font-medium text-slate-700 sm:text-sm">Observaciones aprobadas · {periodo}</span>
+          {observaciones?.error && <span className="block text-xs text-rose-800">No se pudo verificar</span>}
+        </Link>
       </div>
     </div>
     <section aria-labelledby="asignaturas-titulo" className={ficha}>
