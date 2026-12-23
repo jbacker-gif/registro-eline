@@ -3,6 +3,7 @@
 import { useContext, useRef, useState } from 'react'
 import Link from 'next/link'
 import Image from 'next/image'
+import { AvanceInicio } from './avance-inicio'
 import { NombreDocente } from './nombre-docente'
 import { menuItems } from './navegacion-docente'
 import { anoEscolarCerrado } from '../../lib/ano-escolar'
@@ -175,6 +176,8 @@ export default function Dashboard() {
           <Link href="/dashboard/secciones" className={'mt-3 ' + boton}>Configurar sección</Link>
         </section>
       ) : <>
+        <AvanceInicio seccionId={seccion.id} ano={seccion.ano_escolar} asignaturas={asignaturas}
+          errorCatalogo={errorCatalogo} reintentarCatalogo={reintentar} />
         <section aria-labelledby="trabajo-diario">
           <h2 id="trabajo-diario" className={titulo}>Trabajo diario</h2>
           <div className="mt-2 grid gap-2 sm:grid-cols-3">
@@ -192,20 +195,6 @@ export default function Dashboard() {
               </Link>
             ))}
           </div>
-        </section>
-
-        <section aria-labelledby="asignaturas-titulo">
-          <h2 id="asignaturas-titulo" className={titulo}>Asignaturas de la sección</h2>
-          {errorCatalogo ? <div className="mt-2 rounded-lg border border-rose-200 bg-rose-50 p-3">
-            <p role="alert" className="text-sm text-rose-900">No se pudieron cargar las asignaturas.</p>
-            <button type="button" onClick={reintentar} className={'mt-2 ' + boton}>Reintentar</button>
-          </div> : asignaturas.length === 0 ? <p className="mt-1 text-sm text-slate-600">No hay asignaturas configuradas para este grado.</p> :
-            <ul className="mt-2 grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
-              {asignaturas.map(materia => <li key={materia.id} className="min-w-0">
-                <Link href={'/dashboard/calificaciones?' + new URLSearchParams({ seccion_id: seccion.id, asignatura_id: materia.id })}
-                  className={boton + ' w-full justify-start text-left'}>{materia.nombre}</Link>
-              </li>)}
-            </ul>}
         </section>
 
         <section aria-labelledby="otras-herramientas">

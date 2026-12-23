@@ -43,6 +43,8 @@ export default function MatrizCalificaciones() {
       try {
         const params = new URLSearchParams(window.location.search)
         const secId = params.get('seccion_id') || localStorage.getItem('ultimaSeccionActiva')
+        const periodoInicial = periodos.find(periodo => periodo === params.get('periodo'))
+        if (periodoInicial) setVista(periodoInicial)
         const materia = params.get('asignatura_id') || params.get('materia')
         const { data: { session } } = await supabase.auth.getSession()
         if (!secId || !session) throw new Error('Selecciona una sección en Inicio e inicia sesión.')
