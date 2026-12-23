@@ -16,7 +16,7 @@ export type SeccionCurricular = {
 }
 type Catalogo = { id: string; nombre: string }[]
 
-export function useSeccionCurricular(ruta: '/dashboard' | '/dashboard/plantillas') {
+export function useSeccionCurricular(ruta: '/dashboard' | '/dashboard/plantillas', sincronizarRuta = true) {
   const router = useRouter()
   const [secciones, setSecciones] = useState<SeccionCurricular[]>([])
   const [seccionId, setSeccionId] = useState('')
@@ -51,8 +51,8 @@ export function useSeccionCurricular(ruta: '/dashboard' | '/dashboard/plantillas
           ?? lista[0]
         setSecciones(lista)
         setSeccionId(inicial?.id ?? '')
-        if (inicial) localStorage.setItem('ultimaSeccionActiva', inicial.id)
-        if (solicitada && solicitada !== inicial?.id) {
+        if (sincronizarRuta && inicial) localStorage.setItem('ultimaSeccionActiva', inicial.id)
+        if (sincronizarRuta && solicitada && solicitada !== inicial?.id) {
           if (inicial) parametros.set('seccion_id', inicial.id)
           else parametros.delete('seccion_id')
           router.replace(parametros.size ? ruta + '?' + parametros : ruta, { scroll: false })
@@ -68,7 +68,7 @@ export function useSeccionCurricular(ruta: '/dashboard' | '/dashboard/plantillas
     }
     void cargar()
     return () => { activo = false }
-  }, [intento, ruta, router])
+  }, [intento, ruta, router, sincronizarRuta])
 
   const elegirSeccion = (id: string) => {
     if (!secciones.some(s => s.id === id)) return

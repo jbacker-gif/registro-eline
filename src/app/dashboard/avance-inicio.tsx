@@ -15,6 +15,8 @@ type Props = {
   asignaturas: AsignaturaNotas[]
   errorCatalogo: boolean
   reintentarCatalogo: () => void
+  periodo: PeriodoNota
+  cambiarPeriodo: (periodo: PeriodoNota) => void
 }
 type Resultado = {
   clave: string
@@ -87,8 +89,7 @@ async function contarAprobadas(seccionId: string, userId: string, ano: string, p
   }
 }
 
-export function AvanceInicio({ seccionId, ano, asignaturas, errorCatalogo, reintentarCatalogo }: Props) {
-  const [periodo, setPeriodo] = useState<PeriodoNota>('P1')
+export function AvanceInicio({ seccionId, ano, asignaturas, errorCatalogo, reintentarCatalogo, periodo, cambiarPeriodo }: Props) {
   const [intento, setIntento] = useState(0)
   const [dato, setDato] = useState<Resultado | null>(null)
   const [progresoBoletin, setProgresoBoletin] = useState<{ clave: string; aprobadas: number | null; error: boolean } | null>(null)
@@ -204,7 +205,7 @@ export function AvanceInicio({ seccionId, ano, asignaturas, errorCatalogo, reint
           {avance && <p className="text-sm text-slate-600">{avance.materiasAlDia} de {avance.materias.length} con todas las notas</p>}
         </div>
         <select aria-label="Período de las notas" value={periodo}
-          onChange={e => setPeriodo(e.target.value as PeriodoNota)}
+          onChange={e => cambiarPeriodo(e.target.value as PeriodoNota)}
           className={'min-h-11 rounded-lg border border-slate-300 bg-white px-2 text-sm font-semibold text-teal-950 sm:px-3 ' + foco}>
           {periodos.map((p, i) => <option key={p} value={p}>{i + 1}.º período</option>)}
         </select>

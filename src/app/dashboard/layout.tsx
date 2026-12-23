@@ -6,6 +6,8 @@ import { useEffect, useRef, useState } from 'react'
 import { useRouter, usePathname } from 'next/navigation'
 import { supabase } from '../../lib/supabase'
 import Image from 'next/image'
+import { BarraDocente } from './barra-docente'
+import { useSeccionCurricular } from './use-seccion-curricular'
 import { NombreDocente } from './nombre-docente'
 
 import { menuItems } from './navegacion-docente'
@@ -21,6 +23,22 @@ function Icono({ tipo }: { tipo: string }) {
   if (tipo === 'sparkles') return <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="m12 3 .9 2.7a4 4 0 0 0 2.5 2.5L18 9l-2.6.8a4 4 0 0 0-2.5 2.5L12 15l-.9-2.7a4 4 0 0 0-2.5-2.5L6 9l2.6-.8a4 4 0 0 0 2.5-2.5L12 3Zm6 11 .5 1.5A2.3 2.3 0 0 0 20 17l-1.5.5A2.3 2.3 0 0 0 17 19l-.5-1.5A2.3 2.3 0 0 0 15 16l1.5-.5A2.3 2.3 0 0 0 18 14Z" />
   if (tipo === 'user') return <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15.75 7.5a3.75 3.75 0 1 1-7.5 0 3.75 3.75 0 0 1 7.5 0ZM4.5 21a7.5 7.5 0 0 1 15 0" />
   return <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 7.5 12 3l8 4.5v9L12 21l-8-4.5v-9Z" />
+}
+
+function BarraEnModulo({ nombre }: { nombre: string }) {
+  const router = useRouter()
+  const { secciones, seccion, cargando, errorSecciones, errorCatalogo, reintentar } =
+    useSeccionCurricular('/dashboard', false)
+  return <BarraDocente nombre={nombre} secciones={secciones} seccion={seccion} cargando={cargando}
+    errorSecciones={errorSecciones} errorCatalogo={errorCatalogo} reintentar={reintentar} fueraDeInicio
+    elegirSeccion={id => {
+      if (id === seccion?.id) return true
+      if (!window.dispatchEvent(new Event('eline:antes-navegar', { cancelable: true }))) return false
+      router.push('/dashboard?' + new URLSearchParams({ seccion_id: id }))
+      return true
+    }}
+    rutaModulo={(ruta, requiereSeccion) => requiereSeccion && seccion
+      ? ruta + '?' + new URLSearchParams({ seccion_id: seccion.id }) : ruta} />
 }
 
 export default function DashboardLayout({ children }: { children: React.ReactNode }) {
@@ -64,6 +82,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
     cerrarMenu()
     await supabase.auth.signOut()
     localStorage.removeItem('ultimaSeccionActiva')
+    try { sessionStorage.removeItem('eline:periodo-inicio') } catch { /* El navegador puede bloquearlo. */ }
     router.push('/')
   }
 
@@ -148,20 +167,6 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
 
   return (
     <div className="eline-shell flex h-dvh min-h-0 flex-col overflow-hidden bg-slate-50 text-slate-900 xl:flex-row print:block print:h-auto print:overflow-visible print:bg-white">
-      {pathname !== '/dashboard' && <header className="eline-header z-30 flex min-h-14 shrink-0 items-center justify-between gap-3 border-b border-slate-200 bg-white px-4 xl:hidden print:hidden">
-        <div className="flex min-w-0 items-center gap-2">
-          <Image src="/eline-panel/eline.webp" alt="" width={26} height={26} className="rounded-md object-contain" />
-          <span className="eline-brand text-sm font-bold">ELINE</span>
-        </div>
-        <button type="button" onClick={abrirMenu}
-          className="inline-flex min-h-11 shrink-0 items-center gap-2 rounded-md px-2 text-sm font-semibold text-slate-700 hover:bg-slate-100 focus-visible:outline-2 focus-visible:outline-blue-700"
-          aria-label="Abrir menú" aria-expanded={menuAbierto} aria-controls="menu-docente-movil">
-          <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" className="h-5 w-5">
-            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M4 7h16M4 12h16M4 17h16" />
-          </svg>
-          Menú
-        </button>
-      </header>}
 
       <dialog id="menu-docente-movil" ref={menuMovil} onClose={() => setMenuAbierto(false)}
         aria-label="Menú docente" onClick={event => { if (event.target === event.currentTarget) cerrarMenu() }}
@@ -186,7 +191,10 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
         {salir}
       </aside>
 
-      <main className="min-h-0 min-w-0 flex-1 overflow-y-auto overflow-x-hidden print:block print:overflow-visible"><NombreDocente.Provider value={nombre}>{children}</NombreDocente.Provider></main>
+      <main className="min-h-0 min-w-0 flex-1 overflow-y-auto overflow-x-hidden print:block print:overflow-visible"><NombreDocente.Provider value={nombre}>
+        {pathname.replace(/\/$/, '') !== '/dashboard' && <BarraEnModulo key={pathname} nombre={nombre} />}
+        {children}
+      </NombreDocente.Provider></main>
       <nav className="eline-quick-nav xl:hidden print:hidden" aria-label="Acceso rápido">
         {[[0, 'Inicio'], [1, 'Asistencia'], [3, 'Notas'], [6, 'Boletines']].map(([i, corto]) => enlace(menuItems[Number(i)], String(corto)))}
         <button type="button" className="eline-nav-link" onClick={abrirMenu} aria-controls="menu-docente-movil" aria-expanded={menuAbierto}>
