@@ -69,6 +69,7 @@ export default function Asistencia() {
 
   useEffect(() => {
     let vigente = true
+    let ajustandoMesInicial = false
     async function cargar() {
       try {
         const secId = new URLSearchParams(window.location.search).get('seccion_id') || localStorage.getItem('ultimaSeccionActiva')
@@ -79,6 +80,17 @@ export default function Asistencia() {
         const { data: sec, error: secError } = await supabase.from('secciones')
           .select('id,grado,nivel,identificador,tanda,ano_escolar').eq('id', secId).eq('user_id', docenteId).single()
         if (secError || !sec) throw new Error('No se encontró una sección autorizada.')
+        const intervalo = rangoEscolar(sec.ano_escolar)
+        if (vigente && intervalo && (finMes < intervalo.inicio || inicioMes > intervalo.fin)) {
+          // Una sección archivada abre dentro de su propio año, no en el mes de hoy.
+          const fecha = finMes < intervalo.inicio ? intervalo.inicio : intervalo.fin
+          const [anio, mes, dia] = fecha.split('-').map(Number)
+          ajustandoMesInicial = true
+          setAnioActual(anio)
+          setMesActual(mes - 1)
+          setDiaActual(dia)
+          return
+        }
         const [lista, dias] = await Promise.all([
           supabase.from('estudiantes').select('id,numero_orden,nombre_completo,estado')
             .eq('seccion_id', secId).eq('user_id', docenteId).order('numero_orden').range(0, 999),
@@ -116,7 +128,7 @@ export default function Asistencia() {
       } catch (error) {
         if (vigente) setMensaje({ texto: error instanceof Error ? error.message : 'No se pudo cargar la asistencia.', tipo: 'error' })
       } finally {
-        if (vigente) setCargando(false)
+        if (vigente && !ajustandoMesInicial) setCargando(false)
       }
     }
     void cargar()
@@ -163,10 +175,21 @@ export default function Asistencia() {
 
   const nombresMeses = ['Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio', 'Julio', 'Agosto', 'Septiembre', 'Octubre', 'Noviembre', 'Diciembre']
   const inicialesDias = ['D', 'L', 'M', 'X', 'J', 'V', 'S']
-  const anosDisponibles = Array.from({ length: 7 }, (_, i) => anioHoy - 3 + i)
+  const anosDisponibles = rango ? [...new Set([Number(rango.inicio.slice(0, 4)), Number(rango.fin.slice(0, 4))])] : []
+  const mesEnRango = (mes: number, anio: number) => !!rango &&
+    obtenerFechaISO(1, mes, anio) <= rango.fin &&
+    obtenerFechaISO(new Date(anio, mes + 1, 0).getDate(), mes, anio) >= rango.inicio
+  const fechaVecina = (paso: number) => {
+    const d = new Date(anioActual, mesActual, diaActual + paso)
+    return obtenerFechaISO(d.getDate(), d.getMonth(), d.getFullYear())
+  }
+  const mesVecino = (paso: number) => {
+    const d = new Date(anioActual, mesActual + paso, 1)
+    return mesEnRango(d.getMonth(), d.getFullYear())
+  }
 
   const cambiarPeriodo = (nuevoMes: number, nuevoAnio: number, dia?: number) => {
-    if (cargando || guardarEnCurso.current || importarEnCurso.current) return
+    if (cargando || guardarEnCurso.current || importarEnCurso.current || !mesEnRango(nuevoMes, nuevoAnio)) return
     const cambiaMes = nuevoMes !== mesActual || nuevoAnio !== anioActual
     if (cambiaMes && totalCambios > 0 && !window.confirm('Tienes cambios de asistencia sin guardar. ¿Descartarlos y cambiar de mes?')) return
     if (cambiaMes) {
@@ -200,6 +223,7 @@ export default function Asistencia() {
 
   const cambiarDia = (valor: string) => {
     if (!/^\d{4}-\d{2}-\d{2}$/.test(valor)) return
+    if (!fechaEditable(valor)) return
     const [anio, mes, dia] = valor.split('-').map(Number)
     cambiarPeriodo(mes - 1, anio, dia)
   }
@@ -418,14 +442,14 @@ export default function Asistencia() {
 
         {vista === 'dia' ? <section className={tarjeta + ' space-y-3 p-3 sm:p-4'} aria-label="Controles del día">
           <div className="grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-2">
-            <button type="button" aria-label="Día anterior" disabled={ocupada} onClick={() => moverDia(-1)} className={btn}>‹</button>
+            <button type="button" aria-label="Día anterior" disabled={ocupada || !fechaEditable(fechaVecina(-1))} onClick={() => moverDia(-1)} className={btn}>‹</button>
             <div className="relative min-w-0 rounded-md focus-within:outline-2 focus-within:outline-teal-700">
               <p className="pointer-events-none text-center text-sm font-semibold capitalize text-teal-950 sm:text-base">{fechaTexto}</p>
-              <input aria-label="Fecha de asistencia" type="date" value={fechaDia} disabled={ocupada}
+              <input aria-label="Fecha de asistencia" type="date" value={fechaDia} min={rango?.inicio} max={rango?.fin} disabled={ocupada || !rango}
                 onChange={e => cambiarDia(e.target.value)}
                 className="absolute inset-0 h-full min-h-6 w-full cursor-pointer opacity-0 [&::-webkit-calendar-picker-indicator]:absolute [&::-webkit-calendar-picker-indicator]:inset-0 [&::-webkit-calendar-picker-indicator]:h-full [&::-webkit-calendar-picker-indicator]:w-full" />
             </div>
-            <button type="button" aria-label="Día siguiente" disabled={ocupada} onClick={() => moverDia(1)} className={btn}>›</button>
+            <button type="button" aria-label="Día siguiente" disabled={ocupada || !fechaEditable(fechaVecina(1))} onClick={() => moverDia(1)} className={btn}>›</button>
           </div>
           {diaLaborable ? <>
             <button type="button" disabled={!editarDia || !sinMarcarDia}
@@ -442,27 +466,29 @@ export default function Asistencia() {
             </dl>
           </> : <p role="status" className="rounded-lg bg-slate-100 p-2 text-sm text-slate-700">{diasBloqueados.has(fechaDia) ? 'Día no laborable. No se pueden registrar marcas.' : 'Fecha fuera del año escolar. Solo lectura.'}</p>}
           <div className="flex flex-wrap items-center justify-between gap-1">
-            <button type="button" className={btn} disabled={ocupada} onClick={irAlMesActual}>Hoy</button>
+            <button type="button" className={btn} disabled={ocupada || !fechaEditable(hoy)} onClick={irAlMesActual}>Hoy</button>
             {!esFinDeSemana(fechaDia) && <button type="button" className={btn} disabled={!editable || !fechaEditable(fechaDia)}
               onClick={() => alternarDiaBloqueado(fechaDia)}>{diasBloqueados.has(fechaDia) ? 'Habilitar día' : 'Bloquear día'}</button>}
           </div>
         </section> : <section className={tarjeta + ' space-y-3 p-3 sm:p-4'} aria-label="Controles del mes">
           <div className="grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-2">
-            <button type="button" aria-label="Mes anterior" disabled={ocupada} onClick={() => cambiarMes(-1)} className={btn}>‹</button>
-            <select aria-label="Mes y año" value={anioActual + '-' + mesActual} disabled={ocupada}
+            <button type="button" aria-label="Mes anterior" disabled={ocupada || !mesVecino(-1)} onClick={() => cambiarMes(-1)} className={btn}>‹</button>
+            <select aria-label="Mes y año" value={anioActual + '-' + mesActual} disabled={ocupada || !rango}
               onChange={e => { const [anio, mes] = e.target.value.split('-').map(Number); cambiarPeriodo(mes, anio) }}
               className="min-h-11 min-w-0 w-full rounded-lg border border-transparent bg-white px-1 text-center text-sm font-semibold text-teal-950 sm:text-base">
-              {Array.from(new Set([...anosDisponibles, anioActual])).sort((a, b) => a - b).map(anio =>
+              {!rango && <option value={anioActual + '-' + mesActual}>Año escolar no disponible</option>}
+              {anosDisponibles.map(anio =>
                 <optgroup key={anio} label={String(anio)}>
-                  {nombresMeses.map((mes, i) => <option key={mes} value={anio + '-' + i}>{mes} de {anio}</option>)}
+                  {nombresMeses.map((mes, i) => mesEnRango(i, anio)
+                    ? <option key={mes} value={anio + '-' + i}>{mes} de {anio}</option> : null)}
                 </optgroup>)}
             </select>
-            <button type="button" aria-label="Mes siguiente" disabled={ocupada} onClick={() => cambiarMes(1)} className={btn}>›</button>
+            <button type="button" aria-label="Mes siguiente" disabled={ocupada || !mesVecino(1)} onClick={() => cambiarMes(1)} className={btn}>›</button>
           </div>
           {listo && !mesFuera && seccionId && userId && <DescargarMatriz modelo={async () => matrizAsistencia(inicioMes.slice(0,7),seccionId,await leerListaParaMatriz(supabase,seccionId,userId),bloqueos)}
             nombre={'plantilla_asistencia_'+inicioMes.slice(0,7)} className={btn + ' w-full'} disabled={ocupada}>Descargar matriz Excel</DescargarMatriz>}
           <div className="flex flex-wrap items-center justify-between gap-1">
-            <button type="button" disabled={ocupada} onClick={irAlMesActual} className={btn}>Mes actual</button>
+            <button type="button" disabled={ocupada || !fechaEditable(hoy)} onClick={irAlMesActual} className={btn}>Mes actual</button>
             <input type="file" accept={EXTENSION_MATRIZ_IDENTIFICADA} ref={archivoCsvRef} onChange={importarAsistenciaCSV} className="hidden" />
             <button type="button" disabled={!editable} onClick={() => archivoCsvRef.current?.click()} className={btn}>Importar Excel</button>
           </div>
