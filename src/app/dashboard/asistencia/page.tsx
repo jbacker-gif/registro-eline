@@ -27,11 +27,25 @@ const coloresMarca = {
   T: 'border-amber-300 bg-amber-50 text-amber-900',
   sin: 'border-slate-200 bg-slate-100 text-slate-700',
 } as const
-function inicialesEstudiante(est: Pick<Estudiante, 'nombres' | 'apellidos' | 'nombre_completo'>) {
+type NombreEstudiante = Pick<Estudiante, 'nombres' | 'apellidos' | 'nombre_completo'>
+
+function partesNombreEstudiante(est: NombreEstudiante) {
   // Las fichas antiguas pueden traer solo el formato «Apellidos, Nombres».
-  const [apellidosGuardados, nombresGuardados] = est.nombre_completo?.split(',', 2) ?? []
-  const nombres = est.nombres?.trim() || nombresGuardados || ''
-  const apellidos = est.apellidos?.trim() || (nombresGuardados !== undefined ? apellidosGuardados : '') || ''
+  const completo = est.nombre_completo?.trim() ?? ''
+  const coma = completo.indexOf(',')
+  const nombres = est.nombres?.trim() || (coma >= 0 ? completo.slice(coma + 1).trim() : '')
+  const apellidos = est.apellidos?.trim() || (coma >= 0 ? completo.slice(0, coma).trim() : '')
+  return { nombres, apellidos, completo, puedeReordenar: coma >= 0 || Boolean(nombres && apellidos) }
+}
+
+function nombreVisibleEstudiante(est: NombreEstudiante) {
+  const { nombres, apellidos, completo, puedeReordenar } = partesNombreEstudiante(est)
+  const ordenado = [nombres, apellidos].filter(Boolean).join(' ')
+  return (puedeReordenar ? ordenado || completo : completo || ordenado) || 'Estudiante'
+}
+
+function inicialesEstudiante(est: NombreEstudiante) {
+  const { nombres, apellidos } = partesNombreEstudiante(est)
   const inicial = (parte: string) => parte.match(/\p{L}/u)?.[0]?.toLocaleUpperCase('es-DO') ?? ''
   return (inicial(nombres) + inicial(apellidos)) || '—'
 }
@@ -425,7 +439,8 @@ export default function Asistencia() {
   const tarjeta = 'rounded-2xl border border-slate-200 bg-white shadow-sm'
   const lista = vista === 'dia' ? estudiantesActivos : estudiantes
   const q = plegar(busqueda)
-  const visibles = lista.filter(est => plegar(est.nombre_completo ?? '').includes(q)
+  const visibles = lista.filter(est => plegar(nombreVisibleEstudiante(est)).includes(q)
+    || plegar(est.nombre_completo ?? '').includes(q)
     || (est.numero_orden != null && [String(est.numero_orden), String(est.numero_orden).padStart(2, '0')].includes(q)))
   const gradoNumero = infoSeccion?.grado.match(/^\d+/)?.[0]
   const grupo = gradoNumero ? gradoNumero + '.º ' + infoSeccion?.identificador
@@ -529,7 +544,7 @@ export default function Asistencia() {
             <ul className="divide-y divide-slate-100" aria-label="Lista de asistencia del día">
               {visibles.map(est => {
                 const estado = asistencia[est.id + '_' + fechaDia]
-                const nombre = est.nombre_completo || 'Estudiante'
+                const nombre = nombreVisibleEstudiante(est)
                 const iniciales = inicialesEstudiante(est)
                 return <li key={est.id} className="space-y-2 px-3 py-3 sm:px-4">
                   <div className="flex min-w-0 items-center gap-2">
@@ -570,7 +585,7 @@ export default function Asistencia() {
                   {visibles.map(est => {
                     const resumen = calcularResumenEstudiante(est.id)
                     const retirado = esRetirado(est)
-                    const nombre = est.nombre_completo || 'Estudiante'
+                    const nombre = nombreVisibleEstudiante(est)
                     return <tr key={est.id}>
                       <th scope="row" className="sticky left-0 z-10 max-w-32 border-b border-r border-slate-100 bg-white px-2 py-2 text-left text-xs font-semibold text-teal-950 sm:max-w-48">
                         <span className="break-words">{est.numero_orden == null ? '' : String(est.numero_orden).padStart(2, '0') + '. '}{nombre}</span>
