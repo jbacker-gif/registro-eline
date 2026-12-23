@@ -9,9 +9,17 @@ import { EXTENSION_MATRIZ_IDENTIFICADA, leerListaParaMatriz, leerMatriz, matrizA
 import DescargarMatriz from '../descargar-matriz'
 
 type Estudiante = { id: string; numero_orden: number | null; nombre_completo: string | null; estado: string | null }
-type Seccion = { id: string; grado: string; identificador: string; tanda: string | null; ano_escolar: string | null }
+type Seccion = { id: string; grado: string; nivel: string | null; identificador: string; tanda: string | null; ano_escolar: string | null }
 const formatoHoyRD = new Intl.DateTimeFormat('sv-SE', { timeZone: 'America/Santo_Domingo', year: 'numeric', month: '2-digit', day: '2-digit' })
-const fechaLegible = new Intl.DateTimeFormat('es-DO', { timeZone: 'America/Santo_Domingo', weekday: 'long', day: 'numeric', month: 'long' })
+const fechaLegible = new Intl.DateTimeFormat('es-DO', { timeZone: 'America/Santo_Domingo', weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })
+const plegar = (s: string) => s.normalize('NFD').replace(/\p{M}/gu, '').trim().toLowerCase()
+const coloresMarca = {
+  P: 'border-emerald-300 bg-emerald-50 text-emerald-900',
+  A: 'border-rose-300 bg-rose-50 text-rose-900',
+  E: 'border-blue-300 bg-blue-50 text-blue-900',
+  T: 'border-amber-300 bg-amber-50 text-amber-900',
+  sin: 'border-slate-200 bg-slate-100 text-slate-700',
+} as const
 const esRetirado = (est: Estudiante) => est.estado?.trim().toLowerCase() === 'retirado'
 const esFinDeSemana = (fecha: string) => [0, 6].includes(new Date(fecha + 'T12:00:00Z').getUTCDay())
 
@@ -29,6 +37,7 @@ export default function Asistencia() {
   const [infoSeccion, setInfoSeccion] = useState<Seccion | null>(null)
   const rango = rangoEscolar(infoSeccion?.ano_escolar)
   const anoCerrado = anoEscolarCerrado(infoSeccion?.ano_escolar)
+  const [busqueda, setBusqueda] = useState('')
   const [vista, setVista] = useState<'dia' | 'mes'>('dia')
   const [mesActual, setMesActual] = useState(mesHoy - 1)
   const [anioActual, setAnioActual] = useState(anioHoy)
@@ -68,7 +77,7 @@ export default function Asistencia() {
         if (sesionError || !session) throw new Error('Inicia sesión para consultar la asistencia.')
         const docenteId = session.user.id
         const { data: sec, error: secError } = await supabase.from('secciones')
-          .select('id,grado,identificador,tanda,ano_escolar').eq('id', secId).eq('user_id', docenteId).single()
+          .select('id,grado,nivel,identificador,tanda,ano_escolar').eq('id', secId).eq('user_id', docenteId).single()
         if (secError || !sec) throw new Error('No se encontró una sección autorizada.')
         const [lista, dias] = await Promise.all([
           supabase.from('estudiantes').select('id,numero_orden,nombre_completo,estado')
@@ -153,7 +162,7 @@ export default function Asistencia() {
   }
 
   const nombresMeses = ['Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio', 'Julio', 'Agosto', 'Septiembre', 'Octubre', 'Noviembre', 'Diciembre']
-  const inicialesDias = ['D', 'L', 'M', 'M', 'J', 'V', 'S']
+  const inicialesDias = ['D', 'L', 'M', 'X', 'J', 'V', 'S']
   const anosDisponibles = Array.from({ length: 7 }, (_, i) => anioHoy - 3 + i)
 
   const cambiarPeriodo = (nuevoMes: number, nuevoAnio: number, dia?: number) => {
@@ -181,6 +190,10 @@ export default function Asistencia() {
     cambiarPeriodo(fecha.getMonth(), fecha.getFullYear())
   }
 
+  const moverDia = (direccion: number) => {
+    const fecha = new Date(anioActual, mesActual, diaActual + direccion)
+    cambiarPeriodo(fecha.getMonth(), fecha.getFullYear(), fecha.getDate())
+  }
   const irAlMesActual = () => {
     cambiarPeriodo(mesHoy - 1, anioHoy, diaHoy)
   }
@@ -233,7 +246,9 @@ export default function Asistencia() {
   }
 
   const contarPresentesDia = (fecha: string) => estudiantesActivos.filter(est => asistencia[est.id + '_' + fecha] === 'P').length
-  const sinMarcarDia = estudiantesActivos.filter(est => !asistencia[est.id + '_' + fechaDia]).length
+  const resumenDia = { P: 0, A: 0, T: 0, E: 0, sin: 0 }
+  for (const est of estudiantesActivos) resumenDia[asistencia[est.id + '_' + fechaDia] ?? 'sin']++
+  const sinMarcarDia = resumenDia.sin
 
   const guardarRegistro = async () => {
     if (!editable || !seccionId || !userId || !infoSeccion?.ano_escolar || !totalCambios || guardarEnCurso.current) return
@@ -273,14 +288,6 @@ export default function Asistencia() {
       guardarEnCurso.current = false
       setGuardando(false)
     }
-  }
-
-  const obtenerColorCelda = (estado: string) => {
-    if (estado === 'P') return 'bg-emerald-100 text-emerald-700 border-emerald-300'
-    if (estado === 'A') return 'bg-red-100 text-red-700 border-red-300'
-    if (estado === 'E') return 'bg-amber-100 text-amber-700 border-amber-300'
-    if (estado === 'T') return 'bg-orange-100 text-orange-700 border-orange-300'
-    return 'bg-white text-transparent border-slate-100'
   }
 
   const importarAsistenciaCSV = async (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -373,175 +380,207 @@ export default function Asistencia() {
     </section>
   )
 
-  const editarDia = editable && fechaEditable(fechaDia) && !diasBloqueados.has(fechaDia)
-  const deshabilitarFecha = ocupada
-  const btnSecundario = 'min-h-11 rounded-lg border border-slate-300 bg-white px-3 text-sm font-semibold text-slate-800 disabled:opacity-50'
-  const campo = 'mt-1 min-h-11 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-semibold text-slate-900 disabled:opacity-50'
-  const etiquetasDia = { ...NOMBRES_ESTADOS, sin: 'Sin marcar' }
+  const diaLaborable = fechaEditable(fechaDia) && !diasBloqueados.has(fechaDia)
+  const editarDia = editable && diaLaborable
+  const btn = 'inline-flex min-h-11 items-center justify-center rounded-xl border border-slate-200 bg-white px-2.5 text-sm font-semibold text-slate-800 hover:bg-slate-50 disabled:opacity-50 sm:px-3'
+  const tarjeta = 'rounded-2xl border border-slate-200 bg-white shadow-sm'
+  const lista = vista === 'dia' ? estudiantesActivos : estudiantes
+  const q = plegar(busqueda)
+  const visibles = lista.filter(est => plegar(est.nombre_completo ?? '').includes(q)
+    || (est.numero_orden != null && [String(est.numero_orden), String(est.numero_orden).padStart(2, '0')].includes(q)))
+  const gradoNumero = infoSeccion?.grado.match(/^\d+/)?.[0]
+  const grupo = gradoNumero ? gradoNumero + '.º ' + infoSeccion?.identificador
+    : [infoSeccion?.grado, infoSeccion?.identificador].filter(Boolean).join(' ')
+  const grupoDetalle = [grupo + (infoSeccion?.nivel ? ' de ' + infoSeccion.nivel.toLowerCase() : ''), infoSeccion?.tanda].filter(Boolean)
+  const fechaTexto = fechaLegible.format(new Date(fechaDia + 'T12:00:00Z'))
+
   return (
-    <div className="min-h-full bg-slate-50 px-4 pb-12 pt-5 md:px-8">
-      <div className="mx-auto max-w-[1750px]">
-        <header className="mb-4">
-          <h1 className="text-2xl font-black text-slate-900">Control de asistencia</h1>
-          <p className="mt-1 text-sm font-medium text-slate-600">Sección: {infoSeccion?.grado} {infoSeccion?.identificador} {infoSeccion?.tanda && '· ' + infoSeccion.tanda} {infoSeccion?.ano_escolar && '· ' + infoSeccion.ano_escolar}</p>
+    <div className="min-h-full bg-[#f3f7f7] px-3 pb-8 pt-4 sm:px-5 md:px-8">
+      <div className="mx-auto max-w-[1480px] space-y-4">
+        <header>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="min-w-0">
+              <h1 className="text-2xl font-bold tracking-tight text-teal-950 sm:text-3xl">Asistencia</h1>
+              <p className="mt-1 text-sm text-slate-600">{grupoDetalle.join(' · ')}</p>
+            </div>
+            <div className="inline-flex rounded-xl bg-slate-200/70 p-1" role="group" aria-label="Vista de asistencia">
+              {([['dia', 'Día'], ['mes', 'Mes']] as const).map(([id, titulo]) => (
+                <button key={id} type="button" aria-pressed={vista === id} disabled={ocupada}
+                  className={'min-h-11 rounded-lg px-3 text-sm font-semibold disabled:opacity-50 ' +
+                    (vista === id ? 'bg-white text-teal-800 shadow-sm' : 'text-slate-700 hover:bg-white/70')}
+                  onClick={() => setVista(id)}>{titulo}</button>
+              ))}
+            </div>
+          </div>
           {anoCerrado && <p className="mt-2 rounded-lg bg-amber-50 p-3 text-sm font-semibold text-amber-900">Año escolar inactivo · Solo lectura</p>}
           {(!rango || mesFuera) && <p className="mt-2 rounded-lg bg-amber-50 p-3 text-sm font-semibold text-amber-900">{mesFuera ? 'Este mes queda fuera del año escolar de la sección. No se registrará asistencia.' : 'No se pudo validar el año escolar. El registro está en modo de solo lectura.'}</p>}
         </header>
 
-        <div className="mb-4 flex flex-wrap gap-2" role="group" aria-label="Vista de asistencia">
-          {([['dia', 'Asistencia de hoy'], ['mes', 'Vista mensual']] as const).map(([id, titulo]) => (
-            <button key={id} type="button" aria-pressed={vista === id} disabled={ocupada}
-              className={'min-h-11 rounded-lg border px-4 text-sm font-bold disabled:opacity-50 ' +
-                (vista === id ? 'border-blue-700 bg-blue-700 text-white' : 'border-slate-300 bg-white text-slate-800')}
-              onClick={() => setVista(id)}>{titulo}</button>
-          ))}
-        </div>
-
-        <section className="sticky top-14 z-40 mb-4 rounded-xl border border-slate-200 bg-white px-3 py-2.5 shadow-sm md:top-0" aria-label="Guardar asistencia">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div>
-              <p className={'text-sm font-semibold ' + (totalCambios ? 'text-amber-800' : 'text-slate-600')} role="status">
-                {totalCambios ? `${totalCambios} ${totalCambios === 1 ? 'cambio pendiente' : 'cambios pendientes'}` : 'Sin cambios pendientes'}
-              </p>
-              {ultimoGuardado && <p className="text-xs text-slate-600">Último guardado: {ultimoGuardado}</p>}
+        {vista === 'dia' ? <section className={tarjeta + ' space-y-3 p-3 sm:p-4'} aria-label="Controles del día">
+          <div className="grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-2">
+            <button type="button" aria-label="Día anterior" disabled={ocupada} onClick={() => moverDia(-1)} className={btn}>‹</button>
+            <div className="relative min-w-0 rounded-md focus-within:outline-2 focus-within:outline-teal-700">
+              <p className="pointer-events-none text-center text-sm font-semibold capitalize text-teal-950 sm:text-base">{fechaTexto}</p>
+              <input aria-label="Fecha de asistencia" type="date" value={fechaDia} disabled={ocupada}
+                onChange={e => cambiarDia(e.target.value)}
+                className="absolute inset-0 h-full min-h-6 w-full cursor-pointer opacity-0 [&::-webkit-calendar-picker-indicator]:absolute [&::-webkit-calendar-picker-indicator]:inset-0 [&::-webkit-calendar-picker-indicator]:h-full [&::-webkit-calendar-picker-indicator]:w-full" />
             </div>
-            <button type="button" disabled={!editable || !totalCambios} onClick={guardarRegistro}
-              className="min-h-11 rounded-lg bg-blue-700 px-4 text-sm font-bold text-white hover:bg-blue-800 disabled:cursor-not-allowed disabled:opacity-50">
-              {guardando ? 'Guardando…' : 'Guardar asistencia'}
-            </button>
+            <button type="button" aria-label="Día siguiente" disabled={ocupada} onClick={() => moverDia(1)} className={btn}>›</button>
           </div>
-          {mensaje.texto && <p role={mensaje.tipo === 'error' ? 'alert' : 'status'}
-            className={'mt-2 rounded-md px-3 py-2 text-sm ' + (mensaje.tipo === 'error' ? 'bg-red-50 text-red-800' : mensaje.tipo === 'exito' ? 'bg-emerald-50 text-emerald-800' : 'bg-blue-50 text-slate-800')}>{mensaje.texto}</p>}
-        </section>
-
-        {vista === 'dia' ? <>
-          <section className="mb-4 rounded-xl border border-slate-200 bg-white p-4">
-            <div className="flex flex-wrap items-end gap-2">
-              <label className="min-w-44 text-sm font-semibold text-slate-700">Fecha de asistencia
-                <input type="date" value={fechaDia} disabled={deshabilitarFecha}
-                  onChange={e => cambiarDia(e.target.value)} className={campo} />
-              </label>
-              <button type="button" className={btnSecundario} disabled={deshabilitarFecha} onClick={irAlMesActual}>Hoy</button>
-              {!esFinDeSemana(fechaDia) && <button type="button" className={btnSecundario} disabled={!editable || !fechaEditable(fechaDia)}
-                onClick={() => alternarDiaBloqueado(fechaDia)}>{diasBloqueados.has(fechaDia) ? 'Habilitar día' : 'Bloquear día'}</button>}
-            </div>
-            <p className="mt-3 text-sm font-semibold capitalize text-slate-700">{fechaLegible.format(new Date(fechaDia + 'T12:00:00Z'))}</p>
-            {diasBloqueados.has(fechaDia) ? <p className="mt-1 text-sm text-slate-600">Día no laborable. No se pueden registrar marcas.</p> : <>
-              <p className="mt-1 text-sm text-slate-600">{sinMarcarDia} de {estudiantesActivos.length} estudiantes activos sin marcar.</p>
-              <button type="button" disabled={!editarDia || !sinMarcarDia}
-                onClick={() => setAsistencia(prev => marcarPresentes(prev, estudiantesActivos.map(est => est.id), fechaDia))}
-                className="mt-3 min-h-11 rounded-lg bg-emerald-700 px-4 text-sm font-bold text-white hover:bg-emerald-800 disabled:opacity-50">Marcar a todos presentes</button>
-              <p className="mt-2 text-xs text-slate-600">Solo marca estudiantes sin estado. No modifica ausencias, excusas ni tardanzas registradas.</p>
-            </>}
-          </section>
-
-          {estudiantesActivos.length === 0 && <p className="rounded-xl border bg-white p-4 text-sm text-slate-600">No hay estudiantes activos en esta sección.</p>}
-          <ul className="space-y-2" aria-label="Lista de asistencia del día">
-            {estudiantesActivos.map(est => {
-              const estado = asistencia[est.id + '_' + fechaDia]
-              const nombre = est.nombre_completo || 'Estudiante'
-              return <li key={est.id} className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200 bg-white p-3">
-                <div>
-                  <p className="font-semibold text-slate-900">{est.numero_orden ?? '—'}. {nombre}</p>
-                  <p className="text-sm text-slate-600">{estado ? etiquetasDia[estado] : etiquetasDia.sin}</p>
-                </div>
-                <div className="flex flex-wrap gap-1.5" role="group" aria-label={'Asistencia de ' + nombre}>
-                  {ESTADOS.map(letra => <button key={letra} type="button" disabled={!editarDia} aria-pressed={estado === letra}
-                    aria-label={NOMBRES_ESTADOS[letra] + ' · ' + nombre}
-                    className={'h-11 min-w-11 rounded-lg border font-bold disabled:opacity-50 ' +
-                      (estado === letra ? obtenerColorCelda(letra) : 'border-slate-300 bg-white text-slate-800 hover:bg-slate-100')}
-                    onClick={() => cambiarMarca(est.id, fechaDia, letra)}>{letra}</button>)}
-                  {estado && <button type="button" disabled={!editarDia} aria-label={'Quitar marca · ' + nombre}
-                    className="min-h-11 rounded-lg px-2 text-sm font-semibold text-slate-700 underline disabled:opacity-50"
-                    onClick={() => cambiarMarca(est.id, fechaDia, null)}>Quitar</button>}
-                </div>
-              </li>
-            })}
+          {diaLaborable ? <>
+            <button type="button" disabled={!editarDia || !sinMarcarDia}
+              onClick={() => setAsistencia(prev => marcarPresentes(prev, estudiantesActivos.map(est => est.id), fechaDia))}
+              className="min-h-11 w-full rounded-xl bg-teal-100 px-3 text-sm font-bold text-teal-950 hover:bg-teal-200 disabled:opacity-50">
+              Marcar presentes
+            </button>
+            <dl className="grid grid-cols-3 gap-1.5 min-[370px]:grid-cols-5">
+              {([['P', 'Presentes'], ['A', 'Ausentes'], ['T', 'Tardanzas'], ['E', 'Excusas'], ['sin', 'Sin marcar']] as const).map(([id, texto]) =>
+                <div key={id} className={'flex min-w-0 flex-col rounded-xl px-1 py-2 text-center ' + coloresMarca[id]}>
+                  <dt className="order-2 text-[11px] font-medium min-[480px]:text-xs">{texto}</dt>
+                  <dd className="text-xl font-bold tabular-nums">{resumenDia[id]}</dd>
+                </div>)}
+            </dl>
+          </> : <p role="status" className="rounded-lg bg-slate-100 p-2 text-sm text-slate-700">{diasBloqueados.has(fechaDia) ? 'Día no laborable. No se pueden registrar marcas.' : 'Fecha fuera del año escolar. Solo lectura.'}</p>}
+          <div className="flex flex-wrap items-center justify-between gap-1">
+            <button type="button" className={btn} disabled={ocupada} onClick={irAlMesActual}>Hoy</button>
+            {!esFinDeSemana(fechaDia) && <button type="button" className={btn} disabled={!editable || !fechaEditable(fechaDia)}
+              onClick={() => alternarDiaBloqueado(fechaDia)}>{diasBloqueados.has(fechaDia) ? 'Habilitar día' : 'Bloquear día'}</button>}
+          </div>
+        </section> : <section className={tarjeta + ' space-y-3 p-3 sm:p-4'} aria-label="Controles del mes">
+          <div className="grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-2">
+            <button type="button" aria-label="Mes anterior" disabled={ocupada} onClick={() => cambiarMes(-1)} className={btn}>‹</button>
+            <select aria-label="Mes y año" value={anioActual + '-' + mesActual} disabled={ocupada}
+              onChange={e => { const [anio, mes] = e.target.value.split('-').map(Number); cambiarPeriodo(mes, anio) }}
+              className="min-h-11 min-w-0 w-full rounded-lg border border-transparent bg-white px-1 text-center text-sm font-semibold text-teal-950 sm:text-base">
+              {Array.from(new Set([...anosDisponibles, anioActual])).sort((a, b) => a - b).map(anio =>
+                <optgroup key={anio} label={String(anio)}>
+                  {nombresMeses.map((mes, i) => <option key={mes} value={anio + '-' + i}>{mes} de {anio}</option>)}
+                </optgroup>)}
+            </select>
+            <button type="button" aria-label="Mes siguiente" disabled={ocupada} onClick={() => cambiarMes(1)} className={btn}>›</button>
+          </div>
+          {listo && !mesFuera && seccionId && userId && <DescargarMatriz modelo={async () => matrizAsistencia(inicioMes.slice(0,7),seccionId,await leerListaParaMatriz(supabase,seccionId,userId),bloqueos)}
+            nombre={'plantilla_asistencia_'+inicioMes.slice(0,7)} className={btn + ' w-full'} disabled={ocupada}>Descargar matriz Excel</DescargarMatriz>}
+          <div className="flex flex-wrap items-center justify-between gap-1">
+            <button type="button" disabled={ocupada} onClick={irAlMesActual} className={btn}>Mes actual</button>
+            <input type="file" accept={EXTENSION_MATRIZ_IDENTIFICADA} ref={archivoCsvRef} onChange={importarAsistenciaCSV} className="hidden" />
+            <button type="button" disabled={!editable} onClick={() => archivoCsvRef.current?.click()} className={btn}>Importar Excel</button>
+          </div>
+          <ul className="flex flex-wrap gap-x-3 gap-y-1 text-xs text-slate-600" aria-label="Leyenda de estados de asistencia">
+            {ESTADOS.map(st => <li key={st} className="flex items-center gap-1.5"><span className={'inline-flex size-6 items-center justify-center rounded-lg font-bold ' + coloresMarca[st]}>{st}</span>{NOMBRES_ESTADOS[st]}</li>)}
           </ul>
-        </> : <>
-          <section className="mb-4 rounded-xl border border-slate-200 bg-white p-4">
-            <div className="flex flex-wrap items-end gap-3">
-              <button type="button" aria-label="Mes anterior" disabled={deshabilitarFecha} onClick={() => cambiarMes(-1)} className={btnSecundario}>‹</button>
-              <label className="min-w-28 text-sm font-semibold text-slate-700">Mes
-                <select value={mesActual} disabled={deshabilitarFecha} onChange={e => cambiarPeriodo(Number(e.target.value), anioActual)} className={campo}>
-                  {nombresMeses.map((mes, index) => <option key={mes} value={index}>{mes}</option>)}
-                </select>
-              </label>
-              <label className="text-sm font-semibold text-slate-700">Año
-                <select value={anioActual} disabled={deshabilitarFecha} onChange={e => cambiarPeriodo(mesActual, Number(e.target.value))} className={campo}>
-                  {Array.from(new Set([...anosDisponibles, anioActual])).sort((a, b) => a - b).map(anio => <option key={anio} value={anio}>{anio}</option>)}
-                </select>
-              </label>
-              <button type="button" aria-label="Mes siguiente" disabled={deshabilitarFecha} onClick={() => cambiarMes(1)} className={btnSecundario}>›</button>
-              <button type="button" disabled={deshabilitarFecha} onClick={irAlMesActual} className={btnSecundario}>Hoy</button>
-              {listo && !mesFuera && seccionId && userId && <DescargarMatriz modelo={async () => matrizAsistencia(inicioMes.slice(0,7),seccionId,await leerListaParaMatriz(supabase,seccionId,userId),bloqueos)}
-                nombre={'plantilla_asistencia_'+inicioMes.slice(0,7)} className={btnSecundario} disabled={ocupada}>Descargar matriz Excel</DescargarMatriz>}
-              <input type="file" accept={EXTENSION_MATRIZ_IDENTIFICADA} ref={archivoCsvRef} onChange={importarAsistenciaCSV} className="hidden" />
-              <button type="button" disabled={!editable} onClick={() => archivoCsvRef.current?.click()} className={btnSecundario}>Importar Excel</button>
-            </div>
-            <p className="mt-3 text-sm font-medium text-slate-700">{totalDiasLaborables} días laborables · P: Presente · A: Ausente · E: Excusa · T: Tardanza</p>
-          </section>
+          <p className="text-xs text-slate-600">{totalDiasLaborables} días laborables</p>
+        </section>}
 
-          <div className="overflow-x-auto rounded-xl border border-slate-300 bg-white" tabIndex={0} aria-label="Cuadrícula mensual de asistencia, desplázate para ver todas las fechas">
-            <table className="w-full min-w-[1400px] table-fixed border-collapse text-sm">
-              <thead className="bg-slate-700 text-white">
-                <tr>
-                  <th scope="col" className="sticky left-0 z-10 w-12 border-r border-slate-600 bg-slate-800 p-2">No.</th>
-                  <th scope="col" className="sticky left-12 z-10 w-44 border-r border-slate-600 bg-slate-800 p-2 text-left md:w-56">Estudiante</th>
-                  {arrayDias.map(dia => {
-                    const fecha = obtenerFechaISO(dia, mesActual, anioActual)
-                    const bloqueado = diasBloqueados.has(fecha)
-                    return <th scope="col" key={dia} className={'w-11 border-r border-slate-600 p-1 text-center ' + (bloqueado ? 'bg-slate-900' : '')}>
-                      <span className="block text-xs">{inicialesDias[new Date(anioActual, mesActual, dia).getDay()]}</span>
-                      {dia}
-                      {!esFinDeSemana(fecha) && <button type="button" disabled={!editable || !fechaEditable(fecha)}
-                        onClick={() => alternarDiaBloqueado(fecha)} aria-label={`${bloqueado ? 'Habilitar' : 'Bloquear'} ${fecha}`}
-                        className="block min-h-8 w-full text-[11px] underline disabled:opacity-50">{bloqueado ? 'Abrir' : 'Cerrar'}</button>}
-                    </th>
-                  })}
-                  {ESTADOS.map(estado => <th key={estado} scope="col" className="w-12 p-2" aria-label={NOMBRES_ESTADOS[estado]}>{estado}</th>)}
-                </tr>
-              </thead>
-              <tbody>
-                {estudiantes.map((est, i) => {
-                  const resumen = calcularResumenEstudiante(est.id)
-                  const retirado = esRetirado(est)
-                  const nombre = est.nombre_completo || 'Estudiante'
-                  const fondo = i % 2 ? 'bg-slate-50' : 'bg-white'
-                  return <tr key={est.id} className={fondo}>
-                    <td className={'sticky left-0 z-10 border-r border-slate-200 p-2 text-center font-semibold ' + fondo}>{est.numero_orden}</td>
-                    <th scope="row" className={'sticky left-12 z-10 truncate border-r border-slate-200 p-2 text-left font-semibold ' + fondo}>{nombre} {retirado && <span className="text-xs text-red-800">Retirado</span>}</th>
+        <section className={tarjeta + ' overflow-hidden'} aria-label={vista === 'dia' ? 'Registro diario' : 'Registro mensual'}>
+          <div className="flex items-center gap-2 px-3 py-3 sm:px-4">
+            <label className="flex min-h-11 min-w-0 flex-1 items-center gap-2 rounded-xl border border-slate-200 px-3 focus-within:border-teal-700">
+              <svg aria-hidden="true" viewBox="0 0 24 24" className="size-5 shrink-0 text-slate-500" fill="none" stroke="currentColor" strokeWidth="1.8"><circle cx="10.5" cy="10.5" r="6.5" /><path d="m16 16 4 4" strokeLinecap="round" /></svg>
+              <input type="search" aria-label="Buscar estudiante" value={busqueda} onChange={e => setBusqueda(e.target.value)}
+                placeholder="Buscar estudiante" className="min-h-11 min-w-0 flex-1 bg-transparent text-base text-slate-900 outline-none" />
+            </label>
+            <p aria-live="polite" className="shrink-0 text-xs tabular-nums text-slate-600">{visibles.length} de {lista.length}</p>
+          </div>
+          <p className="border-y border-slate-100 bg-slate-50 px-3 py-2.5 text-xs text-slate-700 sm:px-4 sm:text-sm">{vista === 'dia'
+            ? '«Marcar presentes» solo completa los espacios vacíos. Pulsa la misma marca para quitarla.'
+            : 'Pulsa un día para abrir su lista. Cada casilla alterna entre P, A, E, T y vacío.'}</p>
+          {!visibles.length ? <p className="px-3 py-4 text-sm text-slate-600">{lista.length ? 'No hay estudiantes que coincidan con la búsqueda.' : 'No hay estudiantes en esta lista.'}</p> : vista === 'dia' ?
+            <ul className="divide-y divide-slate-100" aria-label="Lista de asistencia del día">
+              {visibles.map(est => {
+                const estado = asistencia[est.id + '_' + fechaDia]
+                const nombre = est.nombre_completo || 'Estudiante'
+                const iniciales = nombre.trim().split(/\s+/).slice(0, 2).map(p => p[0]).join('').toUpperCase()
+                return <li key={est.id} className="space-y-2 px-3 py-3 sm:px-4">
+                  <div className="flex min-w-0 items-center gap-2">
+                    <span className="min-w-6 text-xs font-medium tabular-nums text-slate-600">{est.numero_orden == null ? '—' : String(est.numero_orden).padStart(2, '0')}</span>
+                    <span aria-hidden="true" className="flex size-8 shrink-0 items-center justify-center rounded-full bg-teal-100 text-xs font-bold text-teal-900">{iniciales}</span>
+                    <p className="min-w-0 break-words text-sm font-bold text-teal-950 sm:text-base">{nombre}</p>
+                  </div>
+                  <div className="grid grid-cols-2 gap-1.5 min-[370px]:grid-cols-4" role="group" aria-label={'Asistencia de ' + nombre}>
+                    {ESTADOS.map(letra => <button key={letra} type="button" disabled={!editarDia} aria-pressed={estado === letra}
+                      aria-label={NOMBRES_ESTADOS[letra] + ' · ' + nombre}
+                      className={'min-h-11 rounded-xl border px-1 text-xs font-bold disabled:opacity-60 sm:text-sm ' +
+                        (estado === letra ? coloresMarca[letra] : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50')}
+                      onClick={() => cambiarMarca(est.id, fechaDia, estado === letra ? null : letra)}>{NOMBRES_ESTADOS[letra]}</button>)}
+                  </div>
+                </li>
+              })}
+            </ul> : <div className="max-h-[62dvh] overflow-auto" tabIndex={0} aria-label="Cuadrícula mensual, desliza para ver todas las fechas">
+              <table className="w-max min-w-full table-fixed border-separate border-spacing-0 text-sm">
+                <thead className="sticky top-0 z-20 bg-slate-100 text-slate-800">
+                  <tr>
+                    <th scope="col" className="sticky left-0 z-10 w-32 min-w-32 border-b border-r border-slate-200 bg-slate-100 px-2 py-2 text-left text-xs sm:w-48 sm:min-w-48">Estudiante</th>
                     {arrayDias.map(dia => {
                       const fecha = obtenerFechaISO(dia, mesActual, anioActual)
                       const bloqueado = diasBloqueados.has(fecha) || !fechaEditable(fecha)
-                      const estado = asistencia[est.id + '_' + fecha]
-                      return <td key={dia} className="border-r border-slate-100 p-0">
-                        <button type="button" disabled={!editable || bloqueado || retirado}
-                          aria-label={`${nombre}, ${fecha}: ${bloqueado ? 'No laborable' : estado ? NOMBRES_ESTADOS[estado] : 'Sin marcar'}`}
-                          onClick={() => alternarAsistencia(est.id, fecha)}
-                          className={`h-9 w-full border text-xs font-bold ${bloqueado ? 'bg-slate-100 text-slate-500' : estado ? obtenerColorCelda(estado) : 'border-slate-100 bg-white text-slate-700'}`}>
-                          {bloqueado ? '—' : estado || ''}
+                      return <th scope="col" key={dia} className={'w-12 min-w-12 border-b border-slate-200 text-center ' + (bloqueado ? 'bg-slate-200 text-slate-600' : 'bg-slate-100')}>
+                        <button type="button" className="min-h-11 w-full rounded-sm text-xs font-semibold hover:bg-teal-100"
+                          aria-label={'Abrir asistencia del ' + fecha + (bloqueado ? ' · No laborable o fuera de rango' : '')}
+                          disabled={ocupada} onClick={() => { cambiarPeriodo(mesActual, anioActual, dia); setVista('dia') }}>
+                          <span className="block">{inicialesDias[new Date(anioActual, mesActual, dia).getDay()]}</span>
+                          {String(dia).padStart(2, '0')}
                         </button>
-                      </td>
+                      </th>
                     })}
-                    {ESTADOS.map(estado => <td key={estado} className="border-l border-slate-200 p-2 text-center font-bold">{resumen[estado]}</td>)}
+                    {ESTADOS.map(estado => <th key={estado} scope="col" className="w-11 min-w-11 border-b border-slate-200 p-1" aria-label={NOMBRES_ESTADOS[estado]}>{estado}</th>)}
                   </tr>
-                })}
-              </tbody>
-              <tfoot className="border-t bg-slate-100 font-semibold">
-                <tr>
-                  <th className="sticky left-0 z-10 bg-slate-100 p-2 text-right" colSpan={2} scope="row">Presentes</th>
-                  {arrayDias.map(dia => {
-                    const fecha = obtenerFechaISO(dia, mesActual, anioActual)
-                    return <td key={dia} className="p-2 text-center">{diasBloqueados.has(fecha) || !fechaEditable(fecha) ? '—' : contarPresentesDia(fecha)}</td>
+                </thead>
+                <tbody>
+                  {visibles.map(est => {
+                    const resumen = calcularResumenEstudiante(est.id)
+                    const retirado = esRetirado(est)
+                    const nombre = est.nombre_completo || 'Estudiante'
+                    return <tr key={est.id}>
+                      <th scope="row" className="sticky left-0 z-10 max-w-32 border-b border-r border-slate-100 bg-white px-2 py-2 text-left text-xs font-semibold text-teal-950 sm:max-w-48">
+                        <span className="break-words">{est.numero_orden == null ? '' : String(est.numero_orden).padStart(2, '0') + '. '}{nombre}</span>
+                        {retirado && <span className="block text-[10px] text-rose-800">Retirado</span>}
+                      </th>
+                      {arrayDias.map(dia => {
+                        const fecha = obtenerFechaISO(dia, mesActual, anioActual)
+                        const bloqueado = diasBloqueados.has(fecha) || !fechaEditable(fecha)
+                        const estado = asistencia[est.id + '_' + fecha]
+                        return <td key={dia} className={'border-b border-slate-100 p-0.5 text-center ' + (bloqueado ? 'bg-slate-100' : '')}>
+                          <button type="button" disabled={!editable || bloqueado || retirado}
+                            aria-label={nombre + ', ' + fecha + ': ' + (bloqueado ? 'No laborable o fuera de rango' : estado ? NOMBRES_ESTADOS[estado] : 'Sin marcar')}
+                            onClick={() => alternarAsistencia(est.id, fecha)}
+                            className={'min-h-11 w-full rounded-lg border text-xs font-bold ' + (bloqueado ? 'border-transparent text-slate-500' : estado ? coloresMarca[estado] : 'border-slate-100 text-slate-600 hover:bg-slate-50')}>
+                            {bloqueado ? '—' : estado || ''}
+                          </button>
+                        </td>
+                      })}
+                      {ESTADOS.map(estado => <td key={estado} className="border-b border-l border-slate-100 p-1 text-center font-bold">{resumen[estado]}</td>)}
+                    </tr>
                   })}
-                  <td colSpan={4} />
-                </tr>
-              </tfoot>
-            </table>
+                </tbody>
+                <tfoot className="bg-slate-100 text-xs font-semibold">
+                  <tr>
+                    <th className="sticky left-0 z-10 bg-slate-100 p-2 text-left" scope="row">Presentes del grupo</th>
+                    {arrayDias.map(dia => {
+                      const fecha = obtenerFechaISO(dia, mesActual, anioActual)
+                      return <td key={dia} className="p-2 text-center">{diasBloqueados.has(fecha) || !fechaEditable(fecha) ? '—' : contarPresentesDia(fecha)}</td>
+                    })}
+                    <td colSpan={4} />
+                  </tr>
+                </tfoot>
+              </table>
+            </div>}
+        </section>
+        {(totalCambios > 0 || mensaje.texto || ultimoGuardado) && <section className={tarjeta + ' sticky bottom-0 z-30 px-3 py-2.5'} aria-label="Guardar asistencia">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <p className={'text-sm font-semibold ' + (totalCambios ? 'text-amber-800' : 'text-slate-600')} role="status">
+                {totalCambios ? totalCambios + (totalCambios === 1 ? ' cambio pendiente' : ' cambios pendientes') : 'Sin cambios pendientes'}
+              </p>
+              {ultimoGuardado && <p className="text-xs text-slate-600">Último guardado: {ultimoGuardado}</p>}
+            </div>
+            {totalCambios > 0 && <button type="button" disabled={!editable} onClick={guardarRegistro}
+              className="min-h-11 rounded-lg bg-teal-800 px-3 text-sm font-bold text-white hover:bg-teal-900 disabled:opacity-50">
+              {guardando ? 'Guardando…' : 'Guardar asistencia'}
+            </button>}
           </div>
-          <p className="mt-3 text-sm text-slate-600">Pulsa una casilla laborable para alternar su estado. Para tomar lista o elegir un estado directamente, usa la vista diaria.</p>
-        </>}
+          {mensaje.texto && <p role={mensaje.tipo === 'error' ? 'alert' : 'status'}
+            className={'mt-2 rounded-md px-2 py-1.5 text-sm ' + (mensaje.tipo === 'error' ? 'bg-red-50 text-red-800' : mensaje.tipo === 'exito' ? 'bg-emerald-50 text-emerald-800' : 'bg-blue-50 text-slate-800')}>{mensaje.texto}</p>}
+        </section>}
       </div>
     </div>
   )
