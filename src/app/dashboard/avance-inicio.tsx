@@ -37,6 +37,14 @@ const iconosMaterias = new Map<string, { color: string; trazo: string }>([
   ['formacion_integral_humana_y_religiosa', { color: 'bg-indigo-100 text-indigo-800', trazo: 'M17 16l3-3a5 5 0 0 0-7-7l-5 5 1 1a2 2 0 0 0 3 0l2-2 4 4a2 2 0 0 1 0 2l-4 4a2 2 0 0 1-3 0l-7-7a5 5 0 0 1 7-7l1 1m0 9 3 3m-1-5 3 3' }],
 ])
 
+function prioridadAsignaturaInicio(nombre: string) {
+  switch (normalizarAsignatura(nombre)) {
+    case 'lengua_espanola': return 0
+    case 'matematica': return 1
+    default: return 2
+  }
+}
+
 function IconoAsignatura({ nombre }: { nombre: string }) {
   const clave = normalizarAsignatura(nombre)
   const icono = iconosMaterias.get(clave === 'frances' ? 'ingles' : clave) ?? {
@@ -93,6 +101,8 @@ export function AvanceInicio({ seccionId, ano, asignaturas, errorCatalogo, reint
   const resultado = dato?.clave === clave ? dato : null
   const estudiantes = resultado?.estudiantes ?? null
   const avance = resultado?.avance ?? null
+  const materiasOrdenadas = avance?.materias.slice().sort((a, b) =>
+    prioridadAsignaturaInicio(a.nombre) - prioridadAsignaturaInicio(b.nombre)) ?? []
   const observaciones = progresoBoletin?.clave === clave ? progresoBoletin : null
 
   useEffect(() => {
@@ -210,7 +220,7 @@ export function AvanceInicio({ seccionId, ano, asignaturas, errorCatalogo, reint
         !avance?.estudiantes ? <p className="mt-3 text-sm text-slate-600">Esta sección no tiene estudiantes activos.</p> : <>
           <p className="mt-2 text-xs text-slate-600">Se cuenta un estudiante por materia cuando tiene C1, C2 y C3 del período.</p>
           <ul className="mt-2 divide-y divide-slate-200 border-t border-slate-200">
-            {avance.materias.map(materia => <li key={materia.id}>
+            {materiasOrdenadas.map(materia => <li key={materia.id}>
               <Link href={urlNotas(materia.id)} className={'flex min-h-14 items-center gap-2 rounded-md py-2 hover:bg-teal-50 sm:gap-3 ' + foco}>
                 <IconoAsignatura nombre={materia.nombre} />
                 <span className="min-w-0 flex-1 break-words text-sm font-semibold text-teal-950">{materia.nombre}</span>
