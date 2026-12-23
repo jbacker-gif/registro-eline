@@ -22,11 +22,10 @@ type Props = {
   reintentar: () => void
   elegirSeccion: (id: string) => void | boolean
   rutaModulo: (ruta: string, requiereSeccion: boolean) => string
-  fueraDeInicio?: boolean
 }
 
 export function BarraDocente({ nombre, secciones, seccion, cargando, errorSecciones, errorCatalogo,
-  reintentar, elegirSeccion, rutaModulo, fueraDeInicio }: Props) {
+  reintentar, elegirSeccion, rutaModulo }: Props) {
   const dialogo = useRef<HTMLDialogElement>(null)
   const [panel, setPanel] = useState<'seccion' | 'buscar' | 'avisos'>('seccion')
   const [busquedaGlobal, setBusquedaGlobal] = useState('')
@@ -114,7 +113,6 @@ export function BarraDocente({ nombre, secciones, seccion, cargando, errorSeccio
         <h2 id="inicio-panel-titulo" className={titulo}>{panel === 'seccion' ? 'Cambiar sección' : panel === 'buscar' ? 'Buscar en ELINE' : 'Notificaciones'}</h2>
         <button type="button" onClick={cerrarPanel} className={boton}>Cerrar</button>
       </div>
-      {panel === 'seccion' && fueraDeInicio && <p className="mb-3 text-sm text-slate-600">Al elegir otra sección, se abrirá Inicio con esa sección activa.</p>}
       {panel === 'seccion' ? (
         cargando ? <p role="status">Cargando tus secciones…</p> : errorSecciones ?
           <button type="button" onClick={reintentar} className={boton}>Reintentar carga de secciones</button> : !secciones.length ?

@@ -2,8 +2,8 @@
 
 import Link from 'next/link'
 import './panel-docente.css'
-import { useEffect, useRef, useState } from 'react'
-import { useRouter, usePathname } from 'next/navigation'
+import { Fragment, Suspense, useEffect, useRef, useState } from 'react'
+import { useRouter, usePathname, useSearchParams } from 'next/navigation'
 import { supabase } from '../../lib/supabase'
 import Image from 'next/image'
 import { BarraDocente } from './barra-docente'
@@ -27,18 +27,40 @@ function Icono({ tipo }: { tipo: string }) {
 
 function BarraEnModulo({ nombre }: { nombre: string }) {
   const router = useRouter()
+  const pathname = usePathname()
+  const params = useSearchParams()
   const { secciones, seccion, cargando, errorSecciones, errorCatalogo, reintentar } =
     useSeccionCurricular('/dashboard', false)
   return <BarraDocente nombre={nombre} secciones={secciones} seccion={seccion} cargando={cargando}
-    errorSecciones={errorSecciones} errorCatalogo={errorCatalogo} reintentar={reintentar} fueraDeInicio
+    errorSecciones={errorSecciones} errorCatalogo={errorCatalogo} reintentar={reintentar}
     elegirSeccion={id => {
       if (id === seccion?.id) return true
       if (!window.dispatchEvent(new Event('eline:antes-navegar', { cancelable: true }))) return false
-      router.push('/dashboard?' + new URLSearchParams({ seccion_id: id }))
+      const destino = new URLSearchParams({ seccion_id: id })
+      const periodo = params.get('periodo')
+      if (periodo && /^P[1-4]$/.test(periodo) &&
+        ['/dashboard/boletines', '/dashboard/calificaciones'].some(ruta => pathname === ruta || pathname.startsWith(ruta + '/'))) {
+        destino.set('periodo', periodo)
+      }
+      localStorage.setItem('ultimaSeccionActiva', id)
+      router.push(pathname + '?' + destino, { scroll: false })
       return true
     }}
     rutaModulo={(ruta, requiereSeccion) => requiereSeccion && seccion
       ? ruta + '?' + new URLSearchParams({ seccion_id: seccion.id }) : ruta} />
+}
+
+function ContenidoDocente({ nombre, children }: { nombre: string; children: React.ReactNode }) {
+  const pathname = usePathname()
+  const params = useSearchParams()
+  if (pathname.replace(/\/$/, '') === '/dashboard') return children
+  // Algunos módulos consultan la sección al montarse, así que se vuelven a
+  // montar al cambiar de sección, sin arrastrar selecciones del grupo anterior.
+  const seccionId = params.get('seccion_id') ?? ''
+  return <>
+    <BarraEnModulo key={pathname + ':' + seccionId} nombre={nombre} />
+    <Fragment key={seccionId}>{children}</Fragment>
+  </>
 }
 
 export default function DashboardLayout({ children }: { children: React.ReactNode }) {
@@ -192,8 +214,9 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
       </aside>
 
       <main className="min-h-0 min-w-0 flex-1 overflow-y-auto overflow-x-hidden print:block print:overflow-visible"><NombreDocente.Provider value={nombre}>
-        {pathname.replace(/\/$/, '') !== '/dashboard' && <BarraEnModulo key={pathname} nombre={nombre} />}
-        {children}
+        <Suspense fallback={null}>
+          <ContenidoDocente nombre={nombre}>{children}</ContenidoDocente>
+        </Suspense>
       </NombreDocente.Provider></main>
       <nav className="eline-quick-nav xl:hidden print:hidden" aria-label="Acceso rápido">
         {[[0, 'Inicio'], [1, 'Asistencia'], [3, 'Notas'], [6, 'Boletines']].map(([i, corto]) => enlace(menuItems[Number(i)], String(corto)))}
