@@ -153,11 +153,7 @@ export default function Dashboard() {
         <p className="eline-eyebrow">ELINE · PANEL DOCENTE</p>
         <h1>{anoCerrado ? 'Archivo del año escolar' : nombreCorto ? `¡Hola, ${nombreCorto}!` : 'Tu registro escolar'}</h1>
         <p>{anoCerrado ? 'Consulta tus registros de años anteriores.' : 'Asistencia, notas y boletines de tu aula en un solo lugar.'}</p>
-        {seccion && <p aria-live="polite" className="eline-contexto">
-          <strong>Sección {seccion.grado} {seccion.identificador}</strong>
-          {[seccion.tanda, seccion.ano_escolar].filter(Boolean).map(dato => <span key={dato}> · {dato}</span>)}
-          {anoCerrado && <span> · Solo lectura</span>}
-        </p>}
+        {anoCerrado && <p className="eline-archivo">Solo lectura</p>}
         {seccion && <div className="eline-hero-actions">
           <Link href={'/dashboard/asistencia?' + new URLSearchParams({ seccion_id: seccion.id })}>{anoCerrado ? 'Consultar asistencia' : 'Pasar lista'}</Link>
           <Link href={'/dashboard/calificaciones?' + new URLSearchParams({ seccion_id: seccion.id })}>{anoCerrado ? 'Consultar notas' : 'Digitar notas'}</Link>

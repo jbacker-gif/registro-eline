@@ -19,18 +19,18 @@
 .eline-header{color:#104f44}
 .eline-quick-nav{position:relative;z-index:20;flex:none;display:flex;align-items:stretch;justify-content:space-around;gap:.1rem;padding:.3rem .35rem calc(.3rem + env(safe-area-inset-bottom,0px));border-top:1px solid #d5e3dc;background:#fff;color:#34544a}
 .eline-quick-nav .eline-nav-link{flex:1;justify-content:center;flex-direction:column;gap:.2rem;font-size:.7rem;padding:.25rem .1rem}
-.eline-hero{border-radius:1.25rem;padding:clamp(1.25rem,4vw,3rem);color:#fff;background-color:#07544a;background-image:linear-gradient(90deg,#07544a 0%,#07544a 35%,#07544a36 73%,transparent 100%),url('/eline-panel/amanecer.webp');background-position:right center;background-size:cover;min-height:15rem}
-.eline-hero h1{font:800 clamp(1.85rem,4vw,3.15rem)/1.07 ELINE Jakarta,system-ui,sans-serif;margin:.55rem 0;max-width:26ch;overflow-wrap:anywhere}
-.eline-hero p{max-width:40ch}
+.eline-hero{border-radius:1.25rem;padding:clamp(1rem,3vw,2.25rem);color:#fff;background-color:#07544a;background-image:linear-gradient(90deg,#07544a 0%,#07544af0 28%,#07544a99 62%,#07544a22 100%),url('/eline-panel/amanecer.webp');background-position:center,right 56%;background-size:cover;background-repeat:no-repeat;min-height:13.25rem}
+.eline-hero h1{font:800 clamp(1.85rem,4vw,3.15rem)/1.07 ELINE Jakarta,system-ui,sans-serif;margin:.4rem 0;max-width:26ch;overflow-wrap:anywhere}
+.eline-hero p{max-width:45ch}
 .eline-eyebrow{color:#ffe29b;font-size:.72rem;font-weight:800;letter-spacing:.095em}
-.eline-contexto{display:inline-block;margin-top:1rem;padding:.4rem .65rem;background:#053c34;border:1px solid #458277;border-radius:.6rem;font-size:.82rem}
+.eline-hero .eline-archivo{margin-top:.3rem;color:#ffe29b;font-size:.82rem;font-weight:700}
 .eline-card-accion{display:block;min-width:0;padding:1rem;background:#fff;border:1px solid #d5e3db;border-radius:.9rem;color:#133a32}
 .eline-card-accion:hover{border-color:#5a9e86;background:#f9fffc}
 .eline-card-icon{display:grid;place-items:center;width:2.3rem;height:2.3rem;margin-bottom:.55rem;border-radius:.7rem;background:#d8f2e7;color:#0d6750}
 .eline-card-icon svg{width:1.25rem;height:1.25rem}
 .eline-card-accion:nth-child(2) .eline-card-icon{background:#ffecc4;color:#8c570f}
 .eline-card-accion:nth-child(3) .eline-card-icon{background:#e2ecff;color:#224e91}
-@media(max-width:40rem){.eline-hero{min-height:13rem;background-image:linear-gradient(90deg,#07544a 0%,#07544a 26%,#07544abf 72%,#07544a60 100%),url('/eline-panel/amanecer.webp');background-position:63% center}.eline-card-accion{display:grid;grid-template-columns:2.3rem 1fr;column-gap:.7rem;padding:.7rem;align-items:center}.eline-card-icon{grid-row:span 2;margin:0}}
+@media(max-width:40rem){.eline-card-accion{display:grid;grid-template-columns:2.3rem 1fr;column-gap:.7rem;padding:.7rem;align-items:center}.eline-card-icon{grid-row:span 2;margin:0}}
 @media(min-width:80rem){.eline-quick-nav{display:none}}
 @media print{.eline-quick-nav{display:none}}
 .eline-sidebar,.eline-drawer{background:#fff;color:#294b52}
@@ -38,9 +38,9 @@
 .eline-nav-muted,.eline-nav-grupo>p{color:#47646b}
 .eline-sidebar .eline-nav-link:hover,.eline-drawer .eline-nav-link:hover,.eline-profile:hover,.eline-signout:hover{background:#edf6f2}
 .eline-nav-link[aria-current=page]{background:#ddf2ea;color:#064d3d}
-.eline-hero-actions{display:flex;flex-wrap:wrap;gap:.55rem;margin-top:.9rem}
+.eline-hero-actions{display:flex;flex-wrap:wrap;gap:.55rem;margin-top:.75rem}
 .eline-hero-actions a{display:inline-flex;align-items:center;justify-content:center;min-height:44px;padding:.4rem .9rem;border-radius:.75rem;border:1px solid #85aead;color:#fff;background:#0b5a50;font-size:.85rem;font-weight:800}
 .eline-hero-actions a:first-child{background:#ffda55;border-color:#ffda55;color:#07372e}
 .eline-hero-actions a:hover{text-decoration:underline}
 .eline-hero-actions a:focus-visible{outline:2px solid #ffe8a2;outline-offset:2px}
-@media(max-width:40rem){.eline-hero{padding-bottom:6rem;background-image:linear-gradient(180deg,#07544a 0%,#07544a 28%,#07544a97 66%,transparent 100%),url('/eline-panel/amanecer.webp');background-position:71% bottom;background-size:auto 100%,auto 85%;background-repeat:no-repeat}}
+@media(max-width:40rem){.eline-hero{min-height:12.5rem;padding:1rem 1rem 1.15rem;background-image:linear-gradient(90deg,#07544a 0%,#07544af5 28%,#07544abe 64%,#07544a4d 100%),url('/eline-panel/amanecer.webp');background-position:center,70% 56%}.eline-hero h1{font-size:clamp(1.55rem,5.1vw,2.15rem)}.eline-hero p:not(.eline-eyebrow):not(.eline-archivo){font-size:.9rem;line-height:1.4}}
