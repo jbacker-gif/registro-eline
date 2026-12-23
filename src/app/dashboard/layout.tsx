@@ -6,7 +6,7 @@ import { Fragment, Suspense, useEffect, useRef, useState } from 'react'
 import { useRouter, usePathname, useSearchParams } from 'next/navigation'
 import { supabase } from '../../lib/supabase'
 import Image from 'next/image'
-import { BarraDocente } from './barra-docente'
+import { BarraDocente, DestinoBarraDocente } from './barra-docente'
 import { useSeccionCurricular } from './use-seccion-curricular'
 import { NombreDocente } from './nombre-docente'
 
@@ -66,6 +66,7 @@ function ContenidoDocente({ nombre, children }: { nombre: string; children: Reac
 export default function DashboardLayout({ children }: { children: React.ReactNode }) {
   const router = useRouter()
   const pathname = usePathname()
+  const [destinoBarra, setDestinoBarra] = useState<HTMLDivElement | null>(null)
   const [menuAbierto, setMenuAbierto] = useState(false)
   const menuMovil = useRef<HTMLDialogElement>(null)
 
@@ -213,11 +214,18 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
         {salir}
       </aside>
 
-      <main className="min-h-0 min-w-0 flex-1 overflow-y-auto overflow-x-hidden print:block print:overflow-visible"><NombreDocente.Provider value={nombre}>
-        <Suspense fallback={null}>
-          <ContenidoDocente nombre={nombre}>{children}</ContenidoDocente>
-        </Suspense>
-      </NombreDocente.Provider></main>
+      <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden print:block print:overflow-visible">
+        <div ref={setDestinoBarra} className="relative z-20 min-h-16 shrink-0 bg-white pt-[env(safe-area-inset-top,0px)] print:hidden" />
+        <main className="min-h-0 min-w-0 flex-1 overflow-y-auto overflow-x-hidden overscroll-y-contain print:block print:overflow-visible">
+          <DestinoBarraDocente.Provider value={destinoBarra}>
+            <NombreDocente.Provider value={nombre}>
+              <Suspense fallback={null}>
+                <ContenidoDocente nombre={nombre}>{children}</ContenidoDocente>
+              </Suspense>
+            </NombreDocente.Provider>
+          </DestinoBarraDocente.Provider>
+        </main>
+      </div>
       <nav className="eline-quick-nav xl:hidden print:hidden" aria-label="Acceso rápido">
         {[[0, 'Inicio'], [1, 'Asistencia'], [3, 'Notas'], [6, 'Boletines']].map(([i, corto]) => enlace(menuItems[Number(i)], String(corto)))}
         <button type="button" className="eline-nav-link" onClick={abrirMenu} aria-controls="menu-docente-movil" aria-expanded={menuAbierto}>

@@ -1,7 +1,8 @@
 'use client'
 
-import { useRef, useState, type MouseEvent } from 'react'
+import { createContext, useContext, useRef, useState, type MouseEvent } from 'react'
 import Link from 'next/link'
+import { createPortal } from 'react-dom'
 import Image from 'next/image'
 import { menuItems } from './navegacion-docente'
 import { anoEscolarCerrado } from '../../lib/ano-escolar'
@@ -11,6 +12,8 @@ const normalizarBusqueda = (texto: string) => texto.normalize('NFD').replace(/\p
 const titulo = 'text-lg font-semibold text-slate-950'
 const foco = 'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-700'
 const boton = 'inline-flex min-h-11 min-w-0 items-center justify-center rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-semibold text-slate-800 hover:bg-slate-100 ' + foco
+
+export const DestinoBarraDocente = createContext<HTMLDivElement | null>(null)
 
 type Props = {
   nombre: string
@@ -26,6 +29,7 @@ type Props = {
 
 export function BarraDocente({ nombre, secciones, seccion, cargando, errorSecciones, errorCatalogo,
   reintentar, elegirSeccion, rutaModulo }: Props) {
+  const destino = useContext(DestinoBarraDocente)
   const dialogo = useRef<HTMLDialogElement>(null)
   const [panel, setPanel] = useState<'seccion' | 'buscar' | 'avisos'>('seccion')
   const [busquedaGlobal, setBusquedaGlobal] = useState('')
@@ -83,9 +87,10 @@ export function BarraDocente({ nombre, secciones, seccion, cargando, errorSeccio
     </div>
   )
 
-  return (
+  if (!destino) return null
+  return createPortal(
     <>
-    <div className="sticky top-0 z-20 border-b border-slate-200 bg-white print:hidden">
+    <header className="border-b border-slate-200 bg-white print:hidden">
       <div className="mx-auto flex min-h-16 max-w-6xl items-center gap-1 px-2 sm:gap-2 sm:px-4 md:px-8">
         <Image src="/eline-panel/eline.webp" alt="ELINE" width={32} height={32} className="size-8 shrink-0 object-contain xl:hidden" />
         <button type="button" onClick={() => abrirPanel('seccion')} aria-label={seccion ? 'Cambiar sección: ' + seccion.grado + ' ' + seccion.identificador : 'Elegir sección'}
@@ -107,7 +112,7 @@ export function BarraDocente({ nombre, secciones, seccion, cargando, errorSeccio
           <span aria-hidden="true" className="flex size-9 items-center justify-center rounded-full bg-teal-100 text-xs font-bold">{iniciales || <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" className="size-5"><circle cx="12" cy="7.5" r="3.5" /><path d="M5 21a7 7 0 0 1 14 0" strokeLinecap="round" /></svg>}</span>
         </Link>
       </div>
-    </div>
+    </header>
     <dialog ref={dialogo} onKeyDown={event => { if (event.key === 'Escape') { event.preventDefault(); cerrarPanel() } }} aria-labelledby="inicio-panel-titulo" className="fixed inset-0 m-auto max-h-[min(80dvh,40rem)] w-[92vw] max-w-lg overflow-auto rounded-2xl border border-slate-200 bg-white p-4 text-slate-900 shadow-xl backdrop:bg-slate-950/45 print:hidden">
       <div className="mb-3 flex items-center justify-between gap-2">
         <h2 id="inicio-panel-titulo" className={titulo}>{panel === 'seccion' ? 'Cambiar sección' : panel === 'buscar' ? 'Buscar en ELINE' : 'Notificaciones'}</h2>
@@ -153,6 +158,7 @@ export function BarraDocente({ nombre, secciones, seccion, cargando, errorSeccio
         <p className="text-sm text-slate-600">No tienes avisos por ahora.</p>}
     </dialog>
 
-    </>
+    </>,
+    destino,
   )
 }
