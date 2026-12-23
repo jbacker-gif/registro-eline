@@ -2,6 +2,8 @@
 
 import Link from 'next/link'
 import { useEffect, useState } from 'react'
+import { anoEscolarCerrado } from '../../lib/ano-escolar'
+import { hoyInicio, leerAsistenciaInicio, leerPendientesInicio, PanelAsistenciaInicio, PanelPendientesInicio, type AsistenciaInicio } from './paneles-inicio'
 import { supabase } from '../../lib/supabase'
 import { leerNotasSeguras, type PeriodoNota } from '../../lib/notas-seguras'
 import type { AsignaturaNotas } from '../../lib/asignaturas-notas'
@@ -56,6 +58,11 @@ export function AvanceInicio({ seccionId, ano, asignaturas, errorCatalogo, reint
   const [intento, setIntento] = useState(0)
   const [dato, setDato] = useState<Resultado | null>(null)
   const [progresoBoletin, setProgresoBoletin] = useState<{ clave: string; aprobadas: number | null; error: boolean } | null>(null)
+  const [asistencia, setAsistencia] = useState<{ clave: string; dato?: AsistenciaInicio; error?: boolean }>()
+  const [pendientes, setPendientes] = useState<{ clave: string; dato?: Awaited<ReturnType<typeof leerPendientesInicio>>; error?: boolean }>()
+  const cerrado = anoEscolarCerrado(ano)
+  const hoy = hoyInicio()
+  const claveHoy = JSON.stringify([seccionId, ano, hoy, intento, cerrado])
   const clave = JSON.stringify([seccionId, ano, periodo, intento, errorCatalogo, asignaturas.map(m => m.ids)])
   const resultado = dato?.clave === clave ? dato : null
   const estudiantes = resultado?.estudiantes ?? null
@@ -74,6 +81,14 @@ export function AvanceInicio({ seccionId, ano, asignaturas, errorCatalogo, reint
         const activos = (await leerEstudiantes(seccionId, session.user.id)).filter(estudianteActivoEnAvance)
         if (!vigente) return
         if (ano) {
+          void leerAsistenciaInicio(seccionId, session.user.id, ano, hoy, cerrado, activos).then(
+            dato => { if (vigente) setAsistencia({ clave: claveHoy, dato }) },
+            () => { if (vigente) setAsistencia({ clave: claveHoy, error: true }) },
+          )
+          if (!cerrado) void leerPendientesInicio(seccionId, session.user.id, ano, periodo, activos).then(
+            dato => { if (vigente) setPendientes({ clave, dato }) },
+            () => { if (vigente) setPendientes({ clave, error: true }) },
+          )
           void contarAprobadas(seccionId, session.user.id, ano, periodo, activos).then(
             aprobadas => { if (vigente) setProgresoBoletin({ clave, aprobadas, error: false }) },
             () => { if (vigente) setProgresoBoletin({ clave, aprobadas: null, error: true }) },
@@ -93,12 +108,28 @@ export function AvanceInicio({ seccionId, ano, asignaturas, errorCatalogo, reint
     }
     void cargar()
     return () => { vigente = false }
-  }, [clave, seccionId, ano, periodo, asignaturas, errorCatalogo])
+  }, [clave, claveHoy, seccionId, ano, periodo, asignaturas, errorCatalogo, cerrado, hoy])
 
   const ficha = 'min-w-0 rounded-2xl border border-slate-200 bg-white p-3 shadow-sm sm:p-4'
   const urlNotas = (id: string) => '/dashboard/calificaciones?' + new URLSearchParams({
     seccion_id: seccionId, asignatura_id: id, periodo,
   })
+  const hoyVisible = asistencia?.clave === claveHoy ? asistencia : undefined
+  const pendientesVisibles = pendientes?.clave === clave ? pendientes : undefined
+  const tareas = []
+  const materiaPendiente = avance?.materias.filter(materia => materia.completas < avance.estudiantes)
+    .sort((a, b) => a.completas - b.completas)[0]
+  const conPeriodo = new URLSearchParams({ seccion_id: seccionId, periodo })
+  const conSeccion = new URLSearchParams({ seccion_id: seccionId })
+  if (materiaPendiente && avance) tareas.push({ titulo: 'Completar notas', detalle: materiaPendiente.nombre + ' · ' +
+    (avance.estudiantes - materiaPendiente.completas) + ' sin completar', href: urlNotas(materiaPendiente.id),
+    color: 'bg-teal-100 text-teal-900', simbolo: '✓' })
+  if (pendientesVisibles?.dato?.revisar) tareas.push({ titulo: 'Revisar observaciones',
+    detalle: pendientesVisibles.dato.revisar + ' pendientes de aprobación', href: '/dashboard/boletines/revision-ia/?' + conPeriodo,
+    color: 'bg-amber-100 text-amber-900', simbolo: '✎' })
+  if (pendientesVisibles?.dato?.sin) tareas.push({ titulo: 'Escribir observaciones',
+    detalle: pendientesVisibles.dato.sin + ' sin observación registrada', href: '/dashboard/boletines?' + conPeriodo,
+    color: 'bg-violet-100 text-violet-900', simbolo: '▤' })
   return <section aria-label="Resumen de la sección" className="space-y-3">
     <div className="grid grid-cols-2 gap-2 min-[380px]:grid-cols-3 sm:gap-3">
       <Link href={'/dashboard/estudiantes?' + new URLSearchParams({ seccion_id: seccionId })}
@@ -168,6 +199,14 @@ export function AvanceInicio({ seccionId, ano, asignaturas, errorCatalogo, reint
             </li>)}
           </ul>
         </>}
+      <Link href={'/dashboard/resumen?' + new URLSearchParams({ seccion_id: seccionId, vista: 'resumen-final' })}
+        className={'mt-3 block border-t border-slate-100 pt-3 text-center text-sm font-bold text-teal-800 hover:underline ' + foco}>Ver resumen de calificaciones <span aria-hidden="true">→</span></Link>
     </section>
+    <div className={'grid items-start gap-3 ' + (cerrado ? '' : 'lg:grid-cols-2')}>
+      <PanelAsistenciaInicio asistencia={hoyVisible?.dato} error={hoyVisible?.error || resultado?.error === 'lista' || !ano}
+        enlace={'/dashboard/asistencia?' + conSeccion} />
+      {!cerrado && <PanelPendientesInicio tareas={tareas} periodo={periodo}
+        espera={!resultado || !pendientesVisibles} omitidos={!!(resultado?.error || pendientesVisibles?.error || errorCatalogo || !ano)} />}
+    </div>
   </section>
 }

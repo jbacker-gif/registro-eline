@@ -374,6 +374,7 @@ export default function ResumenAnual() {
   useEffect(() => {
     const params = new URLSearchParams(window.location.search)
     const secId = params.get('seccion_id')
+    if (params.get('vista') === 'resumen-final') setVista('resumen-final')
     if (!secId) {
       setCargando(false)
       return
