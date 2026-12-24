@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { access } from 'node:fs/promises'
 import { claveVistaBoletin, faltaNotaBoletin, fechasPeriodoBoletin, leerAnoBoletin,
-  obtenerGradoBoletin, gradosBoletin, periodosParaObservaciones } from '../src/lib/modos-boletin.ts'
+  obtenerGradoBoletin, gradosBoletin, periodosParaObservaciones, esParcialImprimible, periodosTrasladoConDatos } from '../src/lib/modos-boletin.ts'
 import { modelosAnualesMinerd } from '../src/app/dashboard/boletines/modelos-minerd.ts'
 
 test('no usar primer grado para nivel sin plantilla', () => {
@@ -67,4 +67,15 @@ test('el parcial solo genera para el período del boletín, aunque el lote conse
     assert.deepEqual(periodosParaObservaciones(seleccion, periodo), [periodo])
   }
   assert.deepEqual(periodosParaObservaciones(seleccion), ['P1', 'P2', 'P4'])
+})
+
+test('P1–P3 son imprimibles como parciales; P4 se trabaja sin un segundo boletín', () => {
+  assert.deepEqual(['P1', 'P2', 'P3', 'P4'].filter(esParcialImprimible), ['P1', 'P2', 'P3'])
+})
+
+test('traslado solo imprime períodos con datos hasta el corte o el período del corte si está vacío', () => {
+  assert.deepEqual(periodosTrasladoConDatos('P2', p => ['P1', 'P3', 'P4'].includes(p)), ['P1'])
+  assert.deepEqual(periodosTrasladoConDatos('P2', () => false), ['P2'])
+  assert.deepEqual(periodosTrasladoConDatos('P4', () => true), ['P1', 'P2', 'P3', 'P4'])
+  assert.deepEqual(periodosTrasladoConDatos(null, () => true), [])
 })

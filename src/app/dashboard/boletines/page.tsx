@@ -2,7 +2,7 @@
 
 import { Suspense, useEffect, useState, type ReactNode } from 'react'
 import { useSearchParams } from 'next/navigation'
-import { claveVistaBoletin, faltaNotaBoletin, fechasPeriodoBoletin, leerAnoBoletin, obtenerGradoBoletin, type GradoBoletin, type ModoBoletin } from '../../../lib/modos-boletin'
+import { claveVistaBoletin, faltaNotaBoletin, fechasPeriodoBoletin, esParcialImprimible, periodosTrasladoConDatos, leerAnoBoletin, obtenerGradoBoletin, type GradoBoletin, type ModoBoletin } from '../../../lib/modos-boletin'
 import { anoEscolarCerrado } from '../../../lib/ano-escolar'
 import './boletin-periodo.css'
 import { modelosAnualesMinerd } from './modelos-minerd'
@@ -10,6 +10,7 @@ import { supabase } from '../../../lib/supabase'
 import { asignaturasDeSeccion, canonizarNotasParaInforme, normalizarAsignatura } from '../../../lib/asignaturas-notas'
 import { claveNota, leerNotasSeguras } from '../../../lib/notas-seguras'
 import GeneracionMasivaIA from './generacion-masiva-ia'
+import { consultarIA, generarSugerenciaSimuladaIA, suscribirIA } from '../../../lib/eline-ia-simulacion'
 import { admiteInformeAvance, admiteInformesPortada, paramsDeAvance } from '../../../lib/contexto-informes'
 import Link from 'next/link'
 
@@ -108,12 +109,12 @@ const competencias: Competencia[] = ['C1', 'C2', 'C3']
 const asignaturasPrimerGrado = [
   {
     key: 'lengua-espanola',
-    nombre: 'Lengua Espanola',
+    nombre: 'Lengua Española',
     aliases: ['Lengua Espanola', 'Lengua Española'],
   },
   {
     key: 'matematica',
-    nombre: 'Matematica',
+    nombre: 'Matemática',
     aliases: ['Matematica', 'Matemática'],
   },
   {
@@ -128,12 +129,12 @@ const asignaturasPrimerGrado = [
   },
   {
     key: 'educacion-fisica',
-    nombre: 'Educacion Fisica',
+    nombre: 'Educación Física',
     aliases: ['Educacion Fisica', 'Educación Física'],
   },
   {
     key: 'formacion-integral',
-    nombre: 'Formacion Integral, Humana y Religiosa',
+    nombre: 'Formación Integral, Humana y Religiosa',
     aliases: [
       'Formacion Integral Humana y Religiosa',
       'Formación Integral Humana y Religiosa',
@@ -143,7 +144,7 @@ const asignaturasPrimerGrado = [
   },
   {
     key: 'educacion-artistica',
-    nombre: 'Educacion Artistica',
+    nombre: 'Educación Artística',
     aliases: ['Educacion Artistica', 'Educación Artística'],
   },
 ]
@@ -278,6 +279,7 @@ function PanelBoletines() {
   const modoParcial = modo === 'traslado'
   const cierreAnual = modo === 'anual'
   const [periodoDocumento, setPeriodoDocumento] = useState<Periodo>('P1')
+  const soloObservacionP4 = modo === 'periodo' && !esParcialImprimible(periodoDocumento)
   const [vistaClave, setVistaClave] = useState('')
   const [grupoActivo, setGrupoActivo] = useState<Seccion | null>(null)
   const [alumnoParcial, setAlumnoParcial] = useState('')
@@ -308,7 +310,20 @@ function PanelBoletines() {
   const [observacionIA, setObservacionIA] = useState('')
   const [estadoObservacionIA, setEstadoObservacionIA] = useState('')
   const [mensajeIA, setMensajeIA] = useState('')
-  const [generandoIA, setGenerandoIA] = useState(false)
+  const generandoIA = false
+  const [preferenciaIA, setPreferenciaIA] = useState<{ activa: boolean; saldo: number } | null>(null)
+  const [plantillaIA, setPlantillaIA] = useState('')
+  useEffect(() => {
+    if (!userId) return
+    const consultar = () => {
+      try {
+        const cuenta = consultarIA(userId)
+        setPreferenciaIA({ activa: cuenta.preferencias.activa, saldo: cuenta.saldo })
+      } catch { setPreferenciaIA(null) }
+    }
+    consultar()
+    return suscribirIA(consultar)
+  }, [userId])
   const [guardandoIA, setGuardandoIA] = useState(false)
   const [loteActivo, setLoteActivo] = useState(false)
   const [revisionObservacion, setRevisionObservacion] = useState(0)
@@ -395,6 +410,7 @@ function PanelBoletines() {
     setFechaParcial('')
     setPeriodosConfirmados([])
     setPeriodoIA(periodoDocumento)
+    setContextoLote(null)
     setModo(nuevo)
   }
   useEffect(() => {
@@ -413,6 +429,7 @@ function PanelBoletines() {
     let vigente = true
     setObservacionCargada('')
     setVersionObservacion(null)
+    setPlantillaIA('')
     setObservacionIA('')
     setEstadoObservacionIA('')
     setMensajeIA('')
@@ -723,58 +740,27 @@ function PanelBoletines() {
     }
   }
 
-  const generarObservacionIA = async () => {
-    if (historico || !estudianteSeleccionado || !observacionLista || ocupadoIA || estadoObservacionIA === 'aprobada') return
-    if (!seccionIA?.ano_escolar) return
-    if (estadoObservacionIA && (!versionObservacion || !window.confirm('¿Regenerar esta sugerencia? Se reemplazará la observación no aprobada y se utilizarán créditos API.'))) return
-    setGenerandoIA(true)
-    setMensajeIA('')
-
+  const generarObservacionIA = () => {
+    if (historico || !userId || !estudianteSeleccionado || !observacionLista || ocupadoIA || estadoObservacionIA === 'aprobada') return
+    if (observacionIA.trim() && !window.confirm('¿Reemplazar el texto del editor por una plantilla de prueba? El texto guardado no cambia.')) return
     try {
-      const { data: { session } } = await supabase.auth.getSession()
-      if (!session) {
-        setMensajeIA('La sesión venció. Inicia sesión nuevamente.')
-        return
-      }
-
-      const respuesta = await fetch('/api/ia/boletin-observacion', {
-        method: 'POST',
-        headers: {
-          Authorization: `Bearer ${session.access_token}`,
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({
-          estudiante_id: estudianteSeleccionado,
-          periodo: periodoObservacion,
-          seccion_id: seccionIA.id,
-          ano_escolar: seccionIA.ano_escolar,
-          regenerar: Boolean(estadoObservacionIA),
-          version: versionObservacion,
-        }),
-      })
-
-      const resultado = await respuesta.json().catch(() => null)
-      if (!respuesta.ok) {
-        setMensajeIA(resultado?.error || 'No fue posible generar la observación.')
-        return
-      }
-
-      setObservacionIA(resultado?.observacion || '')
-      setEstadoObservacionIA('sugerida')
-      setVersionObservacion(resultado?.registro?.actualizado_en || null)
-      actualizarObservacionImprimible(periodoObservacion, null)
-      setMensajeIA(resultado?.mensaje || 'Observación generada. Revísala antes de aprobarla.')
-    } catch {
-      setMensajeIA('No fue posible generar la observación.')
-    } finally {
-      setGenerandoIA(false)
+      const plantilla = generarSugerenciaSimuladaIA(userId)
+      setPlantillaIA(plantilla)
+      setObservacionIA(plantilla)
+      setMensajeIA('Plantilla de prueba: no analiza los datos del estudiante. Adáptala con información verificada antes de guardar o aprobar.')
+    } catch (error) {
+      setMensajeIA(error instanceof Error ? error.message : 'No fue posible simular la sugerencia.')
     }
   }
 
   const guardarRevisionIA = async (aprobar = false) => {
     if (historico || !userId || !estudianteSeleccionado || !observacionIA.trim() || !observacionLista || ocupadoIA || !seccionIA?.ano_escolar) return
     const estudiante = estudiantes.find(e => e.id === estudianteSeleccionado)
-    if (!estudiante?.seccion_id) return
+    if (!estudiante?.seccion_id || estudiante.seccion_id !== seccionIA.id) return
+    if (plantillaIA && observacionIA.trim() === plantillaIA) {
+      setMensajeIA('Adapta la plantilla con información del estudiante antes de guardarla.')
+      return
+    }
 
     setGuardandoIA(true)
     setMensajeIA('')
@@ -796,24 +782,24 @@ function PanelBoletines() {
           actualizado_en: ahora,
         }
 
-    const { data, error } = await supabase
-      .from('boletin_observaciones')
-      .update(cambios)
-      .eq('estudiante_id', estudianteSeleccionado)
-      .eq('seccion_id', estudiante.seccion_id)
-      .eq('user_id', userId)
-      .eq('ano_escolar', seccionIA.ano_escolar)
-      .eq('periodo', periodoObservacion)
-      .select('estado,observacion_final,actualizado_en')
-      .maybeSingle()
+    const observaciones = supabase.from('boletin_observaciones')
+    const identidad = {
+      estudiante_id: estudianteSeleccionado, seccion_id: estudiante.seccion_id, user_id: userId,
+      ano_escolar: seccionIA.ano_escolar, periodo: periodoObservacion,
+    }
+    const consulta = versionObservacion
+      ? observaciones.update(cambios).match(identidad).eq('actualizado_en', versionObservacion)
+      : observaciones.insert({ ...identidad, ...cambios })
+    const { data, error } = await consulta.select('estado,observacion_final,actualizado_en').maybeSingle()
 
     if (error || !data) {
-      setMensajeIA('Primero genera una observación con IA para este período.')
+      setMensajeIA('No se guardó la observación. Si otra sesión la cambió, actualiza antes de volver a intentarlo.')
       setGuardandoIA(false)
       return
     }
 
     actualizarObservacionImprimible(periodoObservacion, data.estado === 'aprobada' ? data.observacion_final : null)
+    setPlantillaIA('')
     setEstadoObservacionIA(data.estado || (aprobar ? 'aprobada' : 'revisada'))
     setVersionObservacion(data.actualizado_en || null)
     setMensajeIA(aprobar ? 'Observación aprobada por el docente.' : 'Revisión guardada.')
@@ -844,11 +830,11 @@ function PanelBoletines() {
     boletinesVisibles.every(b => b.infoSeccion?.id === grupoActivo.id && b.infoSeccion.ano_escolar === grupoActivo.ano_escolar &&
       (cierreAnual ? b.periodoDocumento === undefined : b.periodoDocumento === periodoDocumento)))
   const vistaVigente = contextoValido && esperado === vistaClave && !errorBoletin && !cargandoBoletin
-  const boletinListo = vistaVigente && !faltanNotas && !faltanAprobaciones.length && !textosPendientes.length && !ocupadoIA
+  const boletinListo = !soloObservacionP4 && vistaVigente && !faltanNotas && !faltanAprobaciones.length && !textosPendientes.length && !ocupadoIA
   const imprimirBoletin = () => { if (boletinListo) window.print() }
 
   const prepararIndividual = async () => {
-    if (!contextoValido || !boletinIndividual || ocupadoIA || cargandoBoletin || errorBoletin) return
+    if (soloObservacionP4 || !contextoValido || !boletinIndividual || ocupadoIA || cargandoBoletin || errorBoletin) return
     try {
       if (cierreAnual) await verificarImagenesAnuales(boletinIndividual.infoSeccion?.grado, boletinIndividual.infoSeccion?.ano_escolar)
       setVistaClave(esperado)
@@ -859,7 +845,7 @@ function PanelBoletines() {
   }
 
   const prepararSeccionCompleta = async () => {
-    if (!userId || !grupoActivo || estudiantesActivos.length === 0 || ocupadoIA || cargandoBoletin) return
+    if (soloObservacionP4 || !userId || !grupoActivo || estudiantesActivos.length === 0 || ocupadoIA || cargandoBoletin) return
     setVistaClave('')
     setErrorBoletin('')
     setBoletinIndividual(null)
@@ -950,9 +936,9 @@ function PanelBoletines() {
 <div id="asistente-observaciones-individual" className="mt-4 scroll-mt-16 rounded-xl border border-violet-200 bg-white p-4 shadow-sm">
             <div className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
               <div>
-                <h2 className="text-lg font-black text-slate-800">{parcial ? 'Observación de ' + parcial + ' · Boletín parcial' : 'Cara 2 · Reverso: asistente de observaciones'}</h2>
+                <h2 className="text-lg font-black text-slate-800">{parcial ? 'Observación de ' + parcial + (soloObservacionP4 ? ' · Cierre anual' : ' · Boletín parcial') : 'Cara 2 · Reverso: asistente de observaciones'}</h2>
                 <p className="mt-1 text-sm text-slate-500">
-                  Genera una sugerencia a partir de calificaciones y asistencia registradas. El docente debe revisarla y aprobarla.
+                  Escribe una observación o usa una plantilla de ELINE-IA en modo de prueba. Solo se imprime el texto aprobado.
                 </p>
               </div>
 
@@ -974,10 +960,10 @@ function PanelBoletines() {
             <div className="mt-4 flex flex-wrap items-center gap-2">
               <button
                 onClick={generarObservacionIA}
-                disabled={historico || ocupadoIA || !observacionLista || cargandoBoletin || estadoObservacionIA === 'aprobada'}
+                disabled={historico || ocupadoIA || !observacionLista || cargandoBoletin || estadoObservacionIA === 'aprobada' || !preferenciaIA?.activa || !preferenciaIA.saldo}
                 className="rounded-md bg-violet-600 px-4 py-2.5 text-sm font-bold text-white hover:bg-violet-700 disabled:cursor-not-allowed disabled:bg-violet-300"
               >
-                {generandoIA ? 'Generando...' : observacionIA ? 'Regenerar con IA' : 'Generar observación con IA'}
+                Simular sugerencia · 1 crédito de prueba
               </button>
 
               {estadoObservacionIA && (
@@ -987,13 +973,15 @@ function PanelBoletines() {
               )}
             </div>
 
+            {preferenciaIA?.activa === false && <p className="mt-2 text-sm text-slate-600">Sugerencias desactivadas. Puedes escribir tu observación.</p>}
+            {preferenciaIA?.activa && !preferenciaIA.saldo && <p className="mt-2 text-sm text-slate-600">No quedan créditos de prueba. Puedes escribir tu observación o <Link href="/dashboard/configuracion-ia#consumo-ia" className="font-semibold underline">simular una recarga</Link>.</p>}
             <textarea
               aria-label="Observación del docente"
               value={observacionLista ? observacionIA : ''}
               disabled={historico || ocupadoIA || !observacionLista}
               onChange={(e) => setObservacionIA(e.target.value)}
               rows={5}
-              placeholder="Aquí aparecerá la sugerencia generada por ELINE IA."
+              placeholder="Escribe aquí la observación del período."
               className="mt-4 w-full rounded-lg border border-slate-300 bg-white p-3 text-sm leading-6 outline-none focus:border-violet-500 focus:ring-2 focus:ring-violet-100"
             />
 
@@ -1024,7 +1012,7 @@ function PanelBoletines() {
               className="mt-3 min-h-10 rounded-md border border-slate-300 px-3 text-sm font-semibold">Volver al boletín parcial</button>}
             <p className="mt-3 text-xs leading-5 text-slate-500">
               Solo se imprime el texto guardado y aprobado de cada período. Para regenerar una observación aprobada, guarda primero una revisión.
-              ELINE IA prepara sugerencias a partir de los registros académicos. El docente conserva la responsabilidad de revisar y aprobar toda la información antes de emitir el boletín.
+              En revisión, la plantilla es un ejemplo genérico y no usa información del estudiante. El docente conserva la responsabilidad de validar y aprobar el texto.
             </p>
           </div>
   )
@@ -1040,8 +1028,8 @@ function PanelBoletines() {
         </header>
         <div role="group" aria-label="Tipo de boletín" className="report-modes">
           {([
-            ['periodo', 'Parcial de período', 'Notas, asistencia y observación aprobada de P1, P2, P3 o P4.'],
-            ['traslado', 'Traslado por fecha', 'Notifica las notas y la asistencia hasta la fecha de corte.'],
+            ['periodo', 'Por período', 'Imprime P1, P2 o P3. En P4, prepara la observación para el cierre anual.'],
+            ['traslado', 'Traslado por fecha', 'Genera un boletín de traslado con un corte por fecha.'],
             ['anual', 'Cierre del año escolar', 'Informe oficial MINERD de ambas caras; requiere P1–P4.'],
           ] as const).map(([valor, nombre, detalle]) =>
             <button type="button" key={valor} aria-pressed={modo === valor}
@@ -1059,13 +1047,18 @@ function PanelBoletines() {
             {periodos.map(periodo => <option value={periodo} key={periodo}>{periodo}</option>)}
           </select>
         </label>}
-        {modoParcial && <section aria-labelledby="titulo-parcial" className="rounded-xl border border-blue-200 bg-white p-4">
+        {soloObservacionP4 && <section className="report-closure" aria-label="Impresión al finalizar P4">
+          <div><strong>P4 termina con el boletín anual</strong>
+          <p>Revisa aquí la observación de P4. Imprime los cuatro períodos juntos, en las dos caras oficiales del MINERD, desde Cierre del año escolar.</p></div>
+          <button type="button" className="report-action" disabled={ocupadoIA || cargandoBoletin} onClick={() => cambiarModo('anual')}>Ir al cierre anual</button>
+        </section>}
+        {modoParcial && <section aria-labelledby="titulo-parcial" className="rounded-xl border border-emerald-200 bg-white p-4">
           <h2 id="titulo-parcial" className="text-lg font-black">Boletín parcial por traslado</h2>
-          <p className="my-2 text-sm text-slate-600">Usa las mismas dos caras del boletín. Incluye las notas registradas hasta el período del corte y la asistencia hasta la fecha indicada. No calcula ni imprime resultados finales.</p>
+          <p className="my-2 text-sm text-slate-600">Incluye las notas registradas hasta el período del corte y solo la asistencia hasta la fecha indicada. Las notas se registran por período, no por día. No incluye promedio ni condición anual.</p>
           {editorParcial ? renderEditorObservacion(editorParcial) : <>
           <div className="grid gap-3 sm:grid-cols-2">
-            <label className="text-sm font-bold">Estudiante
-              <select className="mt-1 block min-h-11 w-full rounded-md border border-slate-300 bg-white px-2" value={alumnoParcial}
+            <label className="text-sm font-bold" htmlFor="boletin-alumno-traslado"><span>Estudiante</span>
+              <select id="boletin-alumno-traslado" aria-label="Estudiante" className="mt-1 block min-h-11 w-full rounded-md border border-slate-300 bg-white px-2" value={alumnoParcial}
                 disabled={cargandoParcial || cargando} onChange={e => {setAlumnoParcial(e.target.value);setPeriodosConfirmados([]);setBoletinParcial(null);setErrorParcial('')}}>
                 <option value="">Selecciona un estudiante</option>
                 {estudiantes.map(e => <option key={e.id} value={e.id}>{e.nombre_completo || [e.nombres, e.apellidos].filter(Boolean).join(' ')}{esEstudianteRetirado(e) ? ' (retirado)' : ''}</option>)}
@@ -1077,7 +1070,7 @@ function PanelBoletines() {
             </label>
           </div>
           {alumnoParcial && periodosAlCorte.length > 0 && <fieldset className="mt-4 rounded-lg border border-slate-200 p-3">
-            <legend className="px-1 text-sm font-bold">Observaciones del reverso · períodos cerrados</legend>
+            <legend className="px-1 text-sm font-bold">Observaciones aprobadas · períodos cerrados</legend>
             <p className="mb-2 text-sm text-slate-600">Marca solo los períodos que ya cerraste. El PDF reutiliza la observación aprobada de cada P, si existe. No genera ni aprueba textos al imprimir.</p>
             {periodosAlCorte.map(periodo => {
               const confirmado = periodosConfirmados.includes(periodo)
@@ -1095,12 +1088,12 @@ function PanelBoletines() {
           </fieldset>}
           <div className="mt-4 flex flex-wrap gap-2">
             <button type="button" onClick={prepararBoletinParcial} disabled={!alumnoParcial || !fechaParcial || cargandoParcial}
-              className="min-h-11 rounded-lg bg-blue-700 px-4 py-2 text-sm font-bold text-white disabled:opacity-50">{cargandoParcial ? 'Preparando…' : 'Preparar boletín parcial'}</button>
+              className="min-h-11 rounded-lg bg-emerald-800 px-4 py-2 text-sm font-bold text-white disabled:opacity-50">{cargandoParcial ? 'Preparando…' : 'Preparar boletín parcial'}</button>
             {boletinParcial && <button type="button" onClick={() => window.print()}
               className="min-h-11 rounded-lg bg-slate-900 px-4 py-2 text-sm font-bold text-white">Imprimir o guardar PDF parcial</button>}
           </div>
           {errorParcial && <p role="alert" className="mt-3 text-sm text-rose-800">{errorParcial}</p>}
-          {boletinParcial && <p role="status" className="mt-3 text-sm text-slate-700">Boletín parcial listo. Revisa la portada y el reverso antes de imprimir.
+          {boletinParcial && <p role="status" className="mt-3 text-sm text-slate-700">Boletín parcial listo. Revisa los períodos incluidos y la fecha de corte antes de imprimir.
             {periodosConfirmados.some(p => !boletinParcial.observacionesAprobadas[p]) &&
               ' Sin observación aprobada en: ' + periodosConfirmados.filter(p => !boletinParcial.observacionesAprobadas[p]).join(', ') + '.'}
           </p>}
@@ -1108,14 +1101,14 @@ function PanelBoletines() {
         </section>}
         {!modoParcial && <>
         <p className="mt-3 rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm font-semibold text-slate-800">
-          {tituloSeccion} <span aria-hidden="true">·</span> {modo === 'periodo' ? 'Parcial del período' : 'Cara 2 · Reverso'}: {periodoRevision}
+          {tituloSeccion} <span aria-hidden="true">·</span> {soloObservacionP4 ? 'Observación para el cierre anual' : modo === 'periodo' ? 'Parcial del período' : 'Cara 2 · Reverso'}: {periodoRevision}
         </p>
 
         <nav aria-label="Pasos para preparar boletines" className={`mt-3 grid grid-cols-1 gap-2 sm:grid-cols-2 ${mostrarInformesPortada ? "lg:grid-cols-4" : "lg:grid-cols-3"}`}>
-          {!historico && <a href="#generar-observaciones" className="flex min-h-11 items-center rounded-lg bg-violet-700 px-3 py-2.5 text-sm font-bold text-white hover:bg-violet-800">{modo === 'periodo' ? 'Generar observaciones' : '1. Cara 2: generar observaciones'}</a>}
+          {!historico && <a href="#generar-observaciones" className="flex min-h-11 items-center rounded-lg bg-emerald-800 px-3 py-2.5 text-sm font-bold text-white hover:bg-emerald-900">{modo === 'periodo' ? 'Generar observaciones' : '1. Cara 2: generar observaciones'}</a>}
           {!historico && <Link href={hrefRevision} onClick={impedirDuranteLote} aria-disabled={ocupadoIA || cargandoBoletin} className="flex min-h-11 items-center rounded-lg border border-violet-300 bg-white px-3 py-2.5 text-sm font-bold text-violet-800 aria-disabled:opacity-50">{modo === 'periodo' ? 'Revisar observaciones' : '2. Cara 2: revisar observaciones'}</Link>}
           {cierreAnual && !historico && mostrarInformesPortada && <a href="#informes-portada" className="flex min-h-11 items-center rounded-lg border border-violet-300 bg-white px-3 py-2.5 text-sm font-bold text-violet-800">3. Cara 1: {mostrarAvance ? 'nivel de avance' : 'portada'}</a>}
-          <a href="#imprimir-boletines" className="flex min-h-11 items-center rounded-lg border border-slate-300 bg-white px-3 py-2.5 text-sm font-bold text-slate-800">Preparar e imprimir</a>
+          {!soloObservacionP4 && <a href="#imprimir-boletines" className="flex min-h-11 items-center rounded-lg border border-emerald-300 bg-white px-3 py-2.5 text-sm font-bold text-emerald-900">Preparar e imprimir</a>}
         </nav>
 
         {!historico && <div id="generar-observaciones" className="scroll-mt-16">
@@ -1124,7 +1117,7 @@ function PanelBoletines() {
             userId={userId}
             seccionInicial={contextoInicial.seccionId}
             key={modo + periodoDocumento}
-            periodoInicial={modo === 'periodo' ? periodoDocumento : contextoInicial.periodo}
+            periodoInicial={modo === 'periodo' ? periodoDocumento : periodoIA}
             periodoFijo={modo === 'periodo' ? periodoDocumento : undefined}
             deshabilitado={generandoIA || guardandoIA || cargandoBoletin}
             onBusy={setLoteActivo}
@@ -1142,7 +1135,7 @@ function PanelBoletines() {
 
         <section aria-labelledby="titulo-observaciones-individuales" className="mt-4 rounded-xl border border-violet-200 bg-white p-4 shadow-sm">
           <h2 id="titulo-observaciones-individuales" className="text-lg font-black text-slate-800">{modo === 'periodo' ? 'Observación del período · Por estudiante' : 'Cara 2 · Reverso: observaciones por estudiante'}</h2>
-          <p className="mt-1 text-sm text-slate-600">{modo === 'periodo' ? 'Se incluye solo la observación aprobada del período seleccionado.' : 'Estas observaciones van en el reverso, en el período seleccionado.'}</p>
+          <p className="mt-1 text-sm text-slate-600">{modo === 'periodo' ? (soloObservacionP4 ? 'La observación aprobada de P4 se incluye en el reverso del boletín anual.' : 'Se incluye solo la observación aprobada del período seleccionado.') : 'Estas observaciones van en el reverso, en el período seleccionado.'}</p>
           <div className="mt-3 flex flex-col gap-3 md:flex-row md:items-center">
           <label htmlFor="estudiante-boletin" className="text-sm font-bold text-slate-700">Seleccionar estudiante</label>
           <select id="estudiante-boletin"
@@ -1170,11 +1163,11 @@ function PanelBoletines() {
           </Link>
         </section>}
 
-        <section id="imprimir-boletines" aria-labelledby="titulo-imprimir-boletines" className="mt-5 scroll-mt-16 rounded-lg border border-slate-200 bg-white p-4 shadow-sm">
+        {!soloObservacionP4 && <section id="imprimir-boletines" aria-labelledby="titulo-imprimir-boletines" className="mt-5 scroll-mt-16 rounded-lg border border-slate-200 bg-white p-4 shadow-sm">
           <h2 id="titulo-imprimir-boletines" className="text-lg font-black text-slate-800">Preparar e imprimir</h2>
           <p className="mt-1 text-sm text-slate-600">{cierreAnual
             ? 'Informe oficial MINERD de dos caras. Se requieren las notas de P1 a P4.'
-            : 'Un informe del período seleccionado. P4 puede emitirse sin hacer el cierre anual.'}</p>
+            : 'Un informe de P1, P2 o P3, con las notas, la asistencia y la observación aprobada del período.'}</p>
           {faltanNotas && <div role="alert" className="mt-2 text-sm font-semibold text-rose-800">
             <p>Completa las calificaciones que faltan antes de imprimir.</p>
             <ul>{notasFaltantes.map((nota, i) => <li key={i}>{nota}</li>)}</ul>
@@ -1218,7 +1211,7 @@ function PanelBoletines() {
             </button>
           )}
           </div>
-        </section>
+        </section>}
         {estudiantes.length > 0 && estudiantesActivos.length === 0 && (
           <div className="mt-3 rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm font-semibold text-amber-800">
             No hay estudiantes activos disponibles para generar boletines.
@@ -1234,7 +1227,7 @@ function PanelBoletines() {
         </>}
       </div>
 
-      {modoParcial ? (boletinParcial && <div data-modo-boletin="traslado" className="boletin-print-root mx-auto max-w-[1500px] space-y-6 print:max-w-none print:space-y-0"><BoletinDocumento boletin={boletinParcial}/></div>) : cargandoBoletin && boletinesSeccion.length === 0 ? (
+      {modoParcial ? (boletinParcial && <div data-modo-boletin="traslado" className="boletin-print-root mx-auto max-w-[1500px] space-y-6 print:max-w-none print:space-y-0">{periodosImpresosTraslado(boletinParcial).map(periodo => <BoletinDePeriodo key={periodo} boletin={boletinParcial} periodo={periodo} traslado />)}</div>) : soloObservacionP4 ? null : cargandoBoletin && boletinesSeccion.length === 0 ? (
         <div className="py-12 text-center text-slate-500">Generando informe...</div>
       ) : vistaVigente ? (
         <div className={claseVistaBoletin(boletinListo)}>
@@ -1394,11 +1387,19 @@ const informesParaImprimir = (boletin: BoletinGenerado, cierreAnual: boolean) =>
   cierreAnual && tieneNotasAnuales(boletin) ? boletin.informesPortada
     : boletin.informesPortada.filter(informe => informe.tipo !== 'condicion_final')
 
+const periodosImpresosTraslado = (boletin: BoletinGenerado) => periodosTrasladoConDatos(
+  obtenerPeriodoAsistencia(boletin.corteParcial || ''),
+  p => boletin.filasBoletin.some(f => competencias.some(c => f.notas[c][p] !== null))
+    || Object.values(boletin.asistenciaResumen[p]).some(Boolean) || Boolean(boletin.observacionesAprobadas[p]),
+)
+
 function textosQueNoCaben(boletin: BoletinGenerado, cierreAnual: boolean) {
-  if (boletin.periodoDocumento) {
-    const p = boletin.periodoDocumento
-    const texto = boletin.observacionesAprobadas[p] || ''
-    return texto.length > 620 || texto.split('\n').length > 8 ? ['Observación · ' + p] : []
+  if (boletin.periodoDocumento || boletin.corteParcial) {
+    const incluidos = boletin.periodoDocumento ? [boletin.periodoDocumento] : periodosImpresosTraslado(boletin)
+    return incluidos.flatMap(p => {
+      const texto = boletin.observacionesAprobadas[p] || ''
+      return texto.length > 620 || texto.split('\n').length > 8 ? ['Observación · ' + p] : []
+    })
   }
   const grado = obtenerGradoBoletin(boletin.infoSeccion?.grado)
   if (!grado) return ['No hay un modelo del grado seleccionado']
@@ -1408,20 +1409,24 @@ function textosQueNoCaben(boletin: BoletinGenerado, cierreAnual: boolean) {
   ]
 }
 
-function BoletinDePeriodo({ boletin, periodo }: { boletin: BoletinGenerado; periodo: Periodo }) {
+function BoletinDePeriodo({ boletin, periodo, traslado = false }: { boletin: BoletinGenerado; periodo: Periodo; traslado?: boolean }) {
   const seccion = boletin.infoSeccion
   const estudiante = boletin.estudiante
   const grado = obtenerGradoBoletin(seccion?.grado)
   const asistencia = boletin.asistenciaResumen[periodo]
   const texto = boletin.observacionesAprobadas[periodo]
-  return <article className="boletin-page report-paper" aria-label={'Boletín parcial de ' + periodo} data-modo-boletin="periodo">
+  if (!traslado && !esParcialImprimible(periodo)) return null
+  const titulo = traslado ? 'Boletín parcial por traslado' : 'Informe de aprendizaje'
+  const tieneAsistencia = Object.values(asistencia).some(Boolean)
+  return <article className="boletin-page report-paper" aria-label={titulo + ' · ' + periodo} data-modo-boletin={traslado ? 'traslado' : 'periodo'}>
     <header className="report-paper-head">
-      <div><small>{boletin.infoColegio?.nombre || 'Centro educativo no registrado'}</small><h2>Informe de aprendizaje</h2></div>
-      <span>Parcial de período · {periodo}</span>
+      <div><small>{boletin.infoColegio?.nombre || 'Centro educativo no registrado'}</small><h2>{titulo}</h2></div>
+      <span>{traslado ? periodo : 'Parcial de período · ' + periodo}</span>
     </header>
     <div className="report-paper-student">
       <strong>{estudiante.nombre_completo || [estudiante.nombres, estudiante.apellidos].filter(Boolean).join(' ')}</strong>
       <span>{grado ? etiquetaGrado[grado] : 'Primaria'} · Sección {seccion?.identificador} · Año {seccion?.ano_escolar}</span>
+      {traslado && <span className="report-cutoff">Fecha de corte: <strong>{boletin.corteParcial?.split('-').reverse().join('/')}</strong></span>}
     </div>
     <div className="report-paper-table">
       <table>
@@ -1437,16 +1442,18 @@ function BoletinDePeriodo({ boletin, periodo }: { boletin: BoletinGenerado; peri
       </table>
     </div>
     <div className="report-paper-attendance" aria-label={'Asistencia de ' + periodo}>
-      <span>Presentes <strong>{asistencia.asistencia}</strong></span>
-      <span>Ausencias <strong>{asistencia.ausencia}</strong></span>
-      <span>Tardanzas <strong>{asistencia.tardanza}</strong></span>
+      {traslado && !tieneAsistencia ? <span>Sin asistencia registrada en {periodo} al corte.</span> : <>
+        <span>Presencias <strong>{asistencia.asistencia}</strong></span>
+        <span>Ausencias <strong>{asistencia.ausencia}</strong></span>
+        <span>Tardanzas <strong>{asistencia.tardanza}</strong></span>
+      </>}
     </div>
-    <section className="report-paper-note">
+    {(!traslado || texto) && <section className="report-paper-note">
       <h3>Observación · {periodo}</h3>
       <p>{texto || 'Sin observación aprobada.'}</p>
-    </section>
+    </section>}
     <footer><span>Docente · {boletin.infoPerfil?.nombre_completo || boletin.infoPerfil?.full_name || 'Sin registrar'}</span>
-      <span>No incluye el cierre anual.</span></footer>
+      <span>{traslado ? 'No acredita resultados finales.' : 'No incluye el cierre anual.'}</span></footer>
   </article>
 }
 
@@ -1825,7 +1832,7 @@ const asignaturasSegundoCiclo = [
   ...asignaturasPrimerGrado.slice(0, 4),
   {
     key: 'lenguas-extranjeras',
-    nombre: 'Lenguas Extranjeras (ingles)',
+    nombre: 'Lenguas Extranjeras (inglés)',
     aliases: [
       'Lenguas Extranjeras',
       'Lenguas Extranjeras (ingles)',

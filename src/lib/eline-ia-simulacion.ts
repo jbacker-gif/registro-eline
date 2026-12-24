@@ -1,0 +1,110 @@
+export type PreferenciasIA = {
+  activa: boolean
+  tono: 'cercano' | 'formal'
+  extension: 'breve' | 'detallada'
+}
+
+type Lote = { id: string; restante: number; vence: number | null }
+type Cuenta = { preferencias: PreferenciasIA; ultimoMes: number; lotes: Lote[] }
+
+export const CUOTA_SIMULADA = 40
+export const RECARGA_SIMULADA = 10
+export const PREF_IA_INICIALES: PreferenciasIA = { activa: true, tono: 'cercano', extension: 'breve' }
+const evento = 'eline:ia-simulacion'
+const prefijo = 'eline:ia-simulacion:v1:'
+const mesTexto = new Intl.DateTimeFormat('es-DO', { month: 'long', year: 'numeric', timeZone: 'UTC' })
+const mesRegional = new Intl.DateTimeFormat('en-CA', { month: 'numeric', year: 'numeric', timeZone: 'America/Santo_Domingo' })
+
+export function mesIA(fecha = new Date()) {
+  const partes = mesRegional.formatToParts(fecha)
+  return Number(partes.find(p => p.type === 'year')?.value) * 12 +
+    Number(partes.find(p => p.type === 'month')?.value) - 1
+}
+
+export function fechaVencimientoIA(mesExclusivo: number) {
+  return mesTexto.format(new Date(Date.UTC(Math.floor(mesExclusivo / 12), mesExclusivo % 12, 0)))
+}
+
+export function renovarIA(cuenta: Cuenta | null, mes: number): Cuenta {
+  const base: Cuenta = cuenta || { preferencias: PREF_IA_INICIALES, ultimoMes: mes - 1, lotes: [] }
+  const lotes = base.lotes.filter(lote => lote.restante > 0 && (lote.vence === null || lote.vence > mes))
+  for (let i = Math.max(base.ultimoMes + 1, mes - 2); i <= mes; i++) {
+    lotes.push({ id: 'mes-' + i, restante: CUOTA_SIMULADA, vence: i + 3 })
+  }
+  return {
+    ...base,
+    ultimoMes: Math.max(mes, base.ultimoMes),
+    lotes: lotes.sort((a, b) => (a.vence ?? Infinity) - (b.vence ?? Infinity)),
+  }
+}
+
+const leer = (userId: string) => {
+  const raw = localStorage.getItem(prefijo + userId)
+  return renovarIA(raw ? JSON.parse(raw) as Cuenta : null, mesIA())
+}
+
+function persistir(userId: string, cuenta: Cuenta) {
+  localStorage.setItem(prefijo + userId, JSON.stringify(cuenta))
+  window.dispatchEvent(new Event(evento))
+}
+
+export function suscribirIA(consultar: () => void) {
+  window.addEventListener(evento, consultar)
+  window.addEventListener('storage', consultar)
+  window.addEventListener('focus', consultar)
+  return () => {
+    window.removeEventListener(evento, consultar)
+    window.removeEventListener('storage', consultar)
+    window.removeEventListener('focus', consultar)
+  }
+}
+
+export function consultarIA(userId: string) {
+  const cuenta = leer(userId)
+  // Start the simulation in the first month the account is opened on this device.
+  if (!localStorage.getItem(prefijo + userId)) localStorage.setItem(prefijo + userId, JSON.stringify(cuenta))
+  return {
+    preferencias: cuenta.preferencias,
+    saldo: cuenta.lotes.reduce((n, lote) => n + lote.restante, 0),
+    vencimientos: cuenta.lotes.flatMap(lote => lote.vence === null ? [] : [{ mes: lote.vence, creditos: lote.restante }]),
+    adicionales: cuenta.lotes.filter(lote => lote.vence === null).reduce((n, lote) => n + lote.restante, 0),
+  }
+}
+
+export function guardarPreferenciasIA(userId: string, preferencias: PreferenciasIA) {
+  persistir(userId, { ...leer(userId), preferencias })
+}
+
+export function simularRecargaIA(userId: string) {
+  const cuenta = leer(userId)
+  const anteriores = cuenta.lotes.filter(lote => lote.vence === null).reduce((n, lote) => n + lote.restante, 0)
+  persistir(userId, { ...cuenta,
+    lotes: [...cuenta.lotes.filter(lote => lote.vence !== null), { id: 'adicionales', restante: anteriores + RECARGA_SIMULADA, vence: null }],
+  })
+}
+
+export function consumirIA(cuenta: Cuenta): Cuenta | null {
+  if (!cuenta.preferencias.activa) return null
+  const lotes = [...cuenta.lotes].sort((a, b) => (a.vence ?? Infinity) - (b.vence ?? Infinity))
+  const i = lotes.findIndex(lote => lote.restante > 0)
+  if (i < 0) return null
+  lotes[i] = { ...lotes[i], restante: lotes[i].restante - 1 }
+  return { ...cuenta, lotes }
+}
+
+export function generarSugerenciaSimuladaIA(userId: string) {
+  const cuenta = leer(userId)
+  if (!cuenta.preferencias.activa) throw new Error('Activa las sugerencias en Asistente IA o escribe la observación manualmente.')
+  const nueva = consumirIA(cuenta)
+  if (!nueva) throw new Error('No quedan créditos de prueba. Puedes simular una recarga o escribir la observación manualmente.')
+  persistir(userId, nueva)
+  const { tono, extension } = cuenta.preferencias
+  const base = tono === 'formal'
+    ? 'Se recomienda reforzar los aprendizajes del período mediante actividades guiadas y revisar los avances en la próxima evaluación.'
+    : 'Para seguir avanzando, puede repasar lo trabajado con actividades cortas y comentar lo que aprendió.'
+  return extension === 'detallada'
+    ? base + (tono === 'formal'
+      ? ' Conviene acordar una meta concreta y valorar su progreso al finalizar la siguiente actividad.'
+      : ' Una buena forma de empezar es elegir un ejercicio, resolverlo y luego explicar el procedimiento con sus propias palabras.')
+    : base
+}

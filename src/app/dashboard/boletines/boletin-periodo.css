@@ -36,3 +36,24 @@
   .report-paper th,.report-paper td { padding: .19rem .4rem; text-align: center; }
   .report-paper-note p { font-size: 10pt; line-height: 1.17; }
 }
+
+/* Verde y menta de Inicio y Asistencia; no afecta las caras oficiales del MINERD. */
+.report-heading { background: #fff; border: 1px solid #d5e7df; color: #123830; }
+.report-heading p { color: #45655d; }
+.report-kicker { color: #087565; }
+.report-context { background: #e6f6ee; }
+.report-closure { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .75rem; border: 1px solid #afd6c5; border-radius: 1rem; background: #e8f6ef; color: #17443a; padding: 1rem; }
+.report-closure p { margin-top: .25rem; max-width: 60ch; font-size: .875rem; }
+.report-paper { --eline-paper-green: #007763; --eline-paper-mint: #e9f6f0; border-color: #ccdcd6; }
+.report-paper-head { border-color: var(--eline-paper-green); }
+.report-paper-head > span { color: #075447; background: var(--eline-paper-mint); border: 1px solid #c0dfd3; }
+.report-paper-student { justify-content: space-between; }
+.report-paper-student .report-cutoff { flex-basis: 100%; color: #075447; }
+.report-paper-table { border: 1px solid #cadfd7; border-radius: .65rem; overflow: hidden; }
+.report-paper thead, .report-paper :is(th,td):last-child, .report-paper-note { background: var(--eline-paper-mint); }
+.report-paper th,.report-paper td { padding: .38rem .24rem; }
+.report-paper footer { border-top: 1px solid #cadfd7; padding-top: .5rem; }
+@media print {
+  .boletin-page.report-paper { print-color-adjust: exact; -webkit-print-color-adjust: exact; }
+  .report-paper th,.report-paper td { padding-top: .24rem; padding-bottom: .24rem; }
+}

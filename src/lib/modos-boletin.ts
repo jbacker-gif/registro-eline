@@ -43,3 +43,15 @@ export function faltaNotaBoletin<T extends { nombre: string; notas: Record<'C1' 
 export function periodosParaObservaciones(periodosElegidos: PeriodoBoletin[], periodoFijo?: PeriodoBoletin): PeriodoBoletin[] {
   return periodoFijo ? [periodoFijo] : periodosElegidos
 }
+
+/** P4 sigue disponible para su observación, pero su impresión es el cierre anual. */
+export function esParcialImprimible(periodo: PeriodoBoletin): boolean {
+  return periodo !== 'P4'
+}
+
+/** Lleva el mismo corte a todas las caras del traslado, sin imprimir períodos futuros. */
+export function periodosTrasladoConDatos(ultimo: PeriodoBoletin | null, conDatos: (periodo: PeriodoBoletin) => boolean) {
+  if (!ultimo) return []
+  const incluidos = periodosBoletin.slice(0, periodosBoletin.indexOf(ultimo) + 1).filter(conDatos)
+  return incluidos.length ? incluidos : [ultimo]
+}
