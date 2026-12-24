@@ -1018,7 +1018,7 @@ function PanelBoletines() {
   )
 
   return (
-    <div className="min-h-full bg-[#f2f7f4] p-3 text-slate-900 sm:p-6 print:bg-white print:p-0">
+    <div className="boletines-module min-h-full bg-[#f2f7f4] p-3 text-slate-900 sm:p-6 print:bg-white print:p-0">
       <div className="mx-auto mb-6 max-w-5xl print:hidden">
         <header className="report-heading">
           <span className="report-kicker">GESTIÓN DOCENTE · PRIMARIA</span>
@@ -1315,6 +1315,17 @@ function PanelBoletines() {
             overflow: visible !important;
           }
 
+          body {
+            display: block !important;
+            min-height: 0 !important;
+          }
+
+          .boletines-module {
+            min-height: 0 !important;
+            margin: 0 !important;
+            padding: 0 !important;
+          }
+
           body * {
             visibility: hidden !important;
           }
@@ -1341,7 +1352,7 @@ function PanelBoletines() {
           main,
           .boletin-print-root {
             display: block !important;
-            width: 11in !important;
+            width: auto !important;
             max-width: none !important;
             height: auto !important;
             margin: 0 !important;
@@ -1350,27 +1361,27 @@ function PanelBoletines() {
 
           .boletin-page {
             display: block;
-            width: 11in;
-            height: 8.5in;
-            min-height: 8.5in;
             margin: 0;
-            overflow: hidden !important;
             break-inside: avoid;
-            break-after: page;
-            page-break-after: always;
+            page-break-inside: avoid;
             box-shadow: none !important;
           }
 
-          .official-template-page {
+          /* Separar hojas existentes, sin pedir un salto al final. */
+          .boletin-page + .boletin-page {
+            page-break-before: always;
+            break-before: page;
+          }
+
+          /* Solo el arte oficial necesita cubrir la cara completa. */
+          .boletin-page.official-template-page {
             aspect-ratio: auto;
+            width: 11in;
+            height: 8.5in;
+            overflow: hidden !important;
           }
 
           .boletin-print-root.boletin-no-imprimible { display: none !important; }
-
-          .boletin-page:last-child {
-            break-after: auto;
-            page-break-after: auto;
-          }
         }
       `}</style>
     </div>
