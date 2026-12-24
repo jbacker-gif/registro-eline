@@ -352,7 +352,7 @@ export default function Asistencia() {
 
     try {
       const filas = await leerMatriz(file,{tipo:'asistencia',seccion:seccionId,alcance:inicioMes.slice(0,7)})
-      const lista = await leerListaParaMatriz(supabase, seccionId, userId)
+      const lista = await leerListaParaMatriz(supabase, seccionId, userId, { incluirNombres: true })
       const vinculadas = resolverFilasMatriz(filas, lista, 'asistencia')
       const nuevasIdentidades = new Map<string,CsvRow>()
       const nuevosRegistros: MapaAsistencia = {}

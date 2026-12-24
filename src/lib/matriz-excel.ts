@@ -24,11 +24,13 @@ const sigerd: Columna = { clave: 'sigerd_id', nombre: 'ID SIGERD', ancho: 20, fo
 const identidad: Columna = { clave: 'eline_estudiante_id', nombre: 'ID interno ELINE', formato: 'texto', oculta: true }
 export const ERROR_IDENTIDAD_MATRIZ =
   'La plantilla no coincide con la lista actual de estudiantes. No se aplicó ningún cambio. Descarga una plantilla nueva de esta sección y copia solo los valores, cotejando cada estudiante.'
-type AlumnoIdentificado = AlumnoMatriz & { id: string; estado: string | null }
+type AlumnoIdentificado = AlumnoMatriz & { id: string; estado: string | null; nombres?: string | null; apellidos?: string | null }
 
-export async function leerListaParaMatriz(client: SupabaseClient, seccion: string, docente: string): Promise<AlumnoIdentificado[]> {
-  const { data, error } = await client.from('estudiantes').select('id,numero_orden,nombre_completo,estado,sigerd_id')
+export async function leerListaParaMatriz(client: SupabaseClient, seccion: string, docente: string, opciones?: { incluirNombres?: boolean }): Promise<AlumnoIdentificado[]> {
+  const columnas = opciones?.incluirNombres ? 'id,numero_orden,nombre_completo,estado,sigerd_id,nombres,apellidos' : 'id,numero_orden,nombre_completo,estado,sigerd_id'
+  const { data, error } = await client.from('estudiantes').select(columnas)
     .eq('seccion_id', seccion).eq('user_id', docente).order('numero_orden').order('id').range(0, 999)
+    .overrideTypes<AlumnoIdentificado[], { merge: false }>()
   if (error || !data || data.length >= 1000) throw new Error('No se pudo verificar toda la lista de estudiantes. No se aplicó ningún cambio. Intenta de nuevo.')
   return data
 }
