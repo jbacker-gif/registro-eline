@@ -281,7 +281,7 @@ export default function MatrizCalificaciones() {
   const activos = estudiantes.filter(e => !retirado(e))
   const tieneTres = (e: Estudiante, p: PeriodoNota, guardadas: boolean) => competencias.every(c =>
     guardadas ? typeof base.get(claveNota(datosCelda(e, p, c))) === 'number' : typeof valorNota(obtener(e, p, c)) === 'number')
-  const completas = activos.filter(e => tieneTres(e, periodoElegido, false)).length
+  const completas = activos.filter(e => tieneTres(e, periodoElegido, true)).length
   const porcentaje = activos.length ? completas === activos.length ? 100 : Math.min(99, Math.round(100 * completas / activos.length)) : 0
   const visibles = estudiantes.filter(e => plegar(e.nombre_completo ?? '').includes(termino)
     || (termino !== '' && [String(e.numero_orden), String(e.numero_orden).padStart(2, '0')].includes(termino)))
@@ -338,8 +338,8 @@ export default function MatrizCalificaciones() {
               (vista === p ? 'bg-white text-teal-900 shadow-sm' : 'text-slate-700 hover:bg-white/70')}>{p}</button>)}
         </div>
         {vista !== 'RESUMEN' && <div className="min-w-0 sm:col-span-2 xl:col-span-1">
-          <p className="mb-1 text-xs text-slate-600"><strong className="text-teal-950">{completas} de {activos.length}</strong> con notas completas</p>
-          <div className="h-2 overflow-hidden rounded-full bg-teal-50" role="progressbar" aria-label="Notas completas del período"
+          <p className="mb-1 text-xs text-slate-600"><strong className="text-teal-950">{completas} de {activos.length}</strong> con sus tres notas guardadas</p>
+          <div className="h-2 overflow-hidden rounded-full bg-teal-50" role="progressbar" aria-label="Notas guardadas del período"
             aria-valuemin={0} aria-valuemax={100} aria-valuenow={porcentaje}>
             <div className="h-full rounded-full bg-teal-600" style={{ width: porcentaje + '%' }} />
           </div>
