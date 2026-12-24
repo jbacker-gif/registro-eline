@@ -1,5 +1,7 @@
 'use client'
 
+import { IconoAsignatura } from '../icono-asignatura'
+import { resumenAvanceNotas, estudianteActivoEnAvance, type EstudianteAvance } from '../../../lib/avance-notas'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { asignaturasDeSeccion, normalizarAsignatura, resolverAsignaturaDeCelda, type AsignaturaNotas } from '../../../lib/asignaturas-notas'
 import { anoEscolarCerrado } from '../../../lib/ano-escolar'
@@ -10,6 +12,12 @@ type Estudiante = { id: string; nombre_completo: string; numero_orden: number; e
 type Seccion = { id: string; grado: string; identificador: string; nivel: string | null; tanda: string | null; ano_escolar: string | null }
 type Borrador = Omit<CambioNota, 'nueva_nota'> & { valor: string; retiroRPAuto?: true; borradorRPAnterior?: string }
 const periodos = ['P1', 'P2', 'P3', 'P4'] as const
+const nombresPeriodo = { P1: 'Primer período', P2: 'Segundo período', P3: 'Tercer período', P4: 'Cuarto período' }
+const ordenMaterias = ['lengua_espanola', 'matematica', 'ciencias_sociales', 'ciencias_de_la_naturaleza', 'ingles', 'educacion_fisica', 'educacion_artistica', 'formacion_integral_humana_y_religiosa']
+const prioridadMateria = (nombre: string) => {
+  const indice = ordenMaterias.indexOf(normalizarAsignatura(nombre))
+  return indice < 0 ? ordenMaterias.length : indice
+}
 const competencias = ['C1', 'C2', 'C3'] as const
 const etiqueta = { C1: 'Competencia 1', C2: 'Competencia 2', C3: 'Competencia 3' }
 const retirado = (e: Estudiante) => (e.estado ?? '').trim().toLowerCase() === 'retirado'
@@ -23,12 +31,14 @@ export default function MatrizCalificaciones() {
   const [error, setError] = useState('')
   const [errorCarga, setErrorCarga] = useState('')
   const [seccion, setSeccion] = useState<Seccion | null>(null)
+  const [docenteId, setDocenteId] = useState('')
   const [asignaturas, setAsignaturas] = useState<AsignaturaNotas[]>([])
   const [asignatura, setAsignatura] = useState<AsignaturaNotas | null>(null)
   const [estudiantes, setEstudiantes] = useState<Estudiante[]>([])
   const [base, setBase] = useState<Map<string, number | null>>(new Map())
   const [borradores, setBorradores] = useState<Record<string, Borrador>>({})
   const [vista, setVista] = useState<PeriodoNota | 'RESUMEN'>('P1')
+  const [periodoElegido, setPeriodoElegido] = useState<PeriodoNota>('P1')
   const [competenciaMovil, setCompetenciaMovil] = useState<(typeof competencias)[number]>('C1')
   const guardado = useRef(false)
   const anoCerrado = anoEscolarCerrado(seccion?.ano_escolar)
@@ -44,7 +54,7 @@ export default function MatrizCalificaciones() {
         const params = new URLSearchParams(window.location.search)
         const secId = params.get('seccion_id') || localStorage.getItem('ultimaSeccionActiva')
         const periodoInicial = periodos.find(periodo => periodo === params.get('periodo'))
-        if (periodoInicial) setVista(periodoInicial)
+        if (periodoInicial) { setVista(periodoInicial); setPeriodoElegido(periodoInicial) }
         const materia = params.get('asignatura_id') || params.get('materia')
         const { data: { session } } = await supabase.auth.getSession()
         if (!secId || !session) throw new Error('Selecciona una sección en Inicio e inicia sesión.')
@@ -55,6 +65,7 @@ export default function MatrizCalificaciones() {
         if (sec.error || !sec.data || materias.error || !materias.data) throw new Error('No se pudo confirmar el acceso a esta sección y sus asignaturas.')
         if (!activo) return
         setSeccion(sec.data as Seccion)
+        setDocenteId(session.user.id)
         const disponibles = asignaturasDeSeccion(materias.data, sec.data)
         setAsignaturas(disponibles)
         if (!materia) return
@@ -219,14 +230,47 @@ export default function MatrizCalificaciones() {
     return [...promedios, final, literal]
   }
 
+  const cambiarVista = (seleccion: PeriodoNota | 'RESUMEN') => {
+    setVista(seleccion)
+    if (seleccion === 'RESUMEN') return
+    setPeriodoElegido(seleccion)
+    const url = new URL(window.location.href)
+    url.searchParams.set('periodo', seleccion)
+    window.history.replaceState(null, '', url)
+  }
+
   const salir = (e: React.MouseEvent<HTMLAnchorElement>) => {
     if (guardado.current) e.preventDefault()
   }
 
   if (cargando) return <p className="p-8" role="status">Cargando registro de notas…</p>
   if (!seccion) return <p className="p-8" role="alert">{errorCarga || 'Selecciona una sección en Inicio.'}</p>
-  const ruta = '/dashboard/calificaciones?seccion_id=' + encodeURIComponent(seccion.id)
-  const rutaCSV = '/dashboard/calificaciones-masivas?seccion_id=' + encodeURIComponent(seccion.id)
+  const contexto = new URLSearchParams({ seccion_id: seccion.id, periodo: periodoElegido })
+  const ruta = '/dashboard/calificaciones?' + contexto
+  const rutaCSV = '/dashboard/calificaciones-masivas?' + contexto
+  if (!asignatura) return <div className="min-h-full bg-[#f3f7f7] px-3 pb-8 pt-4 sm:px-5 md:px-8">
+    <div className="mx-auto max-w-[1260px] space-y-4">
+      <header>
+        <h1 className="text-2xl font-bold tracking-tight text-teal-950 sm:text-3xl">Calificaciones</h1>
+        <p className="mt-1 text-sm text-slate-600">Elige la asignatura para digitar o revisar las notas.</p>
+        {soloLectura && <p className="mt-2 text-sm font-semibold text-amber-900">Año escolar {anoCerrado ? 'cerrado' : 'no identificado'} · Solo lectura</p>}
+      </header>
+      <div className="flex flex-wrap items-center gap-2">
+        <select value={periodoElegido} aria-label="Período de calificaciones"
+          onChange={e => { const periodo = periodos.find(p => p === e.target.value); if (periodo) cambiarVista(periodo) }}
+          className="min-h-11 rounded-xl border border-slate-200 bg-white px-3 text-sm font-semibold text-teal-950 focus-visible:outline-2 focus-visible:outline-teal-800">
+          {periodos.map(p => <option key={p} value={p}>{nombresPeriodo[p]}</option>)}
+        </select>
+        {!soloLectura && <a href={rutaCSV} className="inline-flex min-h-11 items-center gap-2 rounded-xl border border-teal-200 bg-white px-3 text-sm font-semibold text-teal-900 hover:bg-teal-50 focus-visible:outline-2 focus-visible:outline-teal-800">
+          <svg aria-hidden="true" viewBox="0 0 24 24" className="size-4 shrink-0" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M12 15V3m-4 4 4-4 4 4M5 16v4h14v-4" /></svg>Importar notas
+        </a>}
+      </div>
+      {errorCarga && <p role="alert" className="rounded-lg bg-red-50 p-3 text-red-800">{errorCarga}</p>}
+      {!asignaturas.length ? !errorCarga && <p role="status" className="text-sm text-slate-600">No hay asignaturas configuradas para esta sección.</p>
+        : <FichasCalificaciones key={JSON.stringify([seccion.id, seccion.ano_escolar, periodoElegido])} seccion={seccion}
+          docenteId={docenteId} asignaturas={asignaturas} periodo={periodoElegido} ruta={ruta} soloLectura={soloLectura} />}
+    </div>
+  </div>
   return (
     <div className="mx-auto max-w-[1500px] space-y-5 p-4 md:p-8">
       <header className="flex flex-wrap items-start justify-between gap-3">
@@ -242,16 +286,9 @@ export default function MatrizCalificaciones() {
         </div>
       </header>
       {errorCarga && <p role="alert" className="rounded-lg bg-red-50 p-3 text-red-800">{errorCarga}</p>}
-      {!asignatura ? <>
-        <p className="text-slate-700">Elige una asignatura para registrar las notas por estudiante y período.</p>
-        {!asignaturas.length && !errorCarga && <p role="status">No hay asignaturas configuradas para esta sección.</p>}
-        <nav aria-label="Asignaturas" className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-          {asignaturas.map(a => <a key={a.id} className={linkClase} href={ruta + '&asignatura_id=' + encodeURIComponent(a.id)}>{a.nombre}</a>)}
-        </nav>
-      </> : <>
         <div role="group" aria-label="Período" className="flex flex-wrap gap-2">
           {[...periodos, 'RESUMEN' as const].map(p => <button key={p} type="button" disabled={guardando} aria-pressed={vista === p}
-            onClick={() => setVista(p)} className={'min-h-11 rounded-lg px-3 text-sm font-semibold ' + (vista === p ? 'bg-blue-700 text-white' : 'border border-slate-300 bg-white text-slate-800')}>
+            onClick={() => cambiarVista(p)} className={'min-h-11 rounded-lg px-3 text-sm font-semibold ' + (vista === p ? 'bg-blue-700 text-white' : 'border border-slate-300 bg-white text-slate-800')}>
             {p === 'RESUMEN' ? 'Resumen final' : p}
           </button>)}
         </div>
@@ -325,7 +362,79 @@ export default function MatrizCalificaciones() {
             </button>
           </div>
         </footer>
-      </>}
     </div>
   )
+}
+
+function FichasCalificaciones({ seccion, docenteId, asignaturas, periodo, ruta, soloLectura }: {
+  seccion: Seccion; docenteId: string; asignaturas: AsignaturaNotas[]; periodo: PeriodoNota; ruta: string; soloLectura: boolean
+}) {
+  const [resultado, setResultado] = useState<ReturnType<typeof resumenAvanceNotas> | null>(null)
+  const [error, setError] = useState('')
+  const [intento, setIntento] = useState(0)
+  const { id, ano_escolar: ano } = seccion
+  useEffect(() => {
+    if (!ano || !docenteId) return
+    let vigente = true
+    async function cargar(anoEscolar: string) {
+      try {
+        const lista: EstudianteAvance[] = []
+        for (let desde = 0; ; desde += 500) {
+          const { data, error } = await supabase.from('estudiantes').select('id,estado')
+            .eq('seccion_id', id).eq('user_id', docenteId).order('id').range(desde, desde + 499)
+          if (!vigente) return
+          if (error || !data) throw Error('No se pudo cargar la lista de estudiantes.')
+          lista.push(...data)
+          if (data.length < 500) break
+          if (lista.length >= 10000) throw Error('La lista supera el límite para calcular el avance.')
+        }
+        const notas = lista.some(estudianteActivoEnAvance)
+          ? await leerNotasSeguras(supabase, id, docenteId, anoEscolar, { periodo, asignaturas: asignaturas.flatMap(a => a.ids) })
+          : new Map<string, number | null>()
+        if (vigente) setResultado(resumenAvanceNotas(lista, asignaturas, periodo, notas))
+      } catch (causa) {
+        if (vigente) setError(causa instanceof Error ? causa.message : 'No se pudo calcular el avance.')
+      }
+    }
+    void cargar(ano)
+    return () => { vigente = false }
+  }, [id, ano, docenteId, asignaturas, periodo, intento])
+  const totales = new Map(resultado?.materias.map(materia => [materia.id, materia.completas]))
+  const total = resultado?.estudiantes ?? 0
+  const materias = [...asignaturas].sort((a, b) => prioridadMateria(a.nombre) - prioridadMateria(b.nombre))
+  return <>
+    <p className="text-xs text-slate-600">Un estudiante cuenta como completo cuando tiene las tres competencias del período.</p>
+    {error && <div className="flex flex-wrap items-center gap-2 rounded-lg bg-rose-50 p-3 text-sm text-rose-900">
+      <p role="alert">{error}</p>
+      <button type="button" className="min-h-11 px-2 font-semibold underline focus-visible:outline-2" onClick={() => { setError(''); setIntento(n => n + 1) }}>Reintentar</button>
+    </div>}
+    {ano && !error && !resultado && <p role="status" className="text-xs text-slate-600">Calculando el avance…</p>}
+    <ul aria-label="Avance por asignatura" className="grid grid-cols-1 gap-3 min-[380px]:grid-cols-2 sm:gap-4 lg:grid-cols-3">
+      {materias.map(a => {
+        const completas = totales.get(a.id) ?? 0
+        const porcentaje = total ? completas === total ? 100 : Math.min(99, Math.round(100 * completas / total)) : null
+        const estado = porcentaje === 100 ? 'Completa' : porcentaje != null ? 'En curso' : resultado ? 'Sin estudiantes' : error || !ano ? 'Sin datos' : 'Cargando'
+        return <li key={a.id} className="flex min-w-0 flex-col rounded-2xl border border-slate-200 bg-white p-3 shadow-sm hover:border-teal-200 sm:p-4">
+          <div className="flex flex-wrap items-center justify-between gap-1.5">
+            <IconoAsignatura nombre={a.nombre} />
+            <span className={'rounded-full px-2 py-1 text-[11px] font-bold sm:text-xs ' +
+              (porcentaje === 100 ? 'bg-emerald-100 text-emerald-900' : porcentaje != null ? 'bg-amber-100 text-amber-900' : 'bg-slate-100 text-slate-600')}>{estado}</span>
+          </div>
+          <h2 className="mb-3 mt-3 grow break-words text-sm font-bold leading-snug text-teal-950 sm:text-lg">{a.nombre}</h2>
+          <div className="flex flex-wrap items-center justify-between gap-x-1.5 gap-y-0.5 text-xs text-slate-600">
+            <span>{porcentaje != null ? completas + ' de ' + total + ' estudiantes' : '—'}</span>
+            {porcentaje != null && <span className="font-bold tabular-nums text-teal-950">{porcentaje}%</span>}
+          </div>
+          {porcentaje != null && <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-slate-100" role="progressbar"
+            aria-label={'Avance de ' + a.nombre} aria-valuemin={0} aria-valuemax={100} aria-valuenow={porcentaje}>
+            <div className="h-full rounded-full bg-teal-600" style={{ width: porcentaje + '%' }} />
+          </div>}
+          <a href={ruta + '&asignatura_id=' + encodeURIComponent(a.id)} aria-label={(soloLectura ? 'Consultar notas · ' : 'Digitar notas · ') + a.nombre}
+            className="mt-3 flex min-h-11 items-center justify-between gap-1 rounded-sm border-t border-slate-100 text-xs font-bold text-teal-800 hover:text-teal-950 focus-visible:outline-2 focus-visible:outline-teal-800 sm:text-sm">
+            {soloLectura ? 'Consultar notas' : 'Digitar notas'}<span aria-hidden="true">→</span>
+          </a>
+        </li>
+      })}
+    </ul>
+  </>
 }

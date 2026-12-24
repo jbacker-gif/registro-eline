@@ -80,6 +80,8 @@ export default function CalificacionesMasivas() {
   useEffect(() => {
     const params = new URLSearchParams(window.location.search)
     const secId = params.get('seccion_id')
+    const periodoInicial = periodos.find(p => p === params.get('periodo'))
+    if (periodoInicial) setPeriodo(periodoInicial)
 
     if (secId) {
       setSeccionId(secId)
@@ -333,7 +335,7 @@ export default function CalificacionesMasivas() {
               </button>
             </div>
           </div>
-          <a className="mt-3 inline-block text-sm font-semibold text-blue-800 underline" href={'/dashboard/calificaciones?seccion_id=' + encodeURIComponent(seccionId)}
+          <a className="mt-3 inline-block text-sm font-semibold text-blue-800 underline" href={'/dashboard/calificaciones?' + new URLSearchParams({ seccion_id: seccionId, periodo })}
             onClick={ev => { if (operacionActiva.current) ev.preventDefault() }}>
             Prefiero digitar notas
           </a>
