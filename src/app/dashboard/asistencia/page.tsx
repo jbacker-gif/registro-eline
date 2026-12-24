@@ -515,17 +515,39 @@ export default function Asistencia() {
             </select>
             <button type="button" aria-label="Mes siguiente" disabled={ocupada || !mesVecino(1)} onClick={() => cambiarMes(1)} className={btn}>›</button>
           </div>
-          {listo && !mesFuera && seccionId && userId && <DescargarMatriz modelo={async () => matrizAsistencia(inicioMes.slice(0,7),seccionId,await leerListaParaMatriz(supabase,seccionId,userId),bloqueos)}
-            nombre={'plantilla_asistencia_'+inicioMes.slice(0,7)} className={btn + ' w-full'} disabled={ocupada}>Descargar matriz Excel</DescargarMatriz>}
-          <div className="flex flex-wrap items-center justify-between gap-1">
+          <div className="rounded-2xl border border-teal-100 bg-teal-50/70 p-3 sm:flex sm:flex-wrap sm:items-center sm:justify-between sm:gap-3">
+            <div>
+              <p className="text-sm font-bold text-teal-950">Asistencia en Excel</p>
+              <p className="mt-0.5 text-xs text-slate-600">Descarga la plantilla del mes o importa la que completaste.</p>
+            </div>
+            <div className="mt-3 grid grid-cols-1 items-start gap-2 min-[400px]:grid-cols-2 sm:mt-0 sm:flex sm:flex-wrap">
+              {listo && !mesFuera && seccionId && userId && <div className="min-w-0">
+                <DescargarMatriz modelo={async () => matrizAsistencia(inicioMes.slice(0,7),seccionId,await leerListaParaMatriz(supabase,seccionId,userId),bloqueos)}
+                  nombre={'plantilla_asistencia_'+inicioMes.slice(0,7)} disabled={ocupada}
+                  className="inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-xl border border-teal-300 bg-white px-3 py-2 text-center text-sm font-semibold text-teal-900 transition-colors enabled:hover:bg-teal-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-teal-800">
+                  <svg aria-hidden="true" viewBox="0 0 24 24" className="size-[18px] shrink-0" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+                    <path d="M12 3v12m-4-4 4 4 4-4M5 16v4h14v-4" />
+                  </svg>
+                  <span>Descargar plantilla</span>
+                </DescargarMatriz>
+              </div>}
+              <input type="file" accept={EXTENSION_MATRIZ_IDENTIFICADA} ref={archivoCsvRef} onChange={importarAsistenciaCSV} className="hidden" />
+              <button type="button" disabled={!editable} onClick={() => archivoCsvRef.current?.click()}
+                className="inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-xl border border-transparent bg-teal-800 px-3 py-2 text-center text-sm font-semibold text-white shadow-sm transition-colors enabled:hover:bg-teal-900 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-teal-800 disabled:opacity-50 sm:w-auto">
+                <svg aria-hidden="true" viewBox="0 0 24 24" className="size-[18px] shrink-0" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+                  <path d="M12 15V3m-4 4 4-4 4 4M5 16v4h14v-4" />
+                </svg>
+                <span>Importar Excel</span>
+              </button>
+            </div>
+          </div>
+          <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
             <button type="button" disabled={ocupada || !fechaEditable(hoy)} onClick={irAlMesActual} className={btn}>Mes actual</button>
-            <input type="file" accept={EXTENSION_MATRIZ_IDENTIFICADA} ref={archivoCsvRef} onChange={importarAsistenciaCSV} className="hidden" />
-            <button type="button" disabled={!editable} onClick={() => archivoCsvRef.current?.click()} className={btn}>Importar Excel</button>
+            <p className="text-xs text-slate-600">{totalDiasLaborables} días laborables</p>
           </div>
           <ul className="flex flex-wrap gap-x-3 gap-y-1 text-xs text-slate-600" aria-label="Leyenda de estados de asistencia">
             {ESTADOS.map(st => <li key={st} className="flex items-center gap-1.5"><span className={'inline-flex size-6 items-center justify-center rounded-lg font-bold ' + coloresMarca[st]}>{st}</span>{NOMBRES_ESTADOS[st]}</li>)}
           </ul>
-          <p className="text-xs text-slate-600">{totalDiasLaborables} días laborables</p>
         </section>}
 
         <section className={tarjeta + ' overflow-hidden'} aria-label={vista === 'dia' ? 'Registro diario' : 'Registro mensual'}>
