@@ -21,8 +21,7 @@ const prioridadMateria = (nombre: string) => {
 const competencias = ['C1', 'C2', 'C3'] as const
 const etiqueta = { C1: 'Competencia 1', C2: 'Competencia 2', C3: 'Competencia 3' }
 const retirado = (e: Estudiante) => (e.estado ?? '').trim().toLowerCase() === 'retirado'
-const tituloClase = 'text-2xl font-bold tracking-tight text-slate-950'
-const linkClase = 'inline-flex min-h-11 items-center rounded-lg border border-slate-300 bg-white px-4 text-sm font-semibold text-slate-800 hover:bg-slate-100 focus-visible:outline-2 focus-visible:outline-blue-600'
+const linkClase = 'inline-flex min-h-11 items-center rounded-xl border border-teal-200 bg-white px-3 text-sm font-semibold text-teal-900 hover:bg-teal-50 focus-visible:outline-2 focus-visible:outline-teal-800'
 
 export default function MatrizCalificaciones() {
   const [cargando, setCargando] = useState(true)
@@ -39,6 +38,8 @@ export default function MatrizCalificaciones() {
   const [borradores, setBorradores] = useState<Record<string, Borrador>>({})
   const [vista, setVista] = useState<PeriodoNota | 'RESUMEN'>('P1')
   const [periodoElegido, setPeriodoElegido] = useState<PeriodoNota>('P1')
+  const [busqueda, setBusqueda] = useState('')
+  const [soloPendientes, setSoloPendientes] = useState(false)
   const [competenciaMovil, setCompetenciaMovil] = useState<(typeof competencias)[number]>('C1')
   const guardado = useRef(false)
   const anoCerrado = anoEscolarCerrado(seccion?.ano_escolar)
@@ -186,8 +187,12 @@ export default function MatrizCalificaciones() {
     const grupo = campo.closest('[data-matriz]')
     const siguientes = [...(grupo?.querySelectorAll<HTMLInputElement>('input[data-competencia]:not(:disabled)') ?? [])]
       .filter(item => item.dataset.competencia === campo.dataset.competencia)
-    siguientes[siguientes.indexOf(campo) + 1]?.focus()
-    siguientes[siguientes.indexOf(campo) + 1]?.select()
+    const siguiente = siguientes[siguientes.indexOf(campo) + 1]
+    if (siguiente) {
+      siguiente.focus({ preventScroll: true })
+      siguiente.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+      siguiente.select()
+    }
   }
 
   const campo = (e: Estudiante, periodo: PeriodoNota, c: (typeof competencias)[number], rp = false) => {
@@ -205,7 +210,7 @@ export default function MatrizCalificaciones() {
       placeholder="—"
       onChange={ev => editar(e, periodo, competencia, ev.target.value)}
       onKeyDown={manejarEnter}
-      className={'min-h-11 w-full min-w-0 rounded-md border px-1 text-center text-base font-semibold focus:outline-2 focus:outline-blue-600 disabled:bg-slate-100 disabled:text-slate-500 ' +
+      className={'min-h-11 w-full min-w-0 scroll-mb-32 scroll-mt-16 rounded-xl border px-1 text-center text-base font-semibold tabular-nums text-teal-950 focus:outline-2 focus:outline-teal-700 disabled:bg-slate-100 disabled:text-slate-500 ' +
         (valorNota(valor) === undefined ? 'border-red-600 bg-red-50' : borradores[clave] ? 'border-amber-600 bg-amber-50' : rp ? 'border-slate-200 bg-orange-50' : 'border-slate-200 bg-white')}
     />
   }
@@ -271,67 +276,140 @@ export default function MatrizCalificaciones() {
           docenteId={docenteId} asignaturas={asignaturas} periodo={periodoElegido} ruta={ruta} soloLectura={soloLectura} />}
     </div>
   </div>
-  return (
-    <div className="mx-auto max-w-[1500px] space-y-5 p-4 md:p-8">
-      <header className="flex flex-wrap items-start justify-between gap-3">
+  const plegar = (texto: string) => texto.normalize('NFD').replace(/\p{M}/gu, '').trim().toLowerCase()
+  const termino = plegar(busqueda)
+  const activos = estudiantes.filter(e => !retirado(e))
+  const tieneTres = (e: Estudiante, p: PeriodoNota, guardadas: boolean) => competencias.every(c =>
+    guardadas ? typeof base.get(claveNota(datosCelda(e, p, c))) === 'number' : typeof valorNota(obtener(e, p, c)) === 'number')
+  const completas = activos.filter(e => tieneTres(e, periodoElegido, false)).length
+  const porcentaje = activos.length ? completas === activos.length ? 100 : Math.min(99, Math.round(100 * completas / activos.length)) : 0
+  const visibles = estudiantes.filter(e => plegar(e.nombre_completo ?? '').includes(termino)
+    || (termino !== '' && [String(e.numero_orden), String(e.numero_orden).padStart(2, '0')].includes(termino)))
+    // El filtro se actualiza al guardar, no mientras el usuario está digitando la última nota.
+    .filter(e => !soloPendientes || (!retirado(e) && !tieneTres(e, periodoElegido, true)))
+  const promedioPeriodo = (e: Estudiante, p: PeriodoNota) => {
+    if (retirado(e) || !tieneTres(e, p, false)) return '—'
+    const total = competencias.reduce((suma, c) => {
+      const nota = valorNota(obtener(e, p, c)) as number
+      return suma + (!esPrimerCiclo && nota < 65 ? valorNota(obtener(e, p, c + '_RP')) ?? nota : nota)
+    }, 0)
+    return Math.round(total / competencias.length)
+  }
+  const campoCompetencia = (e: Estudiante, p: PeriodoNota, c: (typeof competencias)[number]) => {
+    const nota = valorNota(obtener(e, p, c))
+    return <>
+      {campo(e, p, c)}
+      {!esPrimerCiclo && typeof nota === 'number' && nota < 65 && <div className="mt-1.5">
+        <span className="block text-center text-[10px] font-semibold text-amber-900 sm:text-xs">Recuperación</span>
+        {campo(e, p, c, true)}
+      </div>}
+    </>
+  }
+
+  return <div className="min-h-full bg-[#f3f7f7] px-3 pb-5 pt-4 sm:px-5 md:px-8">
+    <div className="mx-auto max-w-[1500px] space-y-4">
+      <header className="flex flex-wrap items-end justify-between gap-3">
         <div>
-          <p className="text-sm font-semibold text-blue-800">Notas · {seccion.grado} {seccion.identificador}</p>
-          <h1 className={tituloClase}>{asignatura ? 'Digitar notas · ' + asignatura.nombre : 'Digitar notas'}</h1>
-          <p className="text-sm text-slate-600">{seccion.ano_escolar}{seccion.tanda ? ' · ' + seccion.tanda : ''}</p>
-          {soloLectura && <p className="font-semibold text-amber-900">Año escolar {anoCerrado ? 'cerrado' : 'no identificado'} · Solo lectura</p>}
+          <a href={ruta} onClick={salir} className="inline-flex min-h-11 items-center gap-2 text-sm font-bold text-teal-800 hover:underline focus-visible:outline-2 focus-visible:outline-teal-800"><span aria-hidden="true">←</span> Calificaciones</a>
+          <h1 className="text-2xl font-bold tracking-tight text-teal-950 sm:text-3xl">{vista === 'RESUMEN' ? 'Resumen final' : 'Digitar notas'} <span className="sr-only">· {asignatura.nombre}</span></h1>
+          <p className="mt-1 text-sm text-slate-600">{seccion.grado} {seccion.identificador} · {seccion.ano_escolar}{seccion.tanda ? ' · ' + seccion.tanda : ''}</p>
+          {soloLectura && <p className="mt-1 text-sm font-semibold text-amber-900">Año escolar {anoCerrado ? 'cerrado' : 'no identificado'} · Solo lectura</p>}
         </div>
         <div className="flex flex-wrap gap-2">
-          {asignatura && <a href={ruta} onClick={salir} className={linkClase}>Cambiar asignatura</a>}
-          <a href={rutaCSV} onClick={salir} className={linkClase}>Importar Excel</a>
+          {!soloLectura && <a href={rutaCSV} onClick={salir} className={linkClase}>Importar notas</a>}
+          <button type="button" disabled={guardando} className={linkClase + ' disabled:opacity-50'} onClick={() => cambiarVista(vista === 'RESUMEN' ? periodoElegido : 'RESUMEN')}>
+            {vista === 'RESUMEN' ? 'Volver al período' : 'Ver resumen'}
+          </button>
         </div>
       </header>
-      {errorCarga && <p role="alert" className="rounded-lg bg-red-50 p-3 text-red-800">{errorCarga}</p>}
-        <div role="group" aria-label="Período" className="flex flex-wrap gap-2">
-          {[...periodos, 'RESUMEN' as const].map(p => <button key={p} type="button" disabled={guardando} aria-pressed={vista === p}
-            onClick={() => cambiarVista(p)} className={'min-h-11 rounded-lg px-3 text-sm font-semibold ' + (vista === p ? 'bg-blue-700 text-white' : 'border border-slate-300 bg-white text-slate-800')}>
-            {p === 'RESUMEN' ? 'Resumen final' : p}
-          </button>)}
+
+      <section aria-label="Asignatura y período" className="grid grid-cols-1 items-center gap-3 rounded-2xl border border-teal-100 bg-white p-3 shadow-sm sm:grid-cols-2 sm:p-4 xl:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_minmax(0,1fr)]">
+        <div className="flex min-w-0 items-center gap-2">
+          <IconoAsignatura nombre={asignatura.nombre} />
+          <select aria-label="Asignatura" value={asignatura.id} disabled={guardando}
+            onChange={e => { if (asignaturas.some(a => a.id === e.target.value)) window.location.assign(ruta + '&asignatura_id=' + encodeURIComponent(e.target.value)) }}
+            className="min-h-11 w-full min-w-0 rounded-lg border border-transparent bg-white px-1 text-sm font-bold text-teal-950 hover:border-teal-200 focus-visible:outline-2 focus-visible:outline-teal-800 sm:text-base">
+            {asignaturas.map(a => <option key={a.id} value={a.id}>{a.nombre}</option>)}
+          </select>
         </div>
-        {vista !== 'RESUMEN' ? <>
-          <div className="lg:hidden" data-matriz>
-            <div className="sticky top-0 z-10 mb-3 bg-slate-50/95 py-2">
-              <div role="group" aria-label="Competencia visible" className="grid grid-cols-3 gap-2">
-                {competencias.map(c => <button key={c} type="button" aria-pressed={competenciaMovil === c} onClick={() => setCompetenciaMovil(c)}
-                  className={'min-h-11 rounded border text-sm font-semibold ' + (competenciaMovil === c ? 'border-blue-700 bg-blue-700 text-white' : 'border-slate-300 bg-white')}>
-                  {c}
-                </button>)}
-              </div>
-              <p className="mt-2 text-sm font-semibold text-slate-700">{vista} · {etiqueta[competenciaMovil]}</p>
+        <div role="group" aria-label="Período" className="grid grid-cols-4 gap-1 rounded-xl bg-teal-50 p-1">
+          {periodos.map(p => <button key={p} type="button" disabled={guardando} aria-pressed={vista === p}
+            onClick={() => cambiarVista(p)} className={'min-h-11 rounded-lg text-sm font-bold focus-visible:outline-2 focus-visible:outline-teal-800 disabled:opacity-50 ' +
+              (vista === p ? 'bg-white text-teal-900 shadow-sm' : 'text-slate-700 hover:bg-white/70')}>{p}</button>)}
+        </div>
+        {vista !== 'RESUMEN' && <div className="min-w-0 sm:col-span-2 xl:col-span-1">
+          <p className="mb-1 text-xs text-slate-600"><strong className="text-teal-950">{completas} de {activos.length}</strong> con notas completas</p>
+          <div className="h-2 overflow-hidden rounded-full bg-teal-50" role="progressbar" aria-label="Notas completas del período"
+            aria-valuemin={0} aria-valuemax={100} aria-valuenow={porcentaje}>
+            <div className="h-full rounded-full bg-teal-600" style={{ width: porcentaje + '%' }} />
+          </div>
+        </div>}
+      </section>
+
+      {vista !== 'RESUMEN' ? <section aria-label="Registro de notas" className="rounded-2xl border border-slate-200 bg-white shadow-sm">
+        <div className="flex flex-wrap items-center gap-2 p-3 sm:p-4">
+          <label className="flex min-h-11 min-w-0 flex-1 basis-36 items-center gap-2 rounded-xl border border-slate-200 px-3 focus-within:border-teal-700">
+            <svg aria-hidden="true" viewBox="0 0 24 24" className="size-4 shrink-0 text-slate-500" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round"><circle cx="10.5" cy="10.5" r="6.5" /><path d="m16 16 4 4" /></svg>
+            <input type="search" aria-label="Buscar estudiante" value={busqueda} onChange={e => setBusqueda(e.target.value)}
+              placeholder="Buscar estudiante" className="min-h-11 w-full min-w-0 bg-transparent text-base text-teal-950 outline-none" />
+          </label>
+          <select aria-label="Estado de calificaciones" value={soloPendientes ? 'pendientes' : 'todos'}
+            onChange={e => setSoloPendientes(e.target.value === 'pendientes')}
+            className="min-h-11 rounded-xl border border-slate-200 bg-white px-2 text-sm font-semibold text-teal-950 focus-visible:outline-2 focus-visible:outline-teal-800">
+            <option value="todos">Todos</option><option value="pendientes">Pendientes</option>
+          </select>
+          <p aria-live="polite" className="text-xs tabular-nums text-slate-600">{visibles.length} de {estudiantes.length}</p>
+        </div>
+        <p className="border-y border-teal-100 bg-teal-50/60 px-3 py-2 text-xs text-slate-700 sm:px-4 sm:text-sm">
+          Notas de 0 a 100. Pulsa <strong>Enter</strong> para bajar en la misma competencia.
+          {!esPrimerCiclo && ' La recuperación aparece cuando la nota es menor de 65.'}
+          {soloPendientes && ' Los pendientes se actualizan al guardar.'}
+        </p>
+
+        {!visibles.length && <p className="p-4 text-sm text-slate-600">{!estudiantes.length ? 'No hay estudiantes en esta sección.' :
+          termino ? 'No hay estudiantes que coincidan con la búsqueda.' : 'No quedan notas pendientes en este período.'}</p>}
+
+        {visibles.length > 0 && <>
+          <div className="min-[900px]:hidden" data-matriz>
+            <div role="group" aria-label="Competencia visible" className="grid grid-cols-3 gap-1 border-b border-slate-100 p-2 min-[380px]:hidden">
+              {competencias.map(c => <button key={c} type="button" aria-pressed={competenciaMovil === c} onClick={() => setCompetenciaMovil(c)}
+                className={'min-h-11 rounded-lg text-xs font-bold focus-visible:outline-2 focus-visible:outline-teal-700 ' +
+                  (competenciaMovil === c ? 'bg-teal-100 text-teal-950' : 'bg-slate-50 text-slate-700')}>{c}</button>)}
             </div>
-            <ul className="divide-y divide-slate-200 rounded-lg border border-slate-200 bg-white">
-              {estudiantes.map(e => <li key={e.id} className="grid grid-cols-[minmax(0,1fr)_5rem] items-center gap-2 px-3 py-2">
-                <span className="text-sm font-medium text-slate-800">{e.numero_orden}. {e.nombre_completo}{retirado(e) && ' · Retirado'}</span>
-                {campo(e, vista, competenciaMovil)}
-                {!esPrimerCiclo && valorNota(obtener(e, vista, competenciaMovil)) != null && Number(obtener(e, vista, competenciaMovil)) < 65 &&
-                  <><span className="text-right text-xs text-slate-600">Recuperación</span>{campo(e, vista, competenciaMovil, true)}</>}
+            <ul className="divide-y divide-slate-100" aria-label="Estudiantes y notas">
+              {visibles.map(e => <li key={e.id} className="p-3 sm:p-4">
+                <div className="mb-2 flex items-start justify-between gap-2">
+                  <p className="min-w-0 break-words text-sm font-semibold text-teal-950">{e.numero_orden}. {e.nombre_completo}{retirado(e) && ' · Retirado'}</p>
+                  <span className="shrink-0 rounded-lg bg-teal-50 px-2 py-1 text-xs font-bold tabular-nums text-teal-900"><span className="sr-only">Promedio del período: </span>{promedioPeriodo(e, vista)}</span>
+                </div>
+                <div className="grid grid-cols-1 gap-2 min-[380px]:grid-cols-3">
+                  {competencias.map(c => <div key={c} className={c === competenciaMovil ? 'min-w-0' : 'hidden min-w-0 min-[380px]:block'}>
+                    <p className="mb-1 text-center text-xs font-semibold text-slate-600">{c}</p>
+                    {campoCompetencia(e, vista, c)}
+                  </div>)}
+                </div>
               </li>)}
             </ul>
           </div>
-          <div className="hidden max-h-[65vh] overflow-auto rounded-lg border border-slate-200 bg-white lg:block" data-matriz>
-            <table className="w-full min-w-[760px] table-fixed text-sm">
-              <thead className="sticky top-0 z-20 bg-slate-100 text-slate-900">
-                <tr><th scope="col" className="sticky left-0 w-56 bg-slate-100 p-3 text-left">Estudiante</th>
-                  {competencias.map(c => <th scope="colgroup" colSpan={esPrimerCiclo ? 1 : 2} key={c} className="p-2">{etiqueta[c]}</th>)}</tr>
-                {!esPrimerCiclo && <tr><th className="sticky left-0 bg-slate-100" aria-hidden="true" />{competencias.flatMap(c =>
-                  [<th scope="col" className="p-2" key={c}>Nota</th>, <th scope="col" className="p-2" key={c + '-rp'}>Recuperación</th>])}</tr>}
+          <div className="hidden min-[900px]:block" data-matriz>
+            <table className="w-full table-fixed border-separate border-spacing-0 text-sm">
+              <caption className="sr-only">Notas por estudiante y competencia del período {vista}</caption>
+              <thead className="sticky top-0 z-10 bg-[#edf5f4] text-teal-950">
+                <tr><th scope="col" className="w-[38%] border-b border-teal-100 px-4 py-3 text-left">N.º · Estudiante</th>
+                  {competencias.map(c => <th scope="col" key={c} title={etiqueta[c]} className="border-b border-teal-100 p-2">{c}</th>)}
+                  <th scope="col" className="w-[12%] border-b border-teal-100 p-2" title="Promedio del período">Prom.</th>
+                </tr>
               </thead>
-              <tbody>
-                {estudiantes.map(e => <tr className="border-t border-slate-200 odd:bg-white even:bg-slate-50" key={e.id}>
-                  <th scope="row" className="sticky left-0 z-10 bg-inherit p-3 text-left font-medium">{e.numero_orden}. {e.nombre_completo}{retirado(e) && ' · Retirado'}</th>
-                  {competencias.flatMap(c => [<td key={c} className="p-1">{campo(e, vista, c)}</td>,
-                    ...(!esPrimerCiclo ? [<td key={c + '-rp'} className="p-1">{campo(e, vista, c, true)}</td>] : [])])}
-                </tr>)}
-              </tbody>
+              <tbody>{visibles.map(e => <tr key={e.id} className="hover:bg-teal-50/40">
+                <th scope="row" className="break-words border-b border-slate-100 px-4 py-2 text-left align-top font-semibold text-teal-950">{e.numero_orden}. {e.nombre_completo}{retirado(e) && ' · Retirado'}</th>
+                {competencias.map(c => <td key={c} className="border-b border-slate-100 p-2 align-top"><div className="mx-auto max-w-36">{campoCompetencia(e, vista, c)}</div></td>)}
+                <td className="border-b border-slate-100 p-2 text-center align-top font-bold tabular-nums text-teal-900">{promedioPeriodo(e, vista)}</td>
+              </tr>)}</tbody>
             </table>
           </div>
-          <p className="hidden text-sm text-slate-600 lg:block">Usa Enter para bajar al siguiente estudiante en la misma columna.</p>
-        </> : <div className="space-y-3">
-          <section aria-label="Significado de los literales" className="rounded-lg border border-slate-200 bg-white p-3">
+        </>}
+      </section> : <div className="space-y-3">
+          <section aria-label="Significado de los literales" className="rounded-2xl border border-slate-200 bg-white p-3">
             <h2 className="text-sm font-bold text-slate-800">Significado de los literales</h2>
             <dl className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-sm text-slate-700">
               {Object.entries(significadoLiteral).map(([literal, significado]) => <div key={literal} className="flex items-baseline gap-1">
@@ -342,28 +420,28 @@ export default function MatrizCalificaciones() {
           <div className="overflow-x-auto rounded-lg border border-slate-200 bg-white">
           <table className="w-full min-w-[550px] text-sm">
             <caption className="sr-only">Resumen final de notas por estudiante</caption>
-            <thead className="bg-slate-100"><tr>{['Estudiante','Prom. C1','Prom. C2','Prom. C3','Nota final','Literal'].map(c => <th scope="col" key={c} className="p-3">{c}</th>)}</tr></thead>
+            <thead className="bg-teal-50"><tr>{['Estudiante','Prom. C1','Prom. C2','Prom. C3','Nota final','Literal'].map(c => <th scope="col" key={c} className="p-3">{c}</th>)}</tr></thead>
             <tbody>{estudiantes.map(e => <tr key={e.id} className="border-t"><th scope="row" className="p-3 text-left">{e.numero_orden}. {e.nombre_completo}</th>
               {(retirado(e) ? ['—', '—', '—', '—', '—'] : resumen(e)).map((n, i) =>
                 <td key={i} className="p-3 text-center">{i === 4 && typeof n === 'string' && significadoLiteral[n] ? <strong>{n}</strong> : n ?? '—'}</td>)}</tr>)}</tbody>
           </table>
           </div>
         </div>}
-        {estudiantes.length === 0 && <p>No hay estudiantes registrados en esta sección.</p>}
-        <footer className="sticky bottom-0 z-30 border-t border-slate-300 bg-white p-3 shadow-sm">
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <div><p className="text-sm font-semibold text-slate-800">{entradas.length ? `${entradas.length} cambio(s) sin guardar` : 'Sin cambios pendientes'}</p>
-              {invalidas > 0 && <p role="alert" className="text-sm text-red-800">Introduce notas entre 0 y 100.</p>}
-              {mensaje && <p role="status" className="text-sm text-blue-900">{mensaje}</p>}
-              {error && <p role="alert" className="text-sm text-red-800">{error}</p>}
-            </div>
-            <button type="button" onClick={ahoraGuardar} disabled={soloLectura || guardando || !entradas.length || invalidas > 0} className="min-h-11 rounded-lg bg-emerald-700 px-4 text-sm font-bold text-white disabled:opacity-50">
-              {guardando ? 'Guardando…' : 'Guardar cambios'}
-            </button>
-          </div>
-        </footer>
+
+      <footer className="sticky bottom-0 z-20 flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-teal-100 bg-white px-3 py-2 shadow-lg sm:px-4 sm:py-3">
+        <div className="min-w-0 flex-1 basis-36 text-sm">
+          <p className="font-semibold text-slate-700">{entradas.length ? entradas.length + ' cambio(s) sin guardar' : 'Sin cambios pendientes'}</p>
+          {invalidas > 0 && <p role="alert" className="text-xs font-semibold text-rose-900">Introduce notas entre 0 y 100.</p>}
+          {mensaje && <p role="status" className="text-xs text-teal-900">{mensaje}</p>}
+          {error && <p role="alert" className="text-xs font-semibold text-rose-900">{error}</p>}
+        </div>
+        <button type="button" onClick={ahoraGuardar} disabled={soloLectura || guardando || !entradas.length || invalidas > 0}
+          className="min-h-11 rounded-xl bg-teal-800 px-3 text-sm font-bold text-white enabled:hover:bg-teal-900 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-teal-800 disabled:bg-teal-50 disabled:text-teal-900">
+          {guardando ? 'Guardando…' : 'Guardar notas'}
+        </button>
+      </footer>
     </div>
-  )
+  </div>
 }
 
 function FichasCalificaciones({ seccion, docenteId, asignaturas, periodo, ruta, soloLectura }: {
