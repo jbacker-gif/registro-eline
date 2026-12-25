@@ -26,3 +26,12 @@ test('sugerencias desactivadas o sin saldo no consumen créditos', () => {
   assert.equal(consumirIA({ ...cuenta, preferencias: { ...cuenta.preferencias, activa: false } }), null)
   assert.equal(consumirIA({ ...cuenta, lotes: [] }), null)
 })
+
+test('un lote consume créditos de prueba en una sola operación, sin cobro parcial', () => {
+  const cuenta = renovarIA(null, 2027 * 12)
+  const siguiente = renovarIA(cuenta, 2027 * 12 + 1)
+  assert.equal(consumirIA(siguiente, 81), null)
+  assert.equal(consumirIA(siguiente, 0), null)
+  assert.deepEqual(siguiente.lotes.map(l => l.restante), [40, 40])
+  assert.deepEqual(consumirIA(siguiente, 45).lotes.map(l => l.restante), [0, 35])
+})

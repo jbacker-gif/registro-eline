@@ -83,20 +83,23 @@ export function simularRecargaIA(userId: string) {
   })
 }
 
-export function consumirIA(cuenta: Cuenta): Cuenta | null {
-  if (!cuenta.preferencias.activa) return null
+export function consumirIA(cuenta: Cuenta, cantidad = 1): Cuenta | null {
+  if (!cuenta.preferencias.activa || !Number.isSafeInteger(cantidad) || cantidad < 1) return null
+  if (cuenta.lotes.reduce((saldo, lote) => saldo + lote.restante, 0) < cantidad) return null
   const lotes = [...cuenta.lotes].sort((a, b) => (a.vence ?? Infinity) - (b.vence ?? Infinity))
-  const i = lotes.findIndex(lote => lote.restante > 0)
-  if (i < 0) return null
-  lotes[i] = { ...lotes[i], restante: lotes[i].restante - 1 }
-  return { ...cuenta, lotes }
+  let faltan = cantidad
+  return { ...cuenta, lotes: lotes.map(lote => {
+    const consumir = Math.min(lote.restante, faltan)
+    faltan -= consumir
+    return { ...lote, restante: lote.restante - consumir }
+  }) }
 }
 
-export function generarSugerenciaSimuladaIA(userId: string) {
+export function generarSugerenciaSimuladaIA(userId: string, cantidad = 1) {
   const cuenta = leer(userId)
   if (!cuenta.preferencias.activa) throw new Error('Activa las sugerencias en Asistente IA o escribe la observación manualmente.')
-  const nueva = consumirIA(cuenta)
-  if (!nueva) throw new Error('No quedan créditos de prueba. Puedes simular una recarga o escribir la observación manualmente.')
+  const nueva = consumirIA(cuenta, cantidad)
+  if (!nueva) throw new Error('No hay créditos de prueba suficientes. Selecciona menos estudiantes o simula una recarga.')
   persistir(userId, nueva)
   const { tono, extension } = cuenta.preferencias
   const base = tono === 'formal'
