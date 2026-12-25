@@ -23,6 +23,7 @@ const campo='mt-1 block min-h-11 w-full rounded-lg border border-slate-300 bg-wh
 const limite=(t:Tipo)=>t==='condicion_final'?240:t==='informe_avance'?1100:1600
 
 export default function InformesIA(){
+ const [volverAnual,setVolverAnual]=useState(false)
  const [userId,setUserId]=useState('')
  const [secciones,setSecciones]=useState<Seccion[]>([])
  const [seccionId,setSeccionId]=useState('')
@@ -51,6 +52,7 @@ export default function InformesIA(){
    const {data:{session}}=await supabase.auth.getSession()
    if(!session)throw Error('Inicia sesión.')
    const q=new URLSearchParams(window.location.search),modoAvance=q.get('modo')==='avance'
+   setVolverAnual(q.get('modo_boletin')==='anual')
    if(!vigente)return
    setAvance(modoAvance)
    if(modoAvance)setTipo('informe_avance')
@@ -109,7 +111,9 @@ export default function InformesIA(){
   window.history.replaceState(null,'',window.location.pathname+'?'+(avance?paramsDeAvance(id,p):paramsDeInformes(id,p)).toString()+window.location.hash)
   if(!id)setCargando(false)
  })
- const volver='/dashboard/boletines?'+paramsDeInformes(seccionId,periodo).toString()
+ const regreso=paramsDeInformes(seccionId,periodo)
+ if(volverAnual)regreso.set('modo','anual')
+ const volver='/dashboard/boletines?'+regreso.toString()
  const registrar=(i:Informe)=>setInformes(prev=>[...prev.filter(x=>x.id!==i.id),i])
  const crearManual=async(alumno:Alumno,estado:'revisada'|'aprobada')=>{
   if(lock.current||bloqueado||!seccion||tipo==='condicion_final')return

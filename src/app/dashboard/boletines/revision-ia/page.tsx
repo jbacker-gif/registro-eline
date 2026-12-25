@@ -24,6 +24,7 @@ const textoBtn = 'rounded-lg border border-slate-300 px-3 py-2 text-sm font-semi
 const hoyRD=()=>new Intl.DateTimeFormat('en-CA',{timeZone:'America/Santo_Domingo',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date())
 
 export default function RevisionIA() {
+  const [volverAnual,setVolverAnual]=useState(false)
   const [userId,setUserId]=useState<string|null>(null)
   const [secciones,setSecciones]=useState<Seccion[]>([])
   const [seccionId,setSeccionId]=useState('')
@@ -58,6 +59,7 @@ export default function RevisionIA() {
         if(!vigente)return
         const lista=(r.data||[]) as Seccion[]
         const parametros=new URLSearchParams(window.location.search)
+        setVolverAnual(parametros.get('modo_boletin')==='anual')
         const preferida=parametros.get('seccion_id')||localStorage.getItem('ultimaSeccionActiva')
         const p=parametros.get('periodo') as Periodo
         if(PERIODOS.includes(p))setPeriodo(p)
@@ -175,6 +177,7 @@ export default function RevisionIA() {
   }
   const parametrosVolver=new URLSearchParams({periodo})
   if(seccionId)parametrosVolver.set('seccion_id',seccionId)
+  if(volverAnual)parametrosVolver.set('modo','anual')
   const volver='/dashboard/boletines?'+parametrosVolver.toString()
   const cuentas={pendientes:filas.filter(f=>pendiente(f.obs)).length,aprobadas:filas.filter(f=>f.obs?.estado==='aprobada').length,sin:filas.filter(f=>!f.obs).length,rechazadas:filas.filter(f=>f.obs?.estado==='rechazada').length}
   const marcadas=visibles.filter(f=>f.obs&&seleccion.includes(f.obs.id)&&pendiente(f.obs)).length

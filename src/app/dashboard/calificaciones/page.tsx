@@ -41,6 +41,7 @@ export default function MatrizCalificaciones() {
   const [busqueda, setBusqueda] = useState('')
   const [soloPendientes, setSoloPendientes] = useState(false)
   const [competenciaMovil, setCompetenciaMovil] = useState<(typeof competencias)[number]>('C1')
+  const [retorno, setRetorno] = useState<{ enlace: string; alumno: string; competencia: string } | null>(null)
   const guardado = useRef(false)
   const anoCerrado = anoEscolarCerrado(seccion?.ano_escolar)
   const soloLectura = anoCerrado || !seccion?.ano_escolar
@@ -56,6 +57,16 @@ export default function MatrizCalificaciones() {
         const secId = params.get('seccion_id') || localStorage.getItem('ultimaSeccionActiva')
         const periodoInicial = periodos.find(periodo => periodo === params.get('periodo'))
         if (periodoInicial) { setVista(periodoInicial); setPeriodoElegido(periodoInicial) }
+        if (params.get('desde') === 'boletines' && secId && periodoInicial) {
+          const competencia = competencias.find(c => c === params.get('competencia'))
+          const alumno = params.get('estudiante_id')
+          if (competencia && alumno) {
+            setCompetenciaMovil(competencia)
+            const volver = new URLSearchParams({ seccion_id: secId, periodo: periodoInicial, volver: 'notas' })
+            if (params.get('modo') === 'anual') volver.set('modo', 'anual')
+            setRetorno({ enlace: '/dashboard/boletines?' + volver, alumno, competencia })
+          }
+        }
         const materia = params.get('asignatura_id') || params.get('materia')
         const { data: { session } } = await supabase.auth.getSession()
         if (!secId || !session) throw new Error('Selecciona una sección en Inicio e inicia sesión.')
@@ -110,6 +121,17 @@ export default function MatrizCalificaciones() {
       window.removeEventListener('eline:antes-navegar', protegerNavegacion)
     }
   }, [entradas.length])
+
+  useEffect(() => {
+    if (!retorno || cargando || !asignatura) return
+    const frame = requestAnimationFrame(() => {
+      const campo = Array.from(document.querySelectorAll<HTMLInputElement>('input[data-estudiante][data-competencia]'))
+        .find(el => el.dataset.estudiante === retorno.alumno && el.dataset.competencia === retorno.competencia && el.getClientRects().length)
+      campo?.scrollIntoView({ block: 'center', inline: 'nearest' })
+      campo?.focus({ preventScroll: true })
+    })
+    return () => cancelAnimationFrame(frame)
+  }, [retorno, cargando, asignatura])
 
   const datosCelda = (e: Estudiante, periodo: PeriodoNota, competencia: string) => {
     const celda = { estudiante_id: e.id, periodo, competencia }
@@ -204,6 +226,7 @@ export default function MatrizCalificaciones() {
       type="number" min="0" max="100" step="any" inputMode="decimal"
       aria-label={`${e.numero_orden}. ${e.nombre_completo} · ${etiqueta[c]}${rp ? ' · Recuperación' : ''}`}
       aria-invalid={valorNota(valor) === undefined}
+      data-estudiante={e.id}
       data-competencia={competencia}
       value={valor}
       disabled={guardando || soloLectura || retirado(e) || (rp && (valorNota(original) == null || Number(original) >= 65))}
@@ -310,6 +333,7 @@ export default function MatrizCalificaciones() {
     <div className="mx-auto max-w-[1500px] space-y-4">
       <header className="flex flex-wrap items-end justify-between gap-3">
         <div>
+          {retorno && <a className={linkClase + ' mr-3'} href={retorno.enlace} onClick={salir}>← Volver a Boletines</a>}
           <a href={ruta} onClick={salir} className="inline-flex min-h-11 items-center gap-2 text-sm font-bold text-teal-800 hover:underline focus-visible:outline-2 focus-visible:outline-teal-800"><span aria-hidden="true">←</span> Calificaciones</a>
           <h1 className="text-2xl font-bold tracking-tight text-teal-950 sm:text-3xl">{vista === 'RESUMEN' ? 'Resumen final' : 'Digitar notas'} <span className="sr-only">· {asignatura.nombre}</span></h1>
           <p className="mt-1 text-sm text-slate-600">{seccion.grado} {seccion.identificador} · {seccion.ano_escolar}{seccion.tanda ? ' · ' + seccion.tanda : ''}</p>
@@ -435,6 +459,7 @@ export default function MatrizCalificaciones() {
           {mensaje && <p role="status" className="text-xs text-teal-900">{mensaje}</p>}
           {error && <p role="alert" className="text-xs font-semibold text-rose-900">{error}</p>}
         </div>
+        {retorno && <a className={linkClase} href={retorno.enlace} onClick={salir}>Volver a Boletines</a>}
         <button type="button" onClick={ahoraGuardar} disabled={soloLectura || guardando || !entradas.length || invalidas > 0}
           className="min-h-11 rounded-xl bg-teal-800 px-3 text-sm font-bold text-white enabled:hover:bg-teal-900 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-teal-800 disabled:bg-teal-50 disabled:text-teal-900">
           {guardando ? 'Guardando…' : 'Guardar notas'}
