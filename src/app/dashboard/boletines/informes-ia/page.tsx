@@ -166,6 +166,33 @@ export default function InformesIA(){
    if(fallos.length)setError('No se guardaron: '+fallos.join(', ')+'. Actualiza para verificar cambios simultáneos.')
   }catch(e){setError(e instanceof Error?e.message:'Error al guardar.')}finally{lock.current=false;if(vivo.current){setOcupado(false)}}
  }
+ const eliminar=async(i:Informe,a:Alumno)=>{
+  if(lock.current||bloqueado||!seccion||i.tipo==='condicion_final'||i.tipo!==tipo||i.periodo!==actual||i.estudiante_id!==a.id)return
+  const etiqueta=i.tipo==='informe_avance'?'informe de avance':'observación general'
+  const anterior=informes.some(x=>x.estudiante_id===a.id&&x.tipo===i.tipo&&x.periodo<i.periodo&&x.estado==='aprobada')
+  if(!window.confirm(`¿Eliminar definitivamente el texto de ${etiqueta} de ${nombre(a)} para ${i.periodo}? No afecta calificaciones, otros períodos ni la condición final.`+
+    (anterior?' Un texto aprobado anterior se conserva y puede volver a aparecer en la portada.':'')))return
+  lock.current=true;setOcupado(true);setError('');setMensaje('')
+  try{
+   const {data:{session}}=await supabase.auth.getSession()
+   if(!session||session.user.id!==userId)throw Error('Sesión vencida.')
+   const consulta=supabase.from('boletin_informes').delete().match({
+    id:i.id,estudiante_id:a.id,user_id:userId,seccion_id:seccion.id,ano_escolar:seccion.ano_escolar,
+    tipo:i.tipo,periodo:i.periodo,estado:i.estado,
+   })
+   const version=i.actualizado_en===null?consulta.is('actualizado_en',null):consulta.eq('actualizado_en',i.actualizado_en)
+   const r=await version.select('id').maybeSingle()
+   if(r.error?.code==='42501')throw Error('La eliminación de textos de portada no está habilitada.')
+   if(r.error||r.data?.id!==i.id)throw Error('No se pudo confirmar la eliminación. Actualiza antes de reintentar.')
+   if(vivo.current){
+    setInformes(prev=>prev.filter(x=>x.id!==i.id))
+    setEdiciones(prev=>{const next={...prev};delete next[i.id];return next})
+    setAprobar(prev=>prev.filter(id=>id!==i.id))
+    setMensaje('Texto de portada eliminado · '+i.periodo+'.')
+   }
+  }catch(e){if(vivo.current)setError(e instanceof Error?e.message:'No se pudo eliminar.')}
+  finally{lock.current=false;if(vivo.current)setOcupado(false)}
+ }
  return <div className="mx-auto max-w-6xl px-4 py-5 sm:px-6 md:px-8">
   <header className="mb-5 flex flex-wrap items-start justify-between gap-3">
    <div className="min-w-0">
@@ -220,7 +247,7 @@ export default function InformesIA(){
    {i.situacion&&<p className="mt-2 text-sm font-semibold">Situación confirmada: {i.situacion}</p>}
    <textarea aria-label={'Informe de '+nombre(a)} rows={tipo==='condicion_final'?3:6} value={ediciones[i.id]??texto(i)} disabled={bloqueado||i.estado==='aprobada'} maxLength={limite(i.tipo)} onChange={e=>{setEdiciones(prev=>({...prev,[i.id]:e.target.value}));setAprobar(prev=>prev.filter(id=>id!==i.id))}} className="mt-3 w-full rounded-lg border border-slate-300 p-3 text-sm leading-6"/>
    <div className="mt-2 flex flex-wrap items-center gap-2 text-xs text-slate-500"><span>{(ediciones[i.id]??texto(i)).length}/{limite(i.tipo)} caracteres</span></div>
-   <div className="mt-3 flex flex-wrap items-center gap-2">{i.estado==='aprobada'?<button disabled={bloqueado} className={btn} onClick={()=>void guardar([i],'revisada',true)}>Reabrir revisión</button>:<><button className={btn} disabled={bloqueado} onClick={()=>void guardar([i],'revisada')}>Guardar revisión</button><button className={prim} disabled={bloqueado||!pendiente(i)} onClick={()=>void guardar([i],'aprobada')}>Aprobar</button>{pendiente(i)&&<label className="ml-auto flex items-center gap-2 text-sm font-semibold"><input type="checkbox" checked={aprobar.includes(i.id)} disabled={bloqueado} onChange={e=>setAprobar(prev=>e.target.checked?[...prev,i.id]:prev.filter(id=>id!==i.id))}/>Revisado: incluir en aprobación</label>}</>}</div>
+   <div className="mt-3 flex flex-wrap items-center gap-2">{i.tipo!=='condicion_final'&&<button type="button" disabled={bloqueado} className={btn+' text-rose-700'} onClick={()=>void eliminar(i,a)}>{i.tipo==='informe_avance'?'Eliminar informe de avance':'Eliminar observación de portada'}</button>}{i.estado==='aprobada'?<button disabled={bloqueado} className={btn} onClick={()=>void guardar([i],'revisada',true)}>Reabrir revisión</button>:<><button className={btn} disabled={bloqueado} onClick={()=>void guardar([i],'revisada')}>Guardar revisión</button><button className={prim} disabled={bloqueado||!pendiente(i)} onClick={()=>void guardar([i],'aprobada')}>Aprobar</button>{pendiente(i)&&<label className="ml-auto flex items-center gap-2 text-sm font-semibold"><input type="checkbox" checked={aprobar.includes(i.id)} disabled={bloqueado} onChange={e=>setAprobar(prev=>e.target.checked?[...prev,i.id]:prev.filter(id=>id!==i.id))}/>Revisado: incluir en aprobación</label>}</>}</div>
    </>}</article>)}</div>
   <div className="mt-4 grid gap-2 rounded-xl border border-violet-200 bg-white p-3 shadow-lg sm:sticky sm:bottom-2 sm:z-10 sm:flex sm:flex-wrap sm:items-center"><button className={prim} disabled={bloqueado||!revisadas.length} onClick={()=>void guardar(revisadas,'aprobada')}>Aprobar {revisadas.length} seleccionados</button>{ocupado&&<span role="status" className="text-sm">Guardando…</span>}</div>
   <p className="mt-4 text-xs text-slate-500">{avance?'Solo se imprime el informe de avance aprobado más reciente.':'Solo se imprime el informe aprobado más reciente de observaciones generales y la condición final aprobada.'} Los resultados de P1–P4 no se modifican. El docente conserva la responsabilidad de validar toda la información.</p></>}
