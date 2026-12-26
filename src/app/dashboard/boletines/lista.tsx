@@ -20,7 +20,7 @@ export function Lista({ datos, opciones, filas, vista, filtrar, restantes, quita
   const listos = filas.filter(preparado).length
   const pendientes = filas.length - listos
   const notas = filas.filter(f => f.faltas.length).length
-  const textos = filas.filter(f => f.faltaAprobar || f.largos.length).length
+  const textos = filas.filter(f => f.faltaAprobar || f.faltaPortada || f.largos.length).length
   const avisos = filas.filter(f => f.avisos.length).length
   const retenidos = filas.filter(f => restantes.includes(f.id))
   const resueltos = retenidos.filter(preparado).length
@@ -31,7 +31,7 @@ export function Lista({ datos, opciones, filas, vista, filtrar, restantes, quita
       case 'listos': return preparado(f)
       case 'pendientes': return !preparado(f)
       case 'notas': return f.faltas.length > 0
-      case 'textos': return f.faltaAprobar || f.largos.length > 0
+      case 'textos': return f.faltaAprobar || f.faltaPortada || f.largos.length > 0
       case 'avisos': return f.avisos.length > 0
       case 'restantes': return restantes.includes(f.id)
       default: return true
@@ -77,7 +77,8 @@ export function Lista({ datos, opciones, filas, vista, filtrar, restantes, quita
     </div>}
     {anual && <div className="bn-info">
       <h3>Portada y reverso · P1 a P4</h3>
-      <p>Se requieren todas las notas. La falta de un texto aprobado se avisa y el espacio queda en blanco. Cada boletín ocupa dos páginas. Selecciona doble cara en la impresora.</p>
+      <p>Se requieren todas las notas y el texto de portada aprobado. Las observaciones faltantes del reverso se muestran como aviso. Cada boletín ocupa dos páginas. Selecciona doble cara en la impresora.</p>
+      {!historico && portada && <a href={portada + '#lote-portada'} className="bn-btn bn-primary"><Icono tipo="nota" />Generar borradores de portada por lote</a>}
       {!!avisos && <button className="bn-link" onClick={() => cambiar('avisos')}>Ver avisos de cierre ({avisos})</button>}
     </div>}
     <section className="bn-caja bn-alumnos" id="bn-lista" aria-label="Estudiantes de la sección">
@@ -109,7 +110,7 @@ export function Lista({ datos, opciones, filas, vista, filtrar, restantes, quita
               {!anual && !f.largos.length && (!f.faltaAprobar || soloTexto || registro) &&
                 <p>{f.faltaAprobar ? registro ? 'En revisión' : 'Sin redactar' : 'Observación aprobada'}</p>}
               {anual && <>
-                <p><b>Portada</b> · {f.portada ? 'Avance de ' + f.portada.periodo : 'Sin avance aprobado'}</p>
+                {f.portada && <p><b>Portada</b> · Texto aprobado de {f.portada.periodo}</p>}
                 {f.avisos.length > 0 && <p className="bn-ambar">{f.avisos[0].startsWith('Sin texto') ? f.avisos[0] : 'Revisar portada'}</p>}
                 <div className="bn-periodos">{periodos.map(per => <button key={per} disabled={historico}
                   title={f.boletin.observacionesAprobadas[per] ? 'Aprobada' : 'Sin aprobación'}
@@ -123,7 +124,7 @@ export function Lista({ datos, opciones, filas, vista, filtrar, restantes, quita
               {!historico && !soloTexto && !!f.faltas.length && <button className="bn-btn bn-small" onClick={() => abrirNotas(f)}>Digitar notas</button>}
               {!historico && !anual && <button className={f.faltaAprobar || f.largos.length ? 'bn-btn bn-small' : 'bn-link'}
                 onClick={() => editar(f,p)}>{f.faltaAprobar || f.largos.length ? 'Revisar observación' : 'Observación'}</button>}
-              {!soloTexto && !f.faltas.length && <button className="bn-link" disabled={sinModelo} onClick={() => solicitar({ alcance:'individual', ids:[f.id] })}>
+              {!soloTexto && !f.faltas.length && !f.faltaPortada && <button className="bn-link" disabled={sinModelo} onClick={() => solicitar({ alcance:'individual', ids:[f.id] })}>
                 <Icono tipo="ver" />Vista previa</button>}
               {historico && !!f.faltas.length && <span>Solo lectura</span>}
             </div>

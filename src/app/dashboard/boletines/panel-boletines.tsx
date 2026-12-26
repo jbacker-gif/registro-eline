@@ -354,7 +354,7 @@ export default function PanelBoletines({ origen, periodoInicial, anual, recupera
           <h2>Observaciones y plantillas</h2>
           {!origen.demo && <div className="bn-acciones">
             <a href={rutaRevision} className="bn-link">{anualActivo ? 'Revisar observaciones de P1 a P4' : 'Revisar y aprobar observaciones'}</a>
-            {anualActivo && <a href={rutaPortada} className="bn-link">Revisar portada</a>}
+            {anualActivo && <a href={rutaPortada} className="bn-link">Editar y aprobar textos de portada</a>}
           </div>}
           <GeneracionMasivaIA key={modo + periodoEditor} alumnos={filas.map(f => ({ id:f.id, nombre:etiqueta(f.estudiante), notasCompletas:notasCompletasParaObservacion(f.boletin.filasBoletin, periodoEditor) }))}
             demo={origen.demo} userId={datos.usuario} periodo={periodoEditor} guardados={guardados} preferencias={preferencias}

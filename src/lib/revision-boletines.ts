@@ -27,8 +27,8 @@ export function separarLoteObservaciones(ids: string[], existentes: string[], in
   }
 }
 
-export type Estado = { id: string; faltas: Falta[]; faltaAprobar: boolean; largos: string[] }
-export const listo = (e: Estado) => !e.faltas.length && !e.faltaAprobar && !e.largos.length
+export type Estado = { id: string; faltas: Falta[]; faltaAprobar: boolean; faltaPortada?: boolean; largos: string[] }
+export const listo = (e: Estado) => !e.faltas.length && !e.faltaAprobar && !e.faltaPortada && !e.largos.length
 export type Alcance = 'todos' | 'listos' | 'restantes' | 'individual' | 'traslado'
 
 /** La búsqueda de pantalla nunca determina el contenido de un lote. */
@@ -40,6 +40,7 @@ export function seleccionarLote<T extends Estado>(filas: T[], alcance: Alcance, 
   const incluidos = parcial ? ambito.filter(listo) : ambito
   const excluidos = parcial ? ambito.filter(f => !listo(f)) : []
   if (!incluidos.length) throw new Error('Todavía no hay boletines listos en esta selección.')
+  if (alcance !== 'traslado' && incluidos.some(f => f.faltaPortada)) throw new Error('Aprueba el texto de portada antes de preparar esta selección anual.')
   if (alcance !== 'traslado' && incluidos.some(f => f.faltas.length)) throw new Error('Completa las notas antes de preparar esta selección.')
   return { incluidos, excluidos }
 }

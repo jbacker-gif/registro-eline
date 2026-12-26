@@ -47,6 +47,7 @@ export function Motivos({ fila }: { fila: Fila }) {
       {[...new Set(fila.faltas.map(f => f.area))].map(area =>
         <li key={area}><b>{area}</b> · {fila.faltas.filter(f => f.area === area).map(f => f.periodo + ' ' + f.competencia).join(', ')}</li>)}
     </ul>}
+    {fila.faltaPortada && <p>Falta aprobar el texto de portada.</p>}
     {fila.faltaAprobar && <p>Falta aprobar la observación de {fila.boletin.periodoDocumento}.</p>}
     {fila.largos.length > 0 && <p>Texto demasiado largo. {fila.largos.join(', ')}</p>}
   </>
@@ -80,7 +81,7 @@ export function EstadoFila({ fila, soloTexto }: { fila: Fila; soloTexto: boolean
   const ok = soloTexto ? !fila.faltaAprobar && !fila.largos.length : listo(fila)
   return <span className={'bn-tag ' + (ok ? 'bn-ok' : 'bn-warn')}>
     <Icono tipo={ok ? 'listo' : 'esperar'} />
-    {ok ? (soloTexto ? 'Aprobada' : 'Listo') : !soloTexto && fila.faltas.length ? 'Faltan notas' : fila.largos.length ? 'Resumir texto' : 'Por aprobar'}
+    {ok ? (soloTexto ? 'Aprobada' : 'Listo') : !soloTexto && fila.faltas.length ? 'Faltan notas' : fila.faltaPortada ? 'Falta portada' : fila.largos.length ? 'Resumir texto' : 'Por aprobar'}
   </span>
 }
 

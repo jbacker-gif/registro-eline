@@ -1,3 +1,4 @@
+import { admiteInformeAvance } from '../../../lib/contexto-informes'
 import { leerAnoBoletin } from '../../../lib/modos-boletin'
 import { listarFaltas, listo, seleccionarLote, type Alcance } from '../../../lib/revision-boletines'
 import { construir, esEstudianteRetirado, periodos, rango, type Datos, type Opciones } from './modelo'
@@ -17,12 +18,13 @@ export function revisar(datos: Datos, opciones: Opciones, alumno: string) {
     const largos = opciones.modo === 'periodo' && opciones.periodo === 'P4'
       ? prepararObservacionesImpresas(datos.seccion.grado,boletin.observacionesAprobadas,true).sinEspacio.map(p => 'Reverso · ' + p)
       : textosQueNoCaben(boletin, anual)
-    const portada = boletin.informesPortada.filter(i => i.tipo !== 'condicion_final')
+    const tipoPortada = admiteInformeAvance(datos.seccion.grado) ? 'informe_avance' : 'observacion_general'
+    const portada = boletin.informesPortada.filter(i => i.tipo === tipoPortada && i.observacion_final?.trim())
       .sort((a,b) => b.periodo.localeCompare(a.periodo))[0]
     const avisos: string[] = []
     if (anual && sinTexto.length) avisos.push('Sin texto aprobado en ' + sinTexto.join(', '))
-    if (anual && !portada) avisos.push('Sin avance aprobado en la portada')
-    return { id: e.id, estudiante: e, boletin, incluidos, faltas, faltaAprobar, largos, avisos, portada }
+    const faltaPortada = anual && !portada
+    return { id: e.id, estudiante: e, boletin, incluidos, faltas, faltaAprobar, faltaPortada, largos, avisos, portada }
   })
 }
 export type Fila = ReturnType<typeof revisar>[number]
@@ -40,7 +42,7 @@ export function preparar(filas: Fila[], solicitud: Solicitud, opciones: Opciones
   // La firma efímera se compara solo en memoria. Evita imprimir una vista anterior
   // si cambian los datos, los motivos de exclusión o los destinatarios.
   const firma = JSON.stringify([opciones, incluidos.map(f => f.boletin), excluidos.map(f =>
-    [f.id, f.estudiante.numero_orden, f.estudiante.nombre_completo, f.faltas, f.faltaAprobar, f.largos])])
+    [f.id, f.estudiante.numero_orden, f.estudiante.nombre_completo, f.faltas, f.faltaAprobar, f.faltaPortada, f.largos])])
   return { solicitud, incluidos, excluidos, paginas, imprimible, firma }
 }
 export type Lote = ReturnType<typeof preparar>

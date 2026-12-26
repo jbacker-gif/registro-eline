@@ -4,6 +4,9 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import Link from 'next/link'
 import { admiteInformeAvance, admiteInformesPortada, PERIODOS_INFORMES, paramsDeAvance, paramsDeInformes, periodoDeInformes, periodoParaGuardarInforme, type PeriodoInforme as Periodo } from '../../../../lib/contexto-informes'
 import { supabase } from '../../../../lib/supabase'
+import { construir, esEstudianteRetirado, type Opciones } from '../modelo'
+import { origenDocente } from '../origen-docente'
+import { borradoresAnualesPortada } from './lote-portada'
 import { anoEscolarCerrado } from '../../../../lib/ano-escolar'
 
 type Tipo = 'observacion_general'|'condicion_final'|'informe_avance'
@@ -36,6 +39,7 @@ export default function InformesIA(){
  const [filtro,setFiltro]=useState('todos')
  const [buscar,setBuscar]=useState('')
  const [aprobar,setAprobar]=useState<string[]>([])
+ const [borradoresLote,setBorradoresLote]=useState<Record<string,string>>({})
  const [ediciones,setEdiciones]=useState<Record<string,string>>({})
  const [cargando,setCargando]=useState(true)
  const [listo,setListo]=useState(false)
@@ -72,7 +76,7 @@ export default function InformesIA(){
  const compatible=seccion?.nivel==='Primaria'&&(admiteInformeAvance(seccion.grado)||admiteInformesPortada(seccion.grado))
  useEffect(()=>{
   let vigente=true
-  setListo(false);setCerrado(true);setAlumnos([]);setInformes([]);setEdiciones({});setAprobar([]);setError('')
+  setListo(false);setCerrado(true);setAlumnos([]);setInformes([]);setEdiciones({});setBorradoresLote({});setAprobar([]);setError('')
   if(!userId||!seccionId||!compatible||!seccion?.ano_escolar)return
   setCargando(true)
   void(async()=>{try{
@@ -109,7 +113,7 @@ export default function InformesIA(){
  },[cambios,ocupado])
  const bloqueado=ocupado||cargando||!listo||cerrado
  const revisadas=visibles.flatMap(f=>f.informe&&pendiente(f.informe)&&aprobar.includes(f.informe.id)?[f.informe]:[])
- const cambiar=(fn:()=>void)=>{if(lock.current||(cambios&&!window.confirm('Hay cambios sin guardar. ¿Continuar y descartarlos?')))return;setEdiciones({});setAprobar([]);setMensaje('');fn()}
+ const cambiar=(fn:()=>void)=>{if(lock.current||(cambios&&!window.confirm('Hay cambios sin guardar. ¿Continuar y descartarlos?')))return;setEdiciones({});setBorradoresLote({});setAprobar([]);setMensaje('');fn()}
  const cambiarPeriodo=(p:Periodo)=>cambiar(()=>{
   setPeriodo(p)
   const parametros=avance?paramsDeAvance(seccionId,p):paramsDeInformes(seccionId,p)
@@ -120,11 +124,40 @@ export default function InformesIA(){
  if(volverAnual)regreso.set('modo','anual')
  const volver='/dashboard/boletines?'+regreso.toString()
  const registrar=(i:Informe)=>setInformes(prev=>[...prev.filter(x=>x.id!==i.id),i])
+ const prepararLote=async()=>{
+  if(lock.current||bloqueado||!seccion||actual!=='P4'||tipo==='condicion_final')return
+  lock.current=true;setOcupado(true);setError('');setMensaje('')
+  try{
+   const opciones:Opciones={modo:'anual',periodo:'P4',fecha:'',incluir:[]}
+   const [datos,guardados,cierre]=await Promise.all([
+    origenDocente(seccion.id).cargar(opciones),
+    supabase.from('boletin_informes').select('estudiante_id,tipo,periodo,estado,observacion_final')
+      .eq('user_id',userId).eq('seccion_id',seccion.id).eq('ano_escolar',seccion.ano_escolar).eq('tipo',tipo).range(0,999),
+    supabase.rpc('eline_ano_escolar_cerrado',{ano:seccion.ano_escolar,fecha:fechaRD()}),
+   ])
+   if(!vivo.current)return
+   if(datos.usuario!==userId||datos.seccion.id!==seccion.id||datos.seccion.ano_escolar!==seccion.ano_escolar)throw Error('Cambió la sesión o la sección. Actualiza.')
+   if(guardados.error||(guardados.data||[]).length>=1000||cierre.error||typeof cierre.data!=='boolean')throw Error('No se pudieron verificar todos los informes ni el estado del año.')
+   if(cierre.data){setCerrado(true);throw Error('El año está cerrado. No se generaron borradores.')}
+   const activos=datos.estudiantes.filter(e=>!esEstudianteRetirado(e))
+   const ids=new Set(alumnos.map(a=>a.id))
+   if(activos.length!==ids.size||activos.some(e=>!ids.has(e.id)))throw Error('Cambió la lista de estudiantes. Pulsa Actualizar y vuelve a intentar.')
+   const editando=new Set(alumnos.filter(a=>ediciones['manual-'+a.id]?.trim()||borradoresLote['manual-'+a.id]).map(a=>a.id))
+   const fuente=activos.map(e=>({id:e.id,filas:construir(datos,opciones,e).filasBoletin}))
+   const lote=borradoresAnualesPortada(fuente,guardados.data||[],tipo,editando)
+   setEdiciones(prev=>({...prev,...lote.borradores}))
+   setBorradoresLote(prev=>({...prev,...lote.borradores}))
+   if(Object.keys(lote.borradores).length){setFiltro('sin');setBuscar('');setAprobar([])}
+   setMensaje(Object.keys(lote.borradores).length+' borrador(es) preparado(s) sin guardar. '+lote.incompletos+' con notas incompletas; '+lote.omitidos+' con texto existente o en edición. Sin consumo de créditos.')
+  }catch(e){if(vivo.current)setError(e instanceof Error?e.message:'No se pudo preparar el lote.')}
+  finally{lock.current=false;if(vivo.current)setOcupado(false)}
+ }
  const crearManual=async(alumno:Alumno,estado:'revisada'|'aprobada')=>{
   if(lock.current||bloqueado||!seccion||tipo==='condicion_final')return
   const id='manual-'+alumno.id
   const contenido=(ediciones[id]||'').trim()
   if(!contenido||contenido.length>limite(tipo))return
+  if(borradoresLote[id]===contenido){setError('Personaliza este borrador antes de guardarlo o aprobarlo.');return}
   if(estado==='aprobada'&&!window.confirm('¿Confirmas que revisaste este informe y autorizas imprimirlo?'))return
   lock.current=true;setOcupado(true);setError('');setMensaje('')
   try{
@@ -139,6 +172,7 @@ export default function InformesIA(){
    if(r.error||!r.data)throw Error('No se guardó el informe. Actualiza para verificar si se creó en otra sesión.')
    if(vivo.current){
     registrar(r.data as Informe)
+    setBorradoresLote(prev=>{const nuevo={...prev};delete nuevo[id];return nuevo})
     setEdiciones(prev=>{const nuevo={...prev};delete nuevo[id];return nuevo})
     setMensaje(estado==='aprobada'?'Informe aprobado.':'Revisión guardada.')
    }
@@ -228,20 +262,28 @@ export default function InformesIA(){
      <p><strong>Condición final: P4.</strong> El docente debe confirmar la situación académica. La IA no determina promoción, aplazamiento ni repitencia. Se requieren los cuatro períodos completos.</p>
      <p className="mt-1">Al volver a Boletines se conserva tu período de trabajo: {periodo}.</p>
     </div>}
-   {listo&&<><div className="mt-4 grid grid-cols-3 gap-2">{[['Pendientes',filas.filter(f=>f.informe&&pendiente(f.informe)).length],['Aprobados',filas.filter(f=>f.informe?.estado==='aprobada').length],['Sin generar',filas.filter(f=>!f.informe).length]].map(([t,n])=><div key={t} className="rounded-lg border border-slate-200 p-3"><p className="text-xs text-slate-500">{t}</p><p className="text-xl font-bold">{n}</p></div>)}</div>{cerrado&&<p className="mt-2 text-sm text-amber-700">Año cerrado: solo lectura.</p>}<p className="mt-2 text-xs text-slate-500">La generación automática de portada está en pausa. La edición y la aprobación no utilizan créditos.</p></>}
+   <div id="lote-portada" className="scroll-mt-28">
+    {listo&&tipo!=='condicion_final'&&actual==='P4'&&<div className="mt-4 rounded-lg border border-violet-200 bg-violet-50 p-3">
+     <h3 className="font-semibold text-violet-950">Borradores de portada por lote</h3>
+     <p className="mt-1 text-sm text-slate-700">Usa las notas de P1 a P4 de toda la sección. Omite los estudiantes con notas incompletas o con un informe existente para el cierre. Los borradores no se guardan ni se imprimen: personaliza y revisa cada uno.</p>
+     <button type="button" className={prim+' mt-3'} disabled={bloqueado||!alumnos.length} onClick={()=>void prepararLote()}>Generar borradores de portada por lote</button>
+    </div>}
+   </div>
+   {listo&&<><div className="mt-4 grid grid-cols-3 gap-2">{[['Pendientes',filas.filter(f=>f.informe&&pendiente(f.informe)).length],['Aprobados',filas.filter(f=>f.informe?.estado==='aprobada').length],['Sin generar',filas.filter(f=>!f.informe).length]].map(([t,n])=><div key={t} className="rounded-lg border border-slate-200 p-3"><p className="text-xs text-slate-500">{t}</p><p className="text-xl font-bold">{n}</p></div>)}</div>{cerrado&&<p className="mt-2 text-sm text-amber-700">Año cerrado: solo lectura.</p>}<p className="mt-2 text-xs text-slate-500">La IA real de portada está en pausa. Los borradores de P4, la edición y la aprobación no utilizan créditos.</p></>}
   </section>
   {cargando&&<p role="status" className="mt-3 text-sm">Consultando datos…</p>}
   {error&&<p role="alert" className="mt-3 rounded-lg bg-rose-50 p-3 text-sm text-rose-700">{error}</p>}
   {mensaje&&<p role="status" className="mt-3 rounded-lg bg-emerald-50 p-3 text-sm text-emerald-800">{mensaje}</p>}
   {listo&&<><div className="mt-4 grid items-end gap-3 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)] lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto]"><label className="min-w-0 text-sm font-semibold">Estado<select value={filtro} disabled={ocupado} onChange={e=>{setFiltro(e.target.value);setAprobar([])}} className={campo}><option value="todos">Todos</option><option value="sin">Sin generar</option><option value="pendientes">Pendientes de aprobación</option><option value="aprobada">Aprobados</option><option value="rechazada">Rechazados</option></select></label><label className="min-w-0 text-sm font-semibold">Buscar<input type="search" value={buscar} disabled={ocupado} onChange={e=>{setBuscar(e.target.value);setAprobar([])}} className={campo} placeholder="Nombre o número"/></label></div>
-  <div className="mt-4 space-y-3">{visibles.map(({alumno:a,informe:i})=><article key={a.id} className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm"><div className="flex items-center justify-between gap-3"><h2 className="min-w-0 break-words font-bold">{a.numero_orden}. {nombre(a)}</h2><span className="shrink-0 text-xs font-semibold text-slate-600">{i?.estado||'Sin generar'}</span></div>
+  <div className="mt-4 space-y-3">{visibles.map(({alumno:a,informe:i})=><article key={a.id} className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm"><div className="flex items-center justify-between gap-3"><h2 className="min-w-0 break-words font-bold">{a.numero_orden}. {nombre(a)}</h2><span className="shrink-0 text-xs font-semibold text-slate-600">{i?.estado||(borradoresLote['manual-'+a.id]?'Borrador sin guardar':'Sin generar')}</span></div>
    {!i ? tipo==='condicion_final' ? <p className="mt-2 text-sm text-slate-600">Sin texto de condición final registrado. No se genera una decisión académica con la simulación.</p> : <>
+    {borradoresLote['manual-'+a.id]&&<p className="mt-2 text-xs font-semibold text-violet-800">Borrador sin guardar. Añade o ajusta una recomendación según tus evidencias de aula.</p>}
     <textarea aria-label={'Informe de '+nombre(a)} rows={5} value={ediciones['manual-'+a.id]??''} disabled={bloqueado} maxLength={limite(tipo)}
       placeholder="Escribe aquí el informe del docente." className="mt-3 w-full rounded-lg border border-slate-300 p-3 text-sm leading-6"
       onChange={e=>setEdiciones(prev=>({...prev,['manual-'+a.id]:e.target.value}))}/>
     <div className="mt-3 flex flex-wrap gap-2">
-     <button type="button" className={btn} disabled={bloqueado||!ediciones['manual-'+a.id]?.trim()} onClick={()=>void crearManual(a,'revisada')}>Guardar revisión</button>
-     <button type="button" className={prim} disabled={bloqueado||!ediciones['manual-'+a.id]?.trim()} onClick={()=>void crearManual(a,'aprobada')}>Aprobar</button>
+     <button type="button" className={btn} disabled={bloqueado||!ediciones['manual-'+a.id]?.trim()||borradoresLote['manual-'+a.id]===ediciones['manual-'+a.id]?.trim()} onClick={()=>void crearManual(a,'revisada')}>Guardar revisión</button>
+     <button type="button" className={prim} disabled={bloqueado||!ediciones['manual-'+a.id]?.trim()||borradoresLote['manual-'+a.id]===ediciones['manual-'+a.id]?.trim()} onClick={()=>void crearManual(a,'aprobada')}>Aprobar</button>
     </div>
    </> : <>
    {i.situacion&&<p className="mt-2 text-sm font-semibold">Situación confirmada: {i.situacion}</p>}
