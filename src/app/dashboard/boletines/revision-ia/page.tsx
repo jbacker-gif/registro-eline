@@ -6,11 +6,12 @@ import { supabase } from '../../../../lib/supabase'
 import { notasCompletasParaObservacion } from '../../../../lib/revision-boletines'
 import { construir, esEstudianteRetirado, type Opciones } from '../modelo'
 import { origenDocente } from '../origen-docente'
+import { anoEscolarCerrado } from '../../../../lib/ano-escolar'
 
 type Periodo = 'P1' | 'P2' | 'P3' | 'P4'
 type Estado = 'sugerida' | 'revisada' | 'aprobada' | 'rechazada'
 type Alumno = { id: string; nombre_completo: string | null; nombres: string | null; apellidos: string | null; numero_orden: number | null; estado: string | null }
-type Seccion = { id: string; grado: string; identificador: string; ano_escolar: string; tanda: string | null }
+type Seccion = { id: string; grado: string; nivel: string | null; identificador: string; ano_escolar: string; tanda: string | null }
 type Observacion = { id: string; estudiante_id: string; periodo: Periodo; estado: Estado; observacion_ia: string | null; observacion_final: string | null; actualizado_en: string; proveedor_ia: string | null; modelo_ia: string | null; aprobado_en: string | null }
 type Filtro = 'todas' | 'pendientes' | 'aprobada' | 'rechazada' | 'sin_observacion'
 type Accion = 'revisada' | 'aprobada'
@@ -60,27 +61,30 @@ export default function RevisionIA() {
       try{
         const {data:{session}}=await supabase.auth.getSession()
         if(!session)throw Error('Inicia sesión para revisar las observaciones.')
-        const r=await supabase.from('secciones').select('id,grado,identificador,ano_escolar,tanda').eq('user_id',session.user.id).eq('nivel','Primaria').order('ano_escolar',{ascending:false}).order('grado')
+        const r=await supabase.from('secciones').select('id,grado,nivel,identificador,ano_escolar,tanda').eq('user_id',session.user.id).order('grado').order('identificador').order('ano_escolar',{ascending:false})
         if(r.error)throw Error('No se pudieron consultar las secciones.')
         if(!vigente)return
         const lista=(r.data||[]) as Seccion[]
         const parametros=new URLSearchParams(window.location.search)
         setVolverAnual(parametros.get('modo_boletin')==='anual')
-        const preferida=parametros.get('seccion_id')||localStorage.getItem('ultimaSeccionActiva')
+        const solicitada=parametros.get('seccion_id')
+        const recordada=localStorage.getItem('ultimaSeccionActiva')
+        const elegida=lista.find(s=>s.id===solicitada) ?? lista.find(s=>s.id===recordada) ?? lista.find(s=>!anoEscolarCerrado(s.ano_escolar)) ?? lista[0]
         const p=parametros.get('periodo') as Periodo
         if(PERIODOS.includes(p))setPeriodo(p)
         setUserId(session.user.id);setSecciones(lista)
-        setSeccionId(lista.find(s=>s.id===preferida)?.id||(lista.length===1?lista[0].id:''))
+        setSeccionId(elegida?.id ?? '')
       }catch(e){if(vigente)setError(e instanceof Error?e.message:'No se pudo iniciar la revisión.')}
       finally{if(vigente)setCargando(false)}
     })()
     return()=>{vigente=false}
   },[])
   const seccion=secciones.find(s=>s.id===seccionId)
+  const primaria=seccion?.nivel?.trim().toLowerCase()==='primaria'
   useEffect(()=>{
     let vigente=true
     setListo(false);setCerrado(true);setAlumnos([]);setObservaciones([]);setBorradores({});setSeleccion([]);setEditando([]);setError('')
-    if(!userId||!seccionId||!seccion?.ano_escolar)return
+    if(!userId||!seccionId||!seccion?.ano_escolar||!primaria){setConsultando(false);return}
     setConsultando(true)
     void (async()=>{
       try{
@@ -99,7 +103,7 @@ export default function RevisionIA() {
       finally{if(vigente)setConsultando(false)}
     })()
     return()=>{vigente=false}
-  },[userId,seccionId,seccion?.ano_escolar,revision])
+  },[userId,seccionId,seccion?.ano_escolar,primaria,revision])
   const origen = useMemo(() => origenDocente(seccionId), [seccionId])
   const contextoNotas = [userId,seccionId,seccion?.ano_escolar,periodo,revision].join(':')
   useEffect(() => {
@@ -221,9 +225,12 @@ export default function RevisionIA() {
     const items=visibles.filter(f=>f.obs&&seleccion.includes(f.obs.id)&&pendiente(f.obs)).flatMap(f=>f.obs?[{obs:f.obs,contenido:borradores[f.obs.id]??texto(f.obs)}]:[])
     void guardar(items,'aprobada')
   }
-  const cambiarSeccion=(id:string)=>{
-    if(modificadas.length&&!window.confirm('Hay ediciones sin guardar. ¿Cambiar de sección y descartarlas?'))return
-    setSeccionId(id);setMensaje('');setFiltro('pendientes');setBuscar('')
+  const cambiarPeriodo=(p:Periodo)=>{
+    const url=new URL(window.location.href)
+    url.searchParams.set('periodo',p)
+    window.history.replaceState(null,'',url)
+    setPeriodo(p)
+    setSeleccion([])
   }
   const actualizar=()=>{
     if(modificadas.length&&!window.confirm('Hay ediciones sin guardar. ¿Actualizar y descartarlas?'))return
@@ -242,10 +249,12 @@ export default function RevisionIA() {
     </div>
     {cargando?<p role="status" className="text-sm text-slate-600">Consultando secciones…</p>:<>
       <section className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
-        <div className="flex flex-wrap items-end gap-3">
-          <label className="flex-1 text-sm font-semibold text-slate-700">Sección<select value={seccionId} onChange={e=>cambiarSeccion(e.target.value)} disabled={ocupado} className="mt-1 block w-full rounded-lg border border-slate-300 p-2"><option value="">Selecciona una sección</option>{secciones.map(s=><option key={s.id} value={s.id}>{s.grado} · {s.identificador} · {s.tanda} · {s.ano_escolar}</option>)}</select></label>
-          <button type="button" onClick={actualizar} disabled={!seccionId||ocupado||consultando} className={textoBtn}>Actualizar</button>
+        <div className="flex flex-wrap items-center justify-end gap-2">
+          <button type="button" onClick={actualizar} disabled={!primaria||!seccion?.ano_escolar||ocupado||consultando} className={textoBtn}>Actualizar</button>
         </div>
+        {!seccionId && !error && <p className="text-sm text-slate-600">Elige una sección de Primaria en la barra superior.</p>}
+        {seccionId && !primaria && <p className="text-sm text-slate-600">La revisión de observaciones está disponible para Primaria. Cambia la sección en la barra superior.</p>}
+        {primaria && !seccion?.ano_escolar && <p className="text-sm text-slate-600">Esta sección no tiene un año escolar registrado.</p>}
         {listo&&<><div className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-4">
           {[['Pendientes de aprobación',cuentas.pendientes],['Aprobadas',cuentas.aprobadas],['Sin observación',cuentas.sin],['Rechazadas',cuentas.rechazadas]].map(([t,n])=><div key={t} className="rounded-lg border border-slate-200 p-3"><p className="text-xs text-slate-500">{t}</p><p className="text-xl font-bold text-slate-900">{n}</p></div>)}
         </div><p className="mt-2 text-xs text-slate-500">Resumen de los cuatro períodos de la sección. Sin observación significa que todavía no hay texto guardado; no necesariamente que falten calificaciones.</p></>}
@@ -254,7 +263,7 @@ export default function RevisionIA() {
       </section>
       {listo&&<>
         <section className="mt-4 rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
-          <div className="flex flex-wrap gap-2" role="group" aria-label="Período académico">{PERIODOS.map(p=><button key={p} type="button" aria-pressed={periodo===p} onClick={()=>{setPeriodo(p);setSeleccion([])}} disabled={ocupado} className={'rounded-lg px-5 py-2 text-sm font-bold '+(periodo===p?'bg-violet-700 text-white':'border border-slate-300 text-slate-700')}>{p}</button>)}</div>
+          <div className="flex flex-wrap gap-2" role="group" aria-label="Período académico">{PERIODOS.map(p=><button key={p} type="button" aria-pressed={periodo===p} onClick={()=>cambiarPeriodo(p)} disabled={ocupado} className={'rounded-lg px-5 py-2 text-sm font-bold '+(periodo===p?'bg-violet-700 text-white':'border border-slate-300 text-slate-700')}>{p}</button>)}</div>
           <div className="mt-3 grid gap-3 sm:grid-cols-2">
             <label className="text-sm font-semibold">Estado<select value={filtro} onChange={e=>{setFiltro(e.target.value as Filtro);setSeleccion([])}} disabled={ocupado} className="mt-1 block w-full rounded-lg border border-slate-300 p-2"><option value="pendientes">Pendientes y revisadas</option><option value="todas">Todas</option><option value="aprobada">Aprobadas</option><option value="sin_observacion">Sin observación</option><option value="rechazada">Rechazadas</option></select></label>
             <label className="text-sm font-semibold">Buscar estudiante<input value={buscar} onChange={e=>{setBuscar(e.target.value);setSeleccion([])}} disabled={ocupado} placeholder="Nombre o número de orden" className="mt-1 block w-full rounded-lg border border-slate-300 p-2"/></label>

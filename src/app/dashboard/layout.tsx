@@ -38,7 +38,10 @@ function BarraEnModulo({ nombre }: { nombre: string }) {
       if (id === seccion?.id) return true
       if (!window.dispatchEvent(new Event('eline:antes-navegar', { cancelable: true }))) return false
       const destino = new URLSearchParams({ seccion_id: id })
-      const periodo = params.get('periodo')
+      const revisandoObservaciones = pathname === '/dashboard/boletines/revision-ia'
+      const contexto = revisandoObservaciones ? new URLSearchParams(window.location.search) : params
+      const periodo = contexto.get('periodo')
+      if (revisandoObservaciones && contexto.get('modo_boletin') === 'anual') destino.set('modo_boletin', 'anual')
       if (periodo && /^P[1-4]$/.test(periodo) &&
         ['/dashboard/boletines', '/dashboard/calificaciones'].some(ruta => pathname === ruta || pathname.startsWith(ruta + '/'))) {
         destino.set('periodo', periodo)
