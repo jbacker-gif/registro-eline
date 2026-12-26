@@ -2,14 +2,15 @@
 
 import { useEffect, useMemo, useRef, useState } from 'react'
 import Link from 'next/link'
-import { GRADOS_AVANCE, GRADOS_INFORMES, PERIODOS_INFORMES, paramsDeAvance, paramsDeInformes, periodoDeInformes, periodoParaGuardarInforme, type PeriodoInforme as Periodo } from '../../../../lib/contexto-informes'
+import { admiteInformeAvance, admiteInformesPortada, PERIODOS_INFORMES, paramsDeAvance, paramsDeInformes, periodoDeInformes, periodoParaGuardarInforme, type PeriodoInforme as Periodo } from '../../../../lib/contexto-informes'
 import { supabase } from '../../../../lib/supabase'
+import { anoEscolarCerrado } from '../../../../lib/ano-escolar'
 
 type Tipo = 'observacion_general'|'condicion_final'|'informe_avance'
 type Situacion = 'Promovido'|'Aplazado'|'Repitente'
 type Estado = 'sugerida'|'revisada'|'aprobada'|'rechazada'
 type Alumno = { id:string; numero_orden:number|null; nombre_completo:string|null; nombres:string|null; apellidos:string|null; estado:string|null; resultado_final:string|null }
-type Seccion = { id:string; grado:string; identificador:string; ano_escolar:string; tanda:string|null }
+type Seccion = { id:string; grado:string; nivel:string|null; identificador:string; ano_escolar:string; tanda:string|null }
 type Informe = { id:string; estudiante_id:string; tipo:Tipo; periodo:Periodo; situacion:Situacion|null; estado:Estado; observacion_ia:string; observacion_final:string|null; actualizado_en:string; proveedor_ia:string|null; modelo_ia:string|null }
 const CAMPOS='id,estudiante_id,tipo,periodo,situacion,estado,observacion_ia,observacion_final,actualizado_en,proveedor_ia,modelo_ia'
 const nombre=(a:Alumno)=>a.nombre_completo||[a.nombres,a.apellidos].filter(Boolean).join(' ')||'Estudiante'
@@ -51,25 +52,28 @@ export default function InformesIA(){
   void(async()=>{try{
    const {data:{session}}=await supabase.auth.getSession()
    if(!session)throw Error('Inicia sesión.')
-   const q=new URLSearchParams(window.location.search),modoAvance=q.get('modo')==='avance'
+   const q=new URLSearchParams(window.location.search)
    setVolverAnual(q.get('modo_boletin')==='anual')
    if(!vigente)return
-   setAvance(modoAvance)
-   if(modoAvance)setTipo('informe_avance')
-   const r=await supabase.from('secciones').select('id,grado,identificador,ano_escolar,tanda').eq('user_id',session.user.id).eq('nivel','Primaria').in('grado',modoAvance?GRADOS_AVANCE:GRADOS_INFORMES).order('ano_escolar',{ascending:false}).order('grado')
+   const r=await supabase.from('secciones').select('id,grado,nivel,identificador,ano_escolar,tanda').eq('user_id',session.user.id).order('grado').order('identificador').order('ano_escolar',{ascending:false})
    if(r.error)throw Error('No se pudieron consultar las secciones.')
    if(!vigente)return
-   const lista=(r.data||[]) as Seccion[],preferida=q.get('seccion_id')||localStorage.getItem('ultimaSeccionActiva')
+   const lista=(r.data||[]) as Seccion[]
+   const solicitada=q.get('seccion_id'),recordada=localStorage.getItem('ultimaSeccionActiva')
+   const elegida=lista.find(s=>s.id===solicitada) ?? lista.find(s=>s.id===recordada) ?? lista.find(s=>!anoEscolarCerrado(s.ano_escolar)) ?? lista[0]
+   const modoAvance=admiteInformeAvance(elegida?.grado)
+   setAvance(modoAvance);setTipo(modoAvance?'informe_avance':'observacion_general')
    setPeriodo(periodoDeInformes(q.get('periodo')))
-   setUserId(session.user.id);setSecciones(lista);setSeccionId(lista.find(s=>s.id===preferida)?.id||((!modoAvance||!preferida)&&lista.length===1?lista[0].id:''))
+   setUserId(session.user.id);setSecciones(lista);setSeccionId(elegida?.id??'')
   }catch(e){if(vigente)setError(e instanceof Error?e.message:'No se pudo iniciar.')}finally{if(vigente)setCargando(false)}})()
   return()=>{vigente=false}
  },[])
  const seccion=secciones.find(s=>s.id===seccionId)
+ const compatible=seccion?.nivel==='Primaria'&&(admiteInformeAvance(seccion.grado)||admiteInformesPortada(seccion.grado))
  useEffect(()=>{
   let vigente=true
   setListo(false);setCerrado(true);setAlumnos([]);setInformes([]);setEdiciones({});setAprobar([]);setError('')
-  if(!userId||!seccionId||!seccion?.ano_escolar)return
+  if(!userId||!seccionId||!compatible||!seccion?.ano_escolar)return
   setCargando(true)
   void(async()=>{try{
    const [a,i,c]=await Promise.all([
@@ -84,7 +88,7 @@ export default function InformesIA(){
    setInformes((i.data||[]) as Informe[]);setCerrado(c.data);setListo(true)
   }catch(e){if(vigente)setError(e instanceof Error?e.message:'Error de consulta.')}finally{if(vigente)setCargando(false)}})()
   return()=>{vigente=false}
- },[userId,seccionId,seccion?.ano_escolar,revision,avance])
+ },[userId,seccionId,seccion?.ano_escolar,compatible,revision,avance])
  const actual=periodoParaGuardarInforme(tipo,periodo)
  const filas=useMemo(()=>alumnos.map(alumno=>({alumno,informe:informes.find(i=>i.estudiante_id===alumno.id&&i.tipo===tipo&&i.periodo===actual)})),[alumnos,informes,tipo,actual])
  const visibles=filas.filter(f=>(!buscar||nombre(f.alumno).toLowerCase().includes(buscar.toLowerCase())||String(f.alumno.numero_orden)===buscar.trim())&&(filtro==='todos'||(filtro==='sin'?!f.informe:filtro==='pendientes'?Boolean(f.informe&&pendiente(f.informe)):f.informe?.estado===filtro)))
@@ -106,10 +110,11 @@ export default function InformesIA(){
  const bloqueado=ocupado||cargando||!listo||cerrado
  const revisadas=visibles.flatMap(f=>f.informe&&pendiente(f.informe)&&aprobar.includes(f.informe.id)?[f.informe]:[])
  const cambiar=(fn:()=>void)=>{if(lock.current||(cambios&&!window.confirm('Hay cambios sin guardar. ¿Continuar y descartarlos?')))return;setEdiciones({});setAprobar([]);setMensaje('');fn()}
- const cambiarContexto=(id:string,p:Periodo)=>cambiar(()=>{
-  setSeccionId(id);setPeriodo(p)
-  window.history.replaceState(null,'',window.location.pathname+'?'+(avance?paramsDeAvance(id,p):paramsDeInformes(id,p)).toString()+window.location.hash)
-  if(!id)setCargando(false)
+ const cambiarPeriodo=(p:Periodo)=>cambiar(()=>{
+  setPeriodo(p)
+  const parametros=avance?paramsDeAvance(seccionId,p):paramsDeInformes(seccionId,p)
+  if(volverAnual)parametros.set('modo_boletin','anual')
+  window.history.replaceState(null,'',window.location.pathname+'?'+parametros.toString()+window.location.hash)
  })
  const regreso=paramsDeInformes(seccionId,periodo)
  if(volverAnual)regreso.set('modo','anual')
@@ -165,7 +170,7 @@ export default function InformesIA(){
   <header className="mb-5 flex flex-wrap items-start justify-between gap-3">
    <div className="min-w-0">
     <p className="text-sm font-semibold text-violet-800">Boletines · ELINE IA</p>
-    <h1 className="text-2xl font-bold tracking-tight text-slate-950">{avance?'Información sobre el nivel de avance':'Informes de portada · 3.º a 6.º'}</h1>
+    <h1 className="text-2xl font-bold tracking-tight text-slate-950">{avance?'Información sobre el nivel de avance':compatible?'Informes de portada · 3.º a 6.º':'Informe de portada'}</h1>
     <p className="mt-1 text-sm text-slate-600">{avance?'Escribe, revisa y aprueba el texto de la primera hoja del boletín de 1.º y 2.º: avances en los aprendizajes y apoyos necesarios.':'Escribe observaciones generales y revisa los informes de condición final existentes.'}</p>
    </div>
    <Link href={volver} aria-disabled={ocupado}
@@ -173,18 +178,13 @@ export default function InformesIA(){
     className={btn}>Volver a Boletines</Link>
   </header>
   <section aria-labelledby="contexto-informe" className="min-w-0 rounded-xl border border-slate-200 bg-white p-4 shadow-sm sm:p-5">
-   <h2 id="contexto-informe" className="mb-3 text-lg font-semibold text-slate-950">Sección y período</h2>
-   <div className="grid items-end gap-3 sm:grid-cols-[minmax(0,1fr)_auto]">
-    <div className="min-w-0">
-     <label htmlFor="seccion-informe" className="text-sm font-semibold text-slate-800">Sección</label>
-     <select id="seccion-informe" value={seccionId} disabled={ocupado} onChange={e=>cambiarContexto(e.target.value,periodo)} className={campo}>
-      <option value="">Selecciona una sección</option>
-      {secciones.map(s=><option key={s.id} value={s.id}>{[s.grado+' '+s.identificador,s.ano_escolar,s.tanda].filter(Boolean).join(' · ')}</option>)}
-     </select>
-    </div>
-    <button type="button" className={btn} disabled={ocupado||cargando||!seccionId} onClick={()=>cambiar(()=>setRevision(v=>v+1))}>Actualizar</button>
+   <div className="flex flex-wrap items-center justify-between gap-2">
+    <h2 id="contexto-informe" className="text-lg font-semibold text-slate-950">Período del informe</h2>
+    <button type="button" className={btn} disabled={ocupado||cargando||!compatible||!seccion?.ano_escolar} onClick={()=>cambiar(()=>setRevision(v=>v+1))}>Actualizar</button>
    </div>
-   {!cargando&&!error&&!secciones.length&&<p className="mt-3 rounded-lg bg-slate-50 p-3 text-sm text-slate-700">{avance?'No hay secciones de 1.º o 2.º disponibles.':'No hay secciones de 3.º a 6.º disponibles para informes de portada.'}</p>}
+   {!cargando&&!error&&!seccionId&&<p className="mt-3 text-sm text-slate-600">Elige una sección de Primaria en la barra superior.</p>}
+   {!cargando&&seccionId&&!compatible&&<p className="mt-3 text-sm text-slate-600">Los informes de portada están disponibles para Primaria de 1.º a 6.º. Cambia la sección en la barra superior.</p>}
+   {!cargando&&compatible&&!seccion?.ano_escolar&&<p className="mt-3 text-sm text-slate-600">Esta sección no tiene un año escolar registrado.</p>}
    {!avance&&<div className="mt-4 grid gap-2 sm:w-fit sm:grid-cols-2" role="group" aria-label="Tipo de informe">
     {(['observacion_general','condicion_final'] as Tipo[]).map(t=>
      <button type="button" key={t} disabled={ocupado} aria-pressed={tipo===t}
@@ -194,7 +194,7 @@ export default function InformesIA(){
    {tipo!=='condicion_final'?
     <div className="mt-3 flex flex-wrap items-center gap-2" role="group" aria-label="Período de trabajo">
      {PERIODOS_INFORMES.map(p=><button type="button" key={p} disabled={ocupado} aria-pressed={periodo===p}
-      onClick={()=>{if(periodo!==p)cambiarContexto(seccionId,p)}} className={periodo===p?prim:btn}>{p}</button>)}
+      onClick={()=>{if(periodo!==p)cambiarPeriodo(p)}} className={periodo===p?prim:btn}>{p}</button>)}
      <span className="basis-full text-xs text-slate-600 sm:ml-1 sm:basis-auto">Acumulativo desde P1 hasta {periodo}</span>
     </div>:
     <div className="mt-3 rounded-lg bg-amber-50 p-3 text-sm text-amber-900">
