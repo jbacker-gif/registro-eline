@@ -1,5 +1,5 @@
 import { claveNota } from '../../../lib/notas-seguras'
-import { obtenerAsignaturasBoletin, periodos, competencias, type Datos, type Origen } from '../../dashboard/boletines/modelo'
+import { obtenerAsignaturasBoletin, periodos, competencias, tipoDePortada, type Datos, type Origen } from '../../dashboard/boletines/modelo'
 import type { GradoBoletin } from '../../../lib/modos-boletin'
 
 const nombres = ['Abril','Bruno','Camila','Damián','Elena','Fabio','Gabriela','Hugo','Isabel','Joel','Kiara','Luis','María','Nicolás','Olivia','Pablo','Raquel','Samuel','Teresa','Uriel','Valeria','Walter','Ximena','Yanel','Zoe','Ángel','Belén','Carlos','Diana','Emilio','Flor']
@@ -36,13 +36,23 @@ export function crearEjemplo(grado: GradoBoletin): Datos {
           datos.notas.set(claveNota({ estudiante_id: e.id, asignatura_id: area.id, periodo, competencia }), falta ? null : valor)
         }
       }
-      if (periodo === 'P3' && n <= 5 || periodo === 'P4' && n === 19) continue
+      // La recuperación no completa la celda ordinaria que falta.
+      if (periodo === 'P2' && n === 7) datos.notas.set(claveNota({
+        estudiante_id: e.id, asignatura_id: datos.asignaturas[0].id, periodo, competencia: 'C1_RP',
+      }), 95)
+      if ((periodo === 'P3' && n <= 5) || (periodo === 'P4' && n === 19) || (periodo === 'P2' && n === 2)) continue
       datos.observaciones.push({ estudiante_id: e.id, periodo, estado: periodo === 'P2' && n === 19 ? 'revisada' : 'aprobada',
         observacion_final: frases[(i+n)%frases.length], actualizado_en: 'ejemplo' })
     }
+    const tipo = tipoDePortada(grado)
     if (n !== 19 && n !== 31) {
-      datos.informes.push({ estudiante_id: e.id, periodo: 'P4', tipo: ['1ro','2do'].includes(grado) ? 'informe_avance' : 'observacion_general',
+      datos.informes.push({ id: 'portada-' + n, estudiante_id: e.id, periodo: 'P4', tipo,
+        estado: n === 3 ? 'revisada' : 'aprobada', actualizado_en: 'ejemplo',
         observacion_final: 'Reconoce los aprendizajes logrados y propone metas para seguir avanzando.', situacion: null })
+    }
+    if (n === 19 || n === 3) {
+      datos.informes.push({ id: 'anterior-' + n, estudiante_id: e.id, periodo: 'P3', tipo,
+        estado: 'aprobada', actualizado_en: 'ejemplo', observacion_final: 'Texto anterior de prueba para P3.', situacion: null })
     }
     datos.asistencias.set(e.id, [
       { fecha: '2026-09-15', estado: 'P' }, { fecha: '2026-10-16', estado: 'T' },
@@ -60,6 +70,14 @@ export function origenEjemplo(grado: GradoBoletin): Origen {
   return {
     demo: true,
     async cargar() { return datos },
+    async guardarPortada(_, { estudiante_id, contenido, estado }) {
+      const tipo = tipoDePortada(grado)
+      const previo = datos.informes.find(i => i.estudiante_id === estudiante_id && i.periodo === 'P4' && i.tipo === tipo)
+      const informe = { id: previo?.id || 'cierre-' + estudiante_id, estudiante_id, tipo, periodo: 'P4',
+        estado, actualizado_en: new Date().toISOString(), observacion_final: contenido, situacion: null } as const
+      datos = { ...datos, informes: [...datos.informes.filter(i => i !== previo), informe] }
+      return informe
+    },
     async guardarTexto(_, texto) {
       const siguiente = { ...texto, actualizado_en: new Date().toISOString() }
       datos = { ...datos, observaciones: [...datos.observaciones.filter(o =>

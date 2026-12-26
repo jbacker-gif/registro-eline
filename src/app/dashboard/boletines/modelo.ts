@@ -1,5 +1,6 @@
 import { fechasPeriodoBoletin, leerAnoBoletin, obtenerGradoBoletin, type GradoBoletin, type ModoBoletin } from '../../../lib/modos-boletin'
 import { asignaturasDeSeccion, normalizarAsignatura } from '../../../lib/asignaturas-notas'
+import { admiteInformeAvance } from '../../../lib/contexto-informes'
 import { claveNota } from '../../../lib/notas-seguras'
 
 export type Periodo = 'P1' | 'P2' | 'P3' | 'P4'
@@ -70,6 +71,22 @@ export type ResumenAsistencia = Record<Periodo, { asistencia: number; ausencia: 
 export type ObservacionesAprobadas = Partial<Record<Periodo, string>>
 
 export type InformePortada = { periodo: Periodo; tipo: 'observacion_general' | 'condicion_final' | 'informe_avance'; situacion: string | null; observacion_final: string }
+export type RegistroPortada = Omit<InformePortada, 'observacion_final'> & {
+  id: string
+  estudiante_id: string
+  estado: string
+  actualizado_en: string | null
+  observacion_final: string | null
+  observacion_ia?: string | null
+}
+export type RevisionPortada = {
+  estudiante_id: string
+  contenido: string
+  estado: 'revisada' | 'aprobada'
+}
+export const tipoDePortada = (grado: GradoBoletin): 'informe_avance' | 'observacion_general' =>
+  admiteInformeAvance(grado) ? 'informe_avance' : 'observacion_general'
+
 export type BoletinGenerado = {
   corteParcial?: string
   periodoDocumento?: Periodo
@@ -251,7 +268,7 @@ export type Datos = {
   asignaturas: Asignatura[]
   notas: Map<string, number | null>
   observaciones: Texto[]
-  informes: (InformePortada & { estudiante_id: string })[]
+  informes: RegistroPortada[]
   asistencias: Map<string, RegistroAsistencia[]>
   bloqueados: string[]
 }
@@ -265,6 +282,8 @@ export type Origen = {
   demo: boolean
   cargar: (opciones: Opciones) => Promise<Datos>
   guardarTexto: (datos: Datos, texto: Texto) => Promise<Texto>
+  verificarCierre?: (seccion: Datos['seccion']) => Promise<void>
+  guardarPortada: (datos: Datos, revision: RevisionPortada) => Promise<RegistroPortada>
   eliminarTexto: (datos: Datos, texto: Texto) => Promise<void>
   corregirEjemplo?: (cambios: Map<string, number>) => void
   reiniciar?: () => void
@@ -313,7 +332,17 @@ export function construir(datos: Datos, opciones: Opciones, estudiante: Estudian
       observacionesAprobadas[obs.periodo] = obs.observacion_final.trim()
     }
   }
-  const informesPortada = anual ? datos.informes.filter(i => i.estudiante_id === idEstudiante) : []
+  // Solo el texto final aprobado del cierre llega al documento. Los anteriores
+  // y los borradores siguen disponibles para el docente en datos.informes.
+  const tipo = tipoDePortada(gradoBoletin)
+  const informesPortada: InformePortada[] = []
+  if (anual) for (const i of datos.informes) {
+    if (i.estudiante_id !== idEstudiante || i.periodo !== 'P4' || i.estado !== 'aprobada' || !i.observacion_final?.trim()) continue
+    if (i.tipo === tipo || (tipo === 'observacion_general' && i.tipo === 'condicion_final')) {
+      informesPortada.push({ tipo: i.tipo, periodo: i.periodo, situacion: i.situacion, observacion_final: i.observacion_final.trim() })
+    }
+  }
+  informesPortada.sort((a,b) => a.tipo.localeCompare(b.tipo))
   const asignaturasOficiales = obtenerAsignaturasBoletin(gradoBoletin)
   const asignaturasGrupo = asignaturasDeSeccion(materias, { grado: seccion.grado || gradoBoletin, nivel: seccion.nivel })
   const gruposDelBoletin = asignaturasOficiales.map(oficial => asignaturasGrupo.find(grupo =>

@@ -5,7 +5,7 @@ import Link from 'next/link'
 import { admiteInformeAvance, admiteInformesPortada, PERIODOS_INFORMES, paramsDeAvance, paramsDeInformes, periodoDeInformes, periodoParaGuardarInforme, type PeriodoInforme as Periodo } from '../../../../lib/contexto-informes'
 import { supabase } from '../../../../lib/supabase'
 import { construir, esEstudianteRetirado, type Opciones } from '../modelo'
-import { origenDocente } from '../origen-docente'
+import { origenDocente, validarPortadasP4 } from '../origen-docente'
 import { borradoresAnualesPortada } from './lote-portada'
 import { anoEscolarCerrado } from '../../../../lib/ano-escolar'
 
@@ -17,7 +17,7 @@ type Seccion = { id:string; grado:string; nivel:string|null; identificador:strin
 type Informe = { id:string; estudiante_id:string; tipo:Tipo; periodo:Periodo; situacion:Situacion|null; estado:Estado; observacion_ia:string; observacion_final:string|null; actualizado_en:string; proveedor_ia:string|null; modelo_ia:string|null }
 const CAMPOS='id,estudiante_id,tipo,periodo,situacion,estado,observacion_ia,observacion_final,actualizado_en,proveedor_ia,modelo_ia'
 const nombre=(a:Alumno)=>a.nombre_completo||[a.nombres,a.apellidos].filter(Boolean).join(' ')||'Estudiante'
-const texto=(i:Informe)=>i.observacion_final??i.observacion_ia
+const texto=(i:Informe)=>i.observacion_final??i.observacion_ia??''
 const pendiente=(i:Informe)=>i.estado==='sugerida'||i.estado==='revisada'
 const fechaRD=()=>new Intl.DateTimeFormat('en-CA',{timeZone:'America/Santo_Domingo',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date())
 const comun='inline-flex min-h-11 items-center justify-center rounded-lg px-3 py-2 text-center text-sm font-semibold focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-violet-700 disabled:opacity-50'
@@ -69,16 +69,15 @@ export default function InformesIA(){
    setAvance(modoAvance);setTipo(modoAvance?'informe_avance':'observacion_general')
    setPeriodo(periodoDeInformes(q.get('periodo')))
    setUserId(session.user.id);setSecciones(lista);setSeccionId(elegida?.id??'')
-  }catch(e){if(vigente)setError(e instanceof Error?e.message:'No se pudo iniciar.')}finally{if(vigente)setCargando(false)}})()
+   if(!elegida?.ano_escolar||elegida.nivel!=='Primaria'||!(modoAvance||admiteInformesPortada(elegida.grado)))setCargando(false)
+  }catch(e){if(vigente){setError(e instanceof Error?e.message:'No se pudo iniciar.');setCargando(false)}}})()
   return()=>{vigente=false}
  },[])
  const seccion=secciones.find(s=>s.id===seccionId)
  const compatible=seccion?.nivel==='Primaria'&&(admiteInformeAvance(seccion.grado)||admiteInformesPortada(seccion.grado))
  useEffect(()=>{
   let vigente=true
-  setListo(false);setCerrado(true);setAlumnos([]);setInformes([]);setEdiciones({});setBorradoresLote({});setAprobar([]);setError('')
   if(!userId||!seccionId||!compatible||!seccion?.ano_escolar)return
-  setCargando(true)
   void(async()=>{try{
    const [a,i,c]=await Promise.all([
     supabase.from('estudiantes').select('id,numero_orden,nombre_completo,nombres,apellidos,estado,resultado_final').eq('user_id',userId).eq('seccion_id',seccionId).order('numero_orden').range(0,999),
@@ -93,6 +92,10 @@ export default function InformesIA(){
   }catch(e){if(vigente)setError(e instanceof Error?e.message:'Error de consulta.')}finally{if(vigente)setCargando(false)}})()
   return()=>{vigente=false}
  },[userId,seccionId,seccion?.ano_escolar,compatible,revision,avance])
+ const actualizar=()=>{
+  setListo(false);setCerrado(true);setAlumnos([]);setInformes([]);setError('')
+  setCargando(true);setRevision(v=>v+1)
+ }
  const actual=periodoParaGuardarInforme(tipo,periodo)
  const filas=useMemo(()=>alumnos.map(alumno=>({alumno,informe:informes.find(i=>i.estudiante_id===alumno.id&&i.tipo===tipo&&i.periodo===actual)})),[alumnos,informes,tipo,actual])
  const visibles=filas.filter(f=>(!buscar||nombre(f.alumno).toLowerCase().includes(buscar.toLowerCase())||String(f.alumno.numero_orden)===buscar.trim())&&(filtro==='todos'||(filtro==='sin'?!f.informe:filtro==='pendientes'?Boolean(f.informe&&pendiente(f.informe)):f.informe?.estado===filtro)))
@@ -124,6 +127,9 @@ export default function InformesIA(){
  if(volverAnual)regreso.set('modo','anual')
  const volver='/dashboard/boletines?'+regreso.toString()
  const registrar=(i:Informe)=>setInformes(prev=>[...prev.filter(x=>x.id!==i.id),i])
+ const verificarPortadas=(ids:string[])=>{
+  if(actual==='P4'&&tipo!=='condicion_final'&&seccion)return validarPortadasP4(seccion,userId,informes,ids)
+ }
  const prepararLote=async()=>{
   if(lock.current||bloqueado||!seccion||actual!=='P4'||tipo==='condicion_final')return
   lock.current=true;setOcupado(true);setError('');setMensaje('')
@@ -131,12 +137,12 @@ export default function InformesIA(){
    const opciones:Opciones={modo:'anual',periodo:'P4',fecha:'',incluir:[]}
    const [datos,guardados,cierre]=await Promise.all([
     origenDocente(seccion.id).cargar(opciones),
-    supabase.from('boletin_informes').select('estudiante_id,tipo,periodo,estado,observacion_final')
+    supabase.from('boletin_informes').select(CAMPOS)
       .eq('user_id',userId).eq('seccion_id',seccion.id).eq('ano_escolar',seccion.ano_escolar).eq('tipo',tipo).range(0,999),
     supabase.rpc('eline_ano_escolar_cerrado',{ano:seccion.ano_escolar,fecha:fechaRD()}),
    ])
    if(!vivo.current)return
-   if(datos.usuario!==userId||datos.seccion.id!==seccion.id||datos.seccion.ano_escolar!==seccion.ano_escolar)throw Error('Cambió la sesión o la sección. Actualiza.')
+   if(datos.usuario!==userId||datos.seccion.id!==seccion.id||datos.seccion.grado!==seccion.grado||datos.seccion.ano_escolar!==seccion.ano_escolar)throw Error('Cambió la sesión o la sección. Actualiza.')
    if(guardados.error||(guardados.data||[]).length>=1000||cierre.error||typeof cierre.data!=='boolean')throw Error('No se pudieron verificar todos los informes ni el estado del año.')
    if(cierre.data){setCerrado(true);throw Error('El año está cerrado. No se generaron borradores.')}
    const activos=datos.estudiantes.filter(e=>!esEstudianteRetirado(e))
@@ -144,10 +150,15 @@ export default function InformesIA(){
    if(activos.length!==ids.size||activos.some(e=>!ids.has(e.id)))throw Error('Cambió la lista de estudiantes. Pulsa Actualizar y vuelve a intentar.')
    const editando=new Set(alumnos.filter(a=>ediciones['manual-'+a.id]?.trim()||borradoresLote['manual-'+a.id]).map(a=>a.id))
    const fuente=activos.map(e=>({id:e.id,filas:construir(datos,opciones,e).filasBoletin}))
-   const lote=borradoresAnualesPortada(fuente,guardados.data||[],tipo,editando)
+   const vigentes=(guardados.data||[]) as Informe[]
+   const previos=informes.filter(i=>i.tipo===tipo&&i.periodo==='P4')
+   if(previos.some(i=>!vigentes.some(v=>v.id===i.id&&v.actualizado_en===i.actualizado_en))||
+      vigentes.some(i=>i.periodo==='P4'&&editando.has(i.estudiante_id)))throw Error('Cambió una portada. Conserva tus cambios y actualiza la lista.')
+   setInformes(prev=>[...prev.filter(i=>i.tipo!==tipo),...vigentes])
+   const lote=borradoresAnualesPortada(fuente,vigentes,tipo,editando)
    setEdiciones(prev=>({...prev,...lote.borradores}))
    setBorradoresLote(prev=>({...prev,...lote.borradores}))
-   if(Object.keys(lote.borradores).length){setFiltro('sin');setBuscar('');setAprobar([])}
+   setFiltro('todos');setBuscar('');setAprobar([])
    setMensaje(Object.keys(lote.borradores).length+' borrador(es) preparado(s) sin guardar. '+lote.incompletos+' con notas incompletas; '+lote.omitidos+' con texto existente o en edición. Sin consumo de créditos.')
   }catch(e){if(vivo.current)setError(e instanceof Error?e.message:'No se pudo preparar el lote.')}
   finally{lock.current=false;if(vivo.current)setOcupado(false)}
@@ -163,6 +174,8 @@ export default function InformesIA(){
   try{
    const {data:{session}}=await supabase.auth.getSession()
    if(!session||session.user.id!==userId)throw Error('Sesión vencida.')
+   await verificarPortadas([alumno.id])
+   if(!vivo.current)return
    const ahora=new Date().toISOString()
    const r=await supabase.from('boletin_informes').insert({
     estudiante_id:alumno.id,seccion_id:seccion.id,user_id:userId,ano_escolar:seccion.ano_escolar,tipo,periodo:actual,
@@ -189,6 +202,7 @@ export default function InformesIA(){
   try{
    const {data:{session}}=await supabase.auth.getSession()
    if(!session||session.user.id!==userId)throw Error('Sesión vencida.')
+   await verificarPortadas(items.map(i=>i.estudiante_id))
    for(const i of items){
     if(!vivo.current)break
     const ahora=new Date().toISOString(),contenido=(ediciones[i.id]??texto(i)).trim()
@@ -205,7 +219,7 @@ export default function InformesIA(){
   const etiqueta=i.tipo==='informe_avance'?'informe de avance':'observación general'
   const anterior=informes.some(x=>x.estudiante_id===a.id&&x.tipo===i.tipo&&x.periodo<i.periodo&&x.estado==='aprobada')
   if(!window.confirm(`¿Eliminar definitivamente el texto de ${etiqueta} de ${nombre(a)} para ${i.periodo}? No afecta calificaciones, otros períodos ni la condición final.`+
-    (anterior?' Un texto aprobado anterior se conserva y puede volver a aparecer en la portada.':'')))return
+    (anterior?' El texto anterior se conserva y no sustituye la portada de P4.':'')))return
   lock.current=true;setOcupado(true);setError('');setMensaje('')
   try{
    const {data:{session}}=await supabase.auth.getSession()
@@ -241,7 +255,7 @@ export default function InformesIA(){
   <section aria-labelledby="contexto-informe" className="min-w-0 rounded-xl border border-slate-200 bg-white p-4 shadow-sm sm:p-5">
    <div className="flex flex-wrap items-center justify-between gap-2">
     <h2 id="contexto-informe" className="text-lg font-semibold text-slate-950">Período del informe</h2>
-    <button type="button" className={btn} disabled={ocupado||cargando||!compatible||!seccion?.ano_escolar} onClick={()=>cambiar(()=>setRevision(v=>v+1))}>Actualizar</button>
+    <button type="button" className={btn} disabled={ocupado||cargando||!compatible||!seccion?.ano_escolar} onClick={()=>cambiar(actualizar)}>Actualizar</button>
    </div>
    {!cargando&&!error&&!seccionId&&<p className="mt-3 text-sm text-slate-600">Elige una sección de Primaria en la barra superior.</p>}
    {!cargando&&seccionId&&!compatible&&<p className="mt-3 text-sm text-slate-600">Los informes de portada están disponibles para Primaria de 1.º a 6.º. Cambia la sección en la barra superior.</p>}
@@ -265,7 +279,7 @@ export default function InformesIA(){
    <div id="lote-portada" className="scroll-mt-28">
     {listo&&tipo!=='condicion_final'&&actual==='P4'&&<div className="mt-4 rounded-lg border border-violet-200 bg-violet-50 p-3">
      <h3 className="font-semibold text-violet-950">Borradores de portada por lote</h3>
-     <p className="mt-1 text-sm text-slate-700">Usa las notas de P1 a P4 de toda la sección. Omite los estudiantes con notas incompletas o con un informe existente para el cierre. Los borradores no se guardan ni se imprimen: personaliza y revisa cada uno.</p>
+     <p className="mt-1 text-sm text-slate-700">Usa las notas de P1 a P4 de toda la sección. Omite los estudiantes con notas incompletas o con un informe existente para el cierre. Las portadas anteriores se conservan y no sustituyen P4. Personaliza y revisa cada borrador antes de guardarlo.</p>
      <button type="button" className={prim+' mt-3'} disabled={bloqueado||!alumnos.length} onClick={()=>void prepararLote()}>Generar borradores de portada por lote</button>
     </div>}
    </div>
@@ -276,6 +290,8 @@ export default function InformesIA(){
   {mensaje&&<p role="status" className="mt-3 rounded-lg bg-emerald-50 p-3 text-sm text-emerald-800">{mensaje}</p>}
   {listo&&<><div className="mt-4 grid items-end gap-3 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)] lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto]"><label className="min-w-0 text-sm font-semibold">Estado<select value={filtro} disabled={ocupado} onChange={e=>{setFiltro(e.target.value);setAprobar([])}} className={campo}><option value="todos">Todos</option><option value="sin">Sin generar</option><option value="pendientes">Pendientes de aprobación</option><option value="aprobada">Aprobados</option><option value="rechazada">Rechazados</option></select></label><label className="min-w-0 text-sm font-semibold">Buscar<input type="search" value={buscar} disabled={ocupado} onChange={e=>{setBuscar(e.target.value);setAprobar([])}} className={campo} placeholder="Nombre o número"/></label></div>
   <div className="mt-4 space-y-3">{visibles.map(({alumno:a,informe:i})=><article key={a.id} className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm"><div className="flex items-center justify-between gap-3"><h2 className="min-w-0 break-words font-bold">{a.numero_orden}. {nombre(a)}</h2><span className="shrink-0 text-xs font-semibold text-slate-600">{i?.estado||(borradoresLote['manual-'+a.id]?'Borrador sin guardar':'Sin generar')}</span></div>
+   {actual==='P4'&&tipo!=='condicion_final'&&informes.filter(x=>x.estudiante_id===a.id&&x.tipo===tipo&&x.periodo!=='P4').map(x=>
+    <details className="mt-2 text-sm text-slate-700" key={x.id}><summary>Portada anterior de {x.periodo} · {x.estado} · no sustituye P4</summary><p>{texto(x)}</p></details>)}
    {!i ? tipo==='condicion_final' ? <p className="mt-2 text-sm text-slate-600">Sin texto de condición final registrado. No se genera una decisión académica con la simulación.</p> : <>
     {borradoresLote['manual-'+a.id]&&<p className="mt-2 text-xs font-semibold text-violet-800">Borrador sin guardar. Añade o ajusta una recomendación según tus evidencias de aula.</p>}
     <textarea aria-label={'Informe de '+nombre(a)} rows={5} value={ediciones['manual-'+a.id]??''} disabled={bloqueado} maxLength={limite(tipo)}
@@ -292,6 +308,6 @@ export default function InformesIA(){
    <div className="mt-3 flex flex-wrap items-center gap-2">{i.tipo!=='condicion_final'&&<button type="button" disabled={bloqueado} className={btn+' text-rose-700'} onClick={()=>void eliminar(i,a)}>{i.tipo==='informe_avance'?'Eliminar informe de avance':'Eliminar observación de portada'}</button>}{i.estado==='aprobada'?<button disabled={bloqueado} className={btn} onClick={()=>void guardar([i],'revisada',true)}>Reabrir revisión</button>:<><button className={btn} disabled={bloqueado} onClick={()=>void guardar([i],'revisada')}>Guardar revisión</button><button className={prim} disabled={bloqueado||!pendiente(i)} onClick={()=>void guardar([i],'aprobada')}>Aprobar</button>{pendiente(i)&&<label className="ml-auto flex items-center gap-2 text-sm font-semibold"><input type="checkbox" checked={aprobar.includes(i.id)} disabled={bloqueado} onChange={e=>setAprobar(prev=>e.target.checked?[...prev,i.id]:prev.filter(id=>id!==i.id))}/>Revisado: incluir en aprobación</label>}</>}</div>
    </>}</article>)}</div>
   <div className="mt-4 grid gap-2 rounded-xl border border-violet-200 bg-white p-3 shadow-lg sm:sticky sm:bottom-2 sm:z-10 sm:flex sm:flex-wrap sm:items-center"><button className={prim} disabled={bloqueado||!revisadas.length} onClick={()=>void guardar(revisadas,'aprobada')}>Aprobar {revisadas.length} seleccionados</button>{ocupado&&<span role="status" className="text-sm">Guardando…</span>}</div>
-  <p className="mt-4 text-xs text-slate-500">{avance?'Solo se imprime el informe de avance aprobado más reciente.':'Solo se imprime el informe aprobado más reciente de observaciones generales y la condición final aprobada.'} Los resultados de P1–P4 no se modifican. El docente conserva la responsabilidad de validar toda la información.</p></>}
+  <p className="mt-4 text-xs text-slate-500">{avance?'El cierre exige el informe de avance aprobado de P4.':'El cierre exige la observación general aprobada de P4. La condición final no la sustituye.'} Los resultados de P1–P4 no se modifican. El docente conserva la responsabilidad de validar toda la información.</p></>}
  </div>
 }

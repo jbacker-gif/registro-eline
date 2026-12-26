@@ -43,30 +43,33 @@ export function Dialogo({ titulo, contexto, cerrar, children, ocupado }: {
 
 export function Motivos({ fila }: { fila: Fila }) {
   return <>
-    {fila.faltas.length > 0 && <ul className="bn-faltas">
-      {[...new Set(fila.faltas.map(f => f.area))].map(area =>
-        <li key={area}><b>{area}</b> · {fila.faltas.filter(f => f.area === area).map(f => f.periodo + ' ' + f.competencia).join(', ')}</li>)}
-    </ul>}
-    {fila.faltaPortada && <p>Falta aprobar el texto de portada.</p>}
-    {fila.faltaAprobar && <p>Falta aprobar la observación de {fila.boletin.periodoDocumento}.</p>}
+    <Faltas faltas={fila.faltas} />
+    {fila.faltaPortada && <p>{!fila.portada ? 'Falta redactar' : !fila.portada.observacion_final?.trim() && !fila.portada.observacion_ia?.trim()
+      ? 'Falta completar y aprobar' : 'Falta aprobar'} {fila.tipoPortada === 'informe_avance' ? 'el informe de avance' : 'la observación general'} de portada de P4.</p>}
+    {fila.faltaAprobar && !!fila.sinRedactar.length && <p>Falta redactar y aprobar la observación de {fila.sinRedactar.join(', ')}.</p>}
+    {fila.faltaAprobar && !!fila.pendientes.length && <p>Falta aprobar la observación de {fila.pendientes.join(', ')}.</p>}
     {fila.largos.length > 0 && <p>Texto demasiado largo. {fila.largos.join(', ')}</p>}
   </>
+}
+
+export function Faltas({ faltas }: { faltas: Fila['faltas'] }) {
+  return faltas.length > 0 && <ul className="bn-faltas">
+      {[...new Set(faltas.map(f => f.area))].map(area =>
+        <li key={area}><b>{area}</b> · {faltas.filter(f => f.area === area).map(f => f.periodo + ' ' + f.competencia).join(', ')}</li>)}
+    </ul>
 }
 
 export function Confirmacion({ lote, contexto, ocupado, cancelar, confirmar }: {
   lote: Lote; contexto: string; ocupado: boolean; cancelar: () => void; confirmar: () => void
 }) {
   const { incluidos, excluidos } = lote
-  const avisos = incluidos.filter(f => f.avisos.length)
   return <Dialogo titulo="Confirmar selección" contexto={contexto} ocupado={ocupado} cerrar={cancelar}>
     <p>Prepararás <b>{incluidos.length} {incluidos.length === 1 ? 'boletín' : 'boletines'}</b> en {lote.paginas} {lote.paginas === 1 ? 'página' : 'páginas'}. Podrás revisar el documento antes de imprimir.</p>
     {!!excluidos.length && <div className="bn-alerta">
       <h3>Quedan fuera de este lote ({excluidos.length})</h3>
       <ul className="bn-lista">{excluidos.map(f => <li key={f.id}><strong>{etiqueta(f.estudiante)}</strong><Motivos fila={f} /></li>)}</ul>
-      <p>Podrás retomar estos casos en «Pendientes del lote».</p>
+      <p>Cuando confirmes que imprimiste o guardaste el lote, podrás retomar estos casos en «Pendientes del lote».</p>
     </div>}
-    {!!avisos.length && <details><summary>Avisos del cierre ({avisos.length})</summary><ul className="bn-lista">{avisos.map(f =>
-      <li key={f.id}><b>{etiqueta(f.estudiante)}</b> · {f.avisos.join('. ')}</li>)}</ul></details>}
     <details><summary>Ver estudiantes incluidos ({incluidos.length})</summary>
       <ul className="bn-lista">{incluidos.map(f => <li key={f.id}>{etiqueta(f.estudiante)}</li>)}</ul>
     </details>
@@ -77,11 +80,11 @@ export function Confirmacion({ lote, contexto, ocupado, cancelar, confirmar }: {
   </Dialogo>
 }
 
-export function EstadoFila({ fila, soloTexto }: { fila: Fila; soloTexto: boolean }) {
-  const ok = soloTexto ? !fila.faltaAprobar && !fila.largos.length : listo(fila)
+export function EstadoFila({ fila }: { fila: Fila }) {
+  const ok = listo(fila)
   return <span className={'bn-tag ' + (ok ? 'bn-ok' : 'bn-warn')}>
     <Icono tipo={ok ? 'listo' : 'esperar'} />
-    {ok ? (soloTexto ? 'Aprobada' : 'Listo') : !soloTexto && fila.faltas.length ? 'Faltan notas' : fila.faltaPortada ? 'Falta portada' : fila.largos.length ? 'Resumir texto' : 'Por aprobar'}
+    {ok ? 'Listo' : fila.faltas.length ? 'Faltan notas' : fila.faltaPortada ? 'Falta portada' : fila.largos.length ? 'Resumir texto' : 'Por aprobar'}
   </span>
 }
 

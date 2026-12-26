@@ -19,17 +19,16 @@ type Props = {
   deshabilitado: boolean
   consultarElegibilidad: (ids: string[]) => Promise<{ existentes: string[]; incompletos: string[] }>
   onBusy: (v: boolean) => void
-  onReview: (id: string, texto: string) => void
+  onResultado: (ids: string[], aviso: string) => void
 }
 
-export default function GeneracionMasivaIA({ alumnos, demo, guardados, plantillas, setPlantillas, userId, periodo, preferencias, deshabilitado, consultarElegibilidad, onBusy, onReview }: Props) {
+export default function GeneracionMasivaIA({ alumnos, demo, guardados, plantillas, setPlantillas, userId, periodo, preferencias, deshabilitado, consultarElegibilidad, onBusy, onResultado }: Props) {
   const [seleccion, setSeleccion] = useState<string[]>([])
-  const [omitidos, setOmitidos] = useState<string[]>([])
   const [ocupado, setOcupado] = useState(false)
   const [aviso, setAviso] = useState('')
   const enCurso = useRef(false)
   const conNotasPendientes = alumnos.filter(a => !a.notasCompletas)
-  const elegibles = alumnos.filter(a => a.notasCompletas && !guardados.has(a.id) && !Object.hasOwn(plantillas, a.id) && !omitidos.includes(a.id))
+  const elegibles = alumnos.filter(a => a.notasCompletas && !guardados.has(a.id) && !Object.hasOwn(plantillas, a.id))
   const ids = elegibles.filter(a => seleccion.includes(a.id)).map(a => a.id)
   const bloqueado = deshabilitado || ocupado
   const saldo = preferencias?.saldo ?? 0
@@ -50,9 +49,11 @@ export default function GeneracionMasivaIA({ alumnos, demo, guardados, plantilla
         const plantilla = generarSugerenciaSimuladaIA(userId, nuevos.length)
         setPlantillas(prev => ({ ...prev, ...Object.fromEntries(nuevos.map(id => [id, plantilla])) }))
       }
-      setOmitidos(prev => [...new Set([...prev, ...existentes])])
       setSeleccion([])
-      setAviso(`Plantillas de prueba: ${nuevos.length}. Observaciones existentes respetadas: ${existentes.length}. Omitidos por calificaciones pendientes: ${incompletos.length}. No se guardó ni aprobó ningún texto.`)
+      onResultado(nuevos, 'Plantillas nuevas · ' + nuevos.length + '. ' +
+        (existentes.length ? 'Se conservaron ' + existentes.length + ' textos ya guardados. ' : '') +
+        (incompletos.length ? 'Se omitieron ' + incompletos.length + ' por notas pendientes. ' : '') +
+        'No se guardó ni aprobó ningún texto.')
     } catch (error) {
       setAviso(error instanceof Error ? error.message : 'No se pudo simular el lote.')
     } finally {
@@ -72,8 +73,8 @@ export default function GeneracionMasivaIA({ alumnos, demo, guardados, plantilla
       catch { setAviso('No se pudo actualizar el saldo de prueba.') }
     }}>Simular recarga de prueba</button>}
     {preferencias?.activa === false && <p>ELINE-IA está desactivada. Puedes escribir observaciones manualmente.</p>}
-    <details className="mt-2 rounded-lg border border-teal-200 bg-white px-3">
-      <summary className="min-h-11 cursor-pointer py-3 font-semibold">Elegir estudiantes del lote</summary>
+    <details open className="mt-2 rounded-lg border border-teal-200 bg-white px-3">
+      <summary className="min-h-11 cursor-pointer py-3 font-semibold">Elegir estudiantes del lote ({elegibles.length} sin texto)</summary>
       <div className="pb-3">
         {guardados.size > 0 && <details className="mb-3 text-sm">
           <summary className="cursor-pointer py-2">Se omiten {guardados.size} con texto guardado</summary>
@@ -96,15 +97,10 @@ export default function GeneracionMasivaIA({ alumnos, demo, guardados, plantilla
           </ul>
           <p className="my-2">Seleccionados: {ids.length}. Hasta {ids.length} créditos de prueba, uno por plantilla nueva.</p>
           {sinSaldo && <p className="mb-2 text-amber-900" role="status">Saldo insuficiente. Selecciona menos estudiantes o simula una recarga.</p>}
-          <button type="button" className="report-action" disabled={bloqueado || !ids.length || !userId || !preferencias?.activa || sinSaldo} onClick={generar}>{ocupado ? 'Preparando lote…' : 'Simular observaciones por lote'}</button>
-        </> : <p>No quedan estudiantes para esta simulación.</p>}
+          <button type="button" className="bn-btn bn-primary" disabled={bloqueado || !ids.length || !userId || !preferencias?.activa || sinSaldo} onClick={generar}>{ocupado ? 'Preparando lote…' : 'Simular observaciones por lote'}</button>
+        </> : <p>Todos los elegibles ya tienen un texto guardado o una plantilla. Puedes revisarlos sin volver a generar.</p>}
       </div>
     </details>
     {aviso && <p className="mt-3 font-semibold" role="status">{aviso}</p>}
-    {Object.keys(plantillas).length > 0 && <ul className="mt-3 grid gap-2 sm:grid-cols-2">
-      {alumnos.filter(a => a.notasCompletas && Object.hasOwn(plantillas, a.id)).map(a => <li key={a.id}>
-        <button type="button" disabled={bloqueado} className="min-h-11 w-full rounded-lg border border-teal-200 bg-white px-3 text-left font-semibold" onClick={() => onReview(a.id, plantillas[a.id])}>Revisar plantilla · {a.nombre}</button>
-      </li>)}
-    </ul>}
   </section>
 }

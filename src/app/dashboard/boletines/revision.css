@@ -158,3 +158,31 @@
   .bn-modulo { min-height: 0; background: white; padding: 0; }
   .bn-modulo .bn { display: none !important; }
 }
+
+#bn-pasos, #bn-resultados, .bn-resultado { scroll-margin-top: 4.5rem; }
+.bn-pasos { display: flex; gap: .6rem; }
+.bn-pasos button {
+  display: flex; align-items: center; gap: .65rem; flex: 1; padding: .75rem 1rem;
+  color: var(--muted); font-weight: 650; border: 1px solid var(--line);
+  border-radius: .85rem; background: white; text-align: left; line-height: 1.3;
+}
+.bn-pasos span {
+  display: grid; place-items: center; flex: none; height: 1.9rem; width: 1.9rem;
+  border-radius: 50%; background: #edf4f1; color: var(--teal); font-weight: 750;
+}
+.bn-pasos button[aria-current=step] { background: var(--mint); border-color: #77b3a3; color: var(--deep); }
+.bn-pasos button[aria-current=step] span { background: var(--teal); color: white; }
+.bn-paso > * + * { margin-top: 1rem; }
+.bn-grupo { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(100%,14rem),1fr)); gap: .5rem; margin-top: .6rem; overflow-wrap: anywhere; }
+.bn-resultado { padding: 1rem; border-radius: .85rem; border: 1px solid var(--line); }
+.bn-resultado > * + * { margin-top: .6rem; }
+.bn-texto { white-space: pre-wrap; color: var(--muted); }
+@media(max-width: 680px) {
+  .bn-pasos { gap: .35rem; }
+  .bn-pasos button { flex-direction: column; text-align: center; gap: .45rem; font-size: .78rem; padding: .6rem .15rem; overflow-wrap: anywhere; }
+  .bn-trabajo > .bn-periodos { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); }
+  .bn-trabajo > .bn-periodos button { padding-inline: .2rem; font-size: .8rem; line-height: 1.3; }
+  .bn-paso > .bn-acciones .bn-btn, .bn-paso > .bn-linea .bn-btn { width: 100%; }
+  .bn-resultado { padding: .8rem; }
+  .bn-paso .bn-grupo { max-height: 45vh; overflow: auto; }
+}

@@ -369,14 +369,14 @@ const cajasPortada: Partial<Record<GradoBoletin,{general:CajaPortada;final:CajaP
   '5to': {general:{x:72,ancho:592,primeraLinea:640,paso:26.5,filas:12},final:{x:72,ancho:592,primeraLinea:521,paso:28,filas:2},marcaY:410,marcaX:[98,294,491]},
   '6to': {general:{x:73,ancho:592,primeraLinea:620,paso:26.5,filas:12},final:{x:73,ancho:592,primeraLinea:502,paso:28,filas:2},marcaY:392,marcaX:[99,295,492]},
 }
-function prepararInformesPortada(grado:GradoBoletin,informes:InformePortada[],anual=false){
+export function prepararInformesPortada(grado:GradoBoletin,informes:InformePortada[],anual=false){
   const bloques:BloquePortada[]=[]
   const sinEspacio:string[]=[]
   let marca:string|null=null
   const caja=anual ? modelosAnualesMinerd[grado].cajasPortada : cajasPortada[grado]
   const cajaAvance=anual ? modelosAnualesMinerd[grado].cajaAvance : cajasAvance[grado]
   if(!caja&&!cajaAvance)return {bloques,sinEspacio,marca}
-  const general=informes.filter(i=>i.tipo==='observacion_general').sort((a,b)=>periodos.indexOf(b.periodo)-periodos.indexOf(a.periodo))[0]
+  const general=informes.filter(i=>i.tipo==='observacion_general'&&(!anual||i.periodo==='P4')).sort((a,b)=>periodos.indexOf(b.periodo)-periodos.indexOf(a.periodo))[0]
   const final=informes.find(i=>i.tipo==='condicion_final'&&i.periodo==='P4'&&['Promovido','Aplazado','Repitente'].includes(i.situacion||''))
   const ctx=typeof document==='undefined'?null:document.createElement('canvas').getContext('2d')
   const colocar=(titulo:string,texto:string,z:CajaPortada)=>{
@@ -396,7 +396,7 @@ function prepararInformesPortada(grado:GradoBoletin,informes:InformePortada[],an
     sinEspacio.push(titulo)
   }
   if(cajaAvance){
-    const avance=informes.filter(i=>i.tipo==='informe_avance').sort((a,b)=>periodos.indexOf(b.periodo)-periodos.indexOf(a.periodo))[0]
+    const avance=informes.filter(i=>i.tipo==='informe_avance'&&(!anual||i.periodo==='P4')).sort((a,b)=>periodos.indexOf(b.periodo)-periodos.indexOf(a.periodo))[0]
     if(avance)colocar('Información sobre el nivel de avance · '+avance.periodo,avance.observacion_final,cajaAvance)
   }
   if(caja&&general)colocar('Avance acumulado',general.observacion_final,caja.general)

@@ -1,15 +1,14 @@
 import { listarFaltas } from '../../../../lib/revision-boletines'
 import { competencias, periodos, type FilaBoletin } from '../modelo'
 
-type Registro = { estudiante_id: string; tipo: string; periodo: string; estado: string; observacion_final: string | null }
+type Registro = { estudiante_id: string; tipo: string; periodo: string }
 type Fuente = { id: string; filas: FilaBoletin[] }
 
 /** Solo prepara texto editable en memoria; no genera una aprobación ni una decisión académica. */
 export function borradoresAnualesPortada(
   fuente: Fuente[], informes: Registro[], tipo: 'informe_avance' | 'observacion_general', editando: ReadonlySet<string>,
 ) {
-  const existentes = new Set(informes.filter(i => i.tipo === tipo &&
-    (i.periodo === 'P4' || (i.estado === 'aprobada' && i.observacion_final?.trim())))
+  const existentes = new Set(informes.filter(i => i.tipo === tipo && i.periodo === 'P4')
     .map(i => i.estudiante_id))
   const borradores: Record<string, string> = {}
   let omitidos = 0, incompletos = 0

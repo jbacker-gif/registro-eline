@@ -34,6 +34,7 @@ export type Alcance = 'todos' | 'listos' | 'restantes' | 'individual' | 'traslad
 /** La búsqueda de pantalla nunca determina el contenido de un lote. */
 export function seleccionarLote<T extends Estado>(filas: T[], alcance: Alcance, ids: string[] = []) {
   if (!filas.length || new Set(filas.map(f => f.id)).size !== filas.length) throw new Error('Verifica la lista de la sección.')
+  if (alcance === 'individual' && ids.length !== 1) throw new Error('Selecciona un estudiante.')
   const ambito = alcance === 'restantes' || alcance === 'individual' ? filas.filter(f => ids.includes(f.id)) : filas
   if (ambito !== filas && (!ids.length || ambito.length !== ids.length)) throw new Error('La lista cambió. Revisa de nuevo los estudiantes.')
   const parcial = alcance === 'listos' || alcance === 'restantes'

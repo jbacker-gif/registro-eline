@@ -2,9 +2,10 @@ import { useEffect, useRef, useState } from 'react'
 import { claveNota, valorNota } from '../../../lib/notas-seguras'
 import { formatoPeriodoValido, notasCompletasParaObservacion, type Falta } from '../../../lib/revision-boletines'
 import { generarSugerenciaSimuladaIA } from '../../../lib/eline-ia-simulacion'
-import { esEstudianteRetirado, etiqueta, type Datos, type Opciones, type Origen, type Periodo, type Texto } from './modelo'
+import { esEstudianteRetirado, etiqueta, type Datos, type Opciones, type Origen, type Periodo, type RegistroPortada, type Texto } from './modelo'
 import type { Fila } from './revision'
-import { prepararObservacionesImpresas } from './documentos'
+import { HistoricoPortada } from './pasos'
+import { prepararInformesPortada, prepararObservacionesImpresas } from './documentos'
 import { Dialogo } from './controles'
 
 function useAviso(cambios: boolean) {
@@ -88,7 +89,7 @@ export function Editor({ fila, origen, datos, opciones, periodo, sugerencia, pre
   const [mensaje, setMensaje] = useState('')
   const procesando = useRef(false)
   const texto = valor.trim()
-  const sucio = previo !== valor
+  const sucio = valor !== (previo || (opciones.modo === 'traslado' ? '' : sugerencia) || '')
   const aprobado = registro?.estado === 'aprobada'
   const anual = opciones.modo === 'anual' || (opciones.modo === 'periodo' && periodo === 'P4')
   const cabe = !texto || (anual
@@ -141,7 +142,7 @@ export function Editor({ fila, origen, datos, opciones, periodo, sugerencia, pre
   return <Dialogo titulo={'Observación de ' + periodo} contexto={etiqueta(fila.estudiante)} cerrar={cancelar} ocupado={guardando}>
     <div className="bn-linea">
       <span className="bn-tag">{plantilla ? 'Plantilla temporal' : sucio ? 'Cambios sin guardar' : aprobado ? 'Aprobada' : registro ? 'En revisión' : 'Sin redactar'}</span>
-      {!aprobado && preferencias?.activa && <button className="bn-link" disabled={guardando || !preferencias.saldo || !notasCompletas} onClick={async () => {
+      {!aprobado && ((!registro && !plantilla) || opciones.modo === 'traslado') && preferencias?.activa && <button className="bn-link" disabled={guardando || !preferencias.saldo || !notasCompletas} onClick={async () => {
         if (procesando.current || !notasCompletas) return
         if (texto && !window.confirm('¿Reemplazar el texto del editor por una plantilla de prueba?')) return
         procesando.current = true
@@ -173,6 +174,68 @@ export function Editor({ fila, origen, datos, opciones, periodo, sugerencia, pre
       <button className="bn-btn" disabled={guardando} onClick={cancelar}>Cancelar</button>
       <button className="bn-btn" disabled={invalido} onClick={() => guardar(false)}>Guardar revisión</button>
       <button className="bn-btn bn-primary" disabled={invalido || !cabe} onClick={() => guardar(true)}>{guardando ? 'Guardando…' : 'Aprobar observación'}</button>
+    </div>
+  </Dialogo>
+}
+
+export function EditorPortada({ fila, origen, datos, cerrar, sugerencia, actualizar, descartar }: Props & {
+  sugerencia?: string; actualizar: (i: RegistroPortada) => void; descartar: () => void
+}) {
+  const actual = fila.portada
+  const plantilla = actual ? '' : sugerencia || ''
+  const inicial = actual?.observacion_final || actual?.observacion_ia || plantilla
+  const [valor,setValor] = useState(inicial)
+  const [ocupado,setOcupado] = useState(false)
+  const [error,setError] = useState('')
+  const enCurso = useRef(false)
+  const tipo = fila.tipoPortada
+  const avance = tipo === 'informe_avance'
+  const limite = avance ? 1100 : 1600
+  const aprobado = actual?.estado === 'aprobada' && !!actual.observacion_final?.trim()
+  const contenido = valor.trim()
+  const cabe = !contenido || !prepararInformesPortada(datos.seccion.grado,
+    [{ tipo, periodo:'P4', situacion:null, observacion_final:contenido }],true).sinEspacio.length
+  const sinAdaptar = !!plantilla && contenido.replace(/\s+/g,' ') === plantilla.trim().replace(/\s+/g,' ')
+  const deshabilitado = ocupado || !!fila.faltas.length
+  const invalido = deshabilitado || !contenido || contenido.length > limite || sinAdaptar
+  const requiereRevision = actual && !['revisada','sugerida'].includes(actual.estado)
+  useAviso(ocupado || valor !== inicial)
+  function cancelar() {
+    if (!enCurso.current && (valor === inicial || window.confirm('¿Descartar los cambios de esta portada?'))) cerrar()
+  }
+  async function guardar(estado: 'revisada' | 'aprobada') {
+    if (enCurso.current || invalido || (estado === 'aprobada' && (requiereRevision || !cabe))) return
+    if (aprobado && !window.confirm('¿Reabrir esta portada? El cierre quedará pendiente hasta aprobarla otra vez.')) return
+    if (estado === 'aprobada' && !window.confirm('¿Apruebas esta portada de P4 para el cierre anual?')) return
+    enCurso.current = true
+    setOcupado(true)
+    setError('')
+    try {
+      actualizar(await origen.guardarPortada(datos, { estudiante_id:fila.id, contenido, estado }))
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'No se pudo guardar la portada.')
+    } finally {
+      setOcupado(false)
+      enCurso.current = false
+    }
+  }
+  return <Dialogo titulo="Portada de P4" contexto={etiqueta(fila.estudiante)} cerrar={cancelar} ocupado={ocupado}>
+    <HistoricoPortada fila={fila} />
+    {fila.faltas.length > 0 && <p className="bn-alerta">Completa las notas de P1 a P4 para editar la portada de cierre.</p>}
+    {plantilla && <p>Personaliza el borrador antes de guardar o aprobar.</p>}
+    <label>{avance ? 'Informe de avance' : 'Observación general'}
+      <textarea rows={6} maxLength={limite} value={valor} disabled={deshabilitado || aprobado} onChange={e => setValor(e.target.value)} />
+    </label>
+    <p className={cabe ? 'bn-sec' : 'bn-alerta'}>{contenido.length}/{limite} caracteres · {cabe ? 'Portada MINERD' : 'Resúmelo para que quepa en la portada.'}</p>
+    {actual?.estado === 'rechazada' && <p>Guarda una revisión antes de aprobar el informe rechazado.</p>}
+    {error && <p role="alert" className="bn-alerta">{error}</p>}
+    <div className="bn-pie">
+      {!!plantilla && <button className="bn-link" disabled={ocupado} onClick={() => {
+        if (window.confirm('¿Descartar esta plantilla de portada sin guardar?')) descartar()
+      }}>Descartar plantilla</button>}
+      <button className="bn-btn" disabled={ocupado} onClick={cancelar}>Cancelar</button>
+      <button className="bn-btn" disabled={invalido} onClick={() => guardar('revisada')}>{aprobado ? 'Reabrir revisión' : 'Guardar revisión'}</button>
+      {!aprobado && <button className="bn-btn bn-primary" disabled={invalido || !!requiereRevision || !cabe} onClick={() => guardar('aprobada')}>Aprobar portada</button>}
     </div>
   </Dialogo>
 }
