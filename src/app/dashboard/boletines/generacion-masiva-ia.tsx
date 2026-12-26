@@ -3,9 +3,10 @@
 import { useRef, useState, type Dispatch, type SetStateAction } from 'react'
 import Link from 'next/link'
 import { generarSugerenciaSimuladaIA, simularRecargaIA } from '../../../lib/eline-ia-simulacion'
+import { separarLoteObservaciones } from '../../../lib/revision-boletines'
 import type { PeriodoBoletin } from '../../../lib/modos-boletin'
 
-type Alumno = { id: string; nombre: string }
+type Alumno = { id: string; nombre: string; notasCompletas: boolean }
 type Props = {
   alumnos: Alumno[]
   demo: boolean
@@ -16,18 +17,19 @@ type Props = {
   periodo: PeriodoBoletin
   preferencias: { activa: boolean; saldo: number } | null
   deshabilitado: boolean
-  consultarExistentes: (ids: string[]) => Promise<string[]>
+  consultarElegibilidad: (ids: string[]) => Promise<{ existentes: string[]; incompletos: string[] }>
   onBusy: (v: boolean) => void
   onReview: (id: string, texto: string) => void
 }
 
-export default function GeneracionMasivaIA({ alumnos, demo, guardados, plantillas, setPlantillas, userId, periodo, preferencias, deshabilitado, consultarExistentes, onBusy, onReview }: Props) {
+export default function GeneracionMasivaIA({ alumnos, demo, guardados, plantillas, setPlantillas, userId, periodo, preferencias, deshabilitado, consultarElegibilidad, onBusy, onReview }: Props) {
   const [seleccion, setSeleccion] = useState<string[]>([])
   const [omitidos, setOmitidos] = useState<string[]>([])
   const [ocupado, setOcupado] = useState(false)
   const [aviso, setAviso] = useState('')
   const enCurso = useRef(false)
-  const elegibles = alumnos.filter(a => !guardados.has(a.id) && !Object.hasOwn(plantillas, a.id) && !omitidos.includes(a.id))
+  const conNotasPendientes = alumnos.filter(a => !a.notasCompletas)
+  const elegibles = alumnos.filter(a => a.notasCompletas && !guardados.has(a.id) && !Object.hasOwn(plantillas, a.id) && !omitidos.includes(a.id))
   const ids = elegibles.filter(a => seleccion.includes(a.id)).map(a => a.id)
   const bloqueado = deshabilitado || ocupado
   const saldo = preferencias?.saldo ?? 0
@@ -40,16 +42,17 @@ export default function GeneracionMasivaIA({ alumnos, demo, guardados, plantilla
     onBusy(true)
     setAviso('')
     try {
-      const existentes = await consultarExistentes(ids)
-      const nuevos = ids.filter(id => !existentes.includes(id))
-      if (nuevos.length && existentes.length && !window.confirm('Se encontraron ' + existentes.length + ' textos ya guardados. ¿Continuar solo con ' + nuevos.length + ' plantillas nuevas?')) return
+      const estado = await consultarElegibilidad(ids)
+      const { nuevos, guardados: existentes, incompletos } = separarLoteObservaciones(ids, estado.existentes, estado.incompletos)
+      if (nuevos.length && (existentes.length || incompletos.length) &&
+          !window.confirm(`La lista cambió: ${existentes.length} con texto guardado y ${incompletos.length} con calificaciones pendientes. ¿Continuar solo con ${nuevos.length} plantillas nuevas?`)) return
       if (nuevos.length) {
         const plantilla = generarSugerenciaSimuladaIA(userId, nuevos.length)
         setPlantillas(prev => ({ ...prev, ...Object.fromEntries(nuevos.map(id => [id, plantilla])) }))
       }
       setOmitidos(prev => [...new Set([...prev, ...existentes])])
       setSeleccion([])
-      setAviso(`Plantillas de prueba: ${nuevos.length}. Observaciones existentes respetadas: ${existentes.length}. No se guardó ni aprobó ningún texto.`)
+      setAviso(`Plantillas de prueba: ${nuevos.length}. Observaciones existentes respetadas: ${existentes.length}. Omitidos por calificaciones pendientes: ${incompletos.length}. No se guardó ni aprobó ningún texto.`)
     } catch (error) {
       setAviso(error instanceof Error ? error.message : 'No se pudo simular el lote.')
     } finally {
@@ -76,6 +79,10 @@ export default function GeneracionMasivaIA({ alumnos, demo, guardados, plantilla
           <summary className="cursor-pointer py-2">Se omiten {guardados.size} con texto guardado</summary>
           <ul className="max-h-40 overflow-auto">{alumnos.filter(a => guardados.has(a.id)).map(a => <li key={a.id}>{a.nombre}</li>)}</ul>
         </details>}
+        {conNotasPendientes.length > 0 && <details className="mb-3 text-sm">
+          <summary className="cursor-pointer py-2">Se omiten {conNotasPendientes.length} con calificaciones pendientes en {periodo}</summary>
+          <ul className="max-h-40 overflow-auto">{conNotasPendientes.map(a => <li key={a.id}>{a.nombre}</li>)}</ul>
+        </details>}
         {elegibles.length > 0 ? <>
           <div className="mb-2 flex flex-wrap gap-2">
             <button type="button" disabled={bloqueado} className="min-h-11 rounded border border-teal-200 px-3 font-semibold" onClick={() => setSeleccion(elegibles.map(a => a.id))}>Seleccionar todos</button>
@@ -95,7 +102,7 @@ export default function GeneracionMasivaIA({ alumnos, demo, guardados, plantilla
     </details>
     {aviso && <p className="mt-3 font-semibold" role="status">{aviso}</p>}
     {Object.keys(plantillas).length > 0 && <ul className="mt-3 grid gap-2 sm:grid-cols-2">
-      {alumnos.filter(a => Object.hasOwn(plantillas, a.id)).map(a => <li key={a.id}>
+      {alumnos.filter(a => a.notasCompletas && Object.hasOwn(plantillas, a.id)).map(a => <li key={a.id}>
         <button type="button" disabled={bloqueado} className="min-h-11 w-full rounded-lg border border-teal-200 bg-white px-3 text-left font-semibold" onClick={() => onReview(a.id, plantillas[a.id])}>Revisar plantilla · {a.nombre}</button>
       </li>)}
     </ul>}

@@ -1,6 +1,6 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { claveNota, valorNota } from '../../../lib/notas-seguras'
-import { formatoPeriodoValido, type Falta } from '../../../lib/revision-boletines'
+import { formatoPeriodoValido, notasCompletasParaObservacion, type Falta } from '../../../lib/revision-boletines'
 import { generarSugerenciaSimuladaIA } from '../../../lib/eline-ia-simulacion'
 import { etiqueta, type Datos, type Opciones, type Origen, type Periodo, type Texto } from './modelo'
 import type { Fila } from './revision'
@@ -73,15 +73,18 @@ export function Digitar({ fila, origen, datos, opciones, cerrar, actualizar, rec
   </Dialogo>
 }
 
-export function Editor({ fila, origen, datos, opciones, periodo, sugerencia, preferencias, cerrar, actualizar }: Props & {
+export function Editor({ fila, origen, datos, opciones, periodo, sugerencia, preferencias, cerrar, actualizar, validarGeneracion }: Props & {
+  validarGeneracion: () => Promise<void>
   periodo: Periodo; sugerencia?: string; preferencias: { activa: boolean; saldo: number } | null; actualizar: (texto: Texto) => void
 }) {
   const registro = datos.observaciones.find(o => o.estudiante_id === fila.id && o.periodo === periodo)
   const previo = registro?.observacion_final || registro?.observacion_ia || ''
-  const [plantilla, setPlantilla] = useState(registro ? '' : sugerencia || '')
+  const notasCompletas = notasCompletasParaObservacion(fila.boletin.filasBoletin, periodo)
+  const [plantilla, setPlantilla] = useState(registro || !notasCompletas ? '' : sugerencia || '')
   const [valor, setValor] = useState(previo || plantilla)
   const [guardando, setGuardando] = useState(false)
   const [mensaje, setMensaje] = useState('')
+  const generando = useRef(false)
   const texto = valor.trim()
   const sucio = previo !== valor
   const aprobado = registro?.estado === 'aprobada'
@@ -114,16 +117,23 @@ export function Editor({ fila, origen, datos, opciones, periodo, sugerencia, pre
   return <Dialogo titulo={'Observación de ' + periodo} contexto={etiqueta(fila.estudiante)} cerrar={cancelar} ocupado={guardando}>
     <div className="bn-linea">
       <span className="bn-tag">{plantilla ? 'Plantilla temporal' : sucio ? 'Cambios sin guardar' : aprobado ? 'Aprobada' : registro ? 'En revisión' : 'Sin redactar'}</span>
-      {!aprobado && preferencias?.activa && <button className="bn-link" disabled={guardando || !preferencias.saldo} onClick={() => {
+      {!aprobado && preferencias?.activa && <button className="bn-link" disabled={guardando || !preferencias.saldo || !notasCompletas} onClick={async () => {
+        if (generando.current || !notasCompletas) return
         if (texto && !window.confirm('¿Reemplazar el texto del editor por una plantilla de prueba?')) return
+        generando.current = true
+        setGuardando(true)
+        setMensaje('')
         try {
+          await validarGeneracion()
           const borrador = generarSugerenciaSimuladaIA(datos.usuario)
           setPlantilla(borrador)
           setValor(borrador)
           setMensaje('')
         } catch (error) { setMensaje(error instanceof Error ? error.message : 'No se pudo generar la plantilla.') }
+        finally { generando.current = false; setGuardando(false) }
       }}>Simular sugerencia · 1 crédito de prueba ({preferencias.saldo} disponibles)</button>}
     </div>
+    {!notasCompletas && <p className="bn-alerta">Completa las calificaciones de {periodo} para generar una sugerencia. Puedes redactar la observación manualmente.</p>}
     {!!plantilla && <p>La sugerencia es genérica. Adáptala antes de guardarla o aprobarla.</p>}
     <label>Observación del docente
       <textarea disabled={guardando} rows={6} value={valor} placeholder="Escribe la observación de este período." onChange={e => setValor(e.target.value)} />

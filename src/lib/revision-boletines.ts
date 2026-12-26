@@ -14,6 +14,19 @@ export function listarFaltas(filas: Fila[], periodos: readonly PeriodoBoletin[])
   return faltas
 }
 
+export const notasCompletasParaObservacion = (filas: Fila[], periodo: PeriodoBoletin) =>
+  filas.length > 0 && listarFaltas(filas, [periodo]).length === 0
+
+export function separarLoteObservaciones(ids: string[], existentes: string[], incompletos: string[]) {
+  const guardados = new Set(existentes)
+  const faltantes = new Set(incompletos)
+  return {
+    nuevos: ids.filter(id => !guardados.has(id) && !faltantes.has(id)),
+    guardados: ids.filter(id => guardados.has(id)),
+    incompletos: ids.filter(id => !guardados.has(id) && faltantes.has(id)),
+  }
+}
+
 export type Estado = { id: string; faltas: Falta[]; faltaAprobar: boolean; largos: string[] }
 export const listo = (e: Estado) => !e.faltas.length && !e.faltaAprobar && !e.largos.length
 export type Alcance = 'todos' | 'listos' | 'restantes' | 'individual' | 'traslado'

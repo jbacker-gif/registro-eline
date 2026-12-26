@@ -5,8 +5,8 @@ import { anoEscolarCerrado } from '../../../lib/ano-escolar'
 import { admiteInformeAvance, paramsDeAvance, paramsDeInformes } from '../../../lib/contexto-informes'
 import { consultarIA, suscribirIA } from '../../../lib/eline-ia-simulacion'
 import type { ModoBoletin } from '../../../lib/modos-boletin'
-import { mismaSeleccion } from '../../../lib/revision-boletines'
-import { esEstudianteRetirado, etiqueta, periodos, type Datos, type Opciones, type Origen, type Periodo, type Texto } from './modelo'
+import { mismaSeleccion, notasCompletasParaObservacion } from '../../../lib/revision-boletines'
+import { construir, esEstudianteRetirado, etiqueta, periodos, type Datos, type Opciones, type Origen, type Periodo, type Texto } from './modelo'
 import { preparar, revisar, type Fila, type Lote, type Solicitud } from './revision'
 import { BoletinDePeriodo, BoletinDocumento, EstilosImpresion, claseVistaBoletin, verificarImagenesAnuales } from './documentos'
 import { Icono, Confirmacion, Motivos } from './controles'
@@ -210,6 +210,20 @@ export default function PanelBoletines({ origen, periodoInicial, anual, recupera
       else void comprobar(lote,false)
     } catch (e) { fallo(e) }
   }
+  async function verificarGeneracion(ids: string[], periodoObjetivo: Periodo) {
+    const vigentes = await origen.cargar(opciones)
+    if (clave(vigentes, opciones) !== idLote || anoEscolarCerrado(vigentes.seccion.ano_escolar)) {
+      throw new Error('Cambió la sesión, la sección o el año. Actualiza Boletines.')
+    }
+    const incompletos = ids.filter(id => {
+      const alumno = vigentes.estudiantes.find(e => e.id === id && (parcial || !esEstudianteRetirado(e)))
+      if (!alumno) throw new Error('Cambió la lista de estudiantes. Actualiza Boletines.')
+      return !notasCompletasParaObservacion(construir(vigentes, opciones, alumno).filasBoletin, periodoObjetivo)
+    })
+    const existentes = vigentes.observaciones.filter(o => o.periodo === periodoObjetivo && ids.includes(o.estudiante_id)).map(o => o.estudiante_id)
+    setDatos(vigentes)
+    return { incompletos, existentes }
+  }
   async function comprobar(lote: Lote, imprimir: boolean) {
     if (bloqueado) return
     setOcupado(true)
@@ -330,14 +344,10 @@ export default function PanelBoletines({ origen, periodoInicial, anual, recupera
             <a href={rutaRevision} className="bn-link">{anualActivo ? 'Revisar observaciones de P1 a P4' : 'Revisar y aprobar observaciones'}</a>
             {anualActivo && <a href={rutaPortada} className="bn-link">Revisar portada</a>}
           </div>}
-          <GeneracionMasivaIA key={modo + periodoEditor} alumnos={filas.map(f => ({ id:f.id, nombre:etiqueta(f.estudiante) }))}
+          <GeneracionMasivaIA key={modo + periodoEditor} alumnos={filas.map(f => ({ id:f.id, nombre:etiqueta(f.estudiante), notasCompletas:notasCompletasParaObservacion(f.boletin.filasBoletin, periodoEditor) }))}
             demo={origen.demo} userId={datos.usuario} periodo={periodoEditor} guardados={guardados} preferencias={preferencias}
             plantillas={plantillas} setPlantillas={setPlantillas} deshabilitado={ocupado} onBusy={setLoteActivo}
-            consultarExistentes={async ids => {
-              const vigentes = await origen.cargar(opciones)
-              if (clave(vigentes,opciones) !== idLote || ids.some(id => !vigentes.estudiantes.some(e => e.id === id && !esEstudianteRetirado(e)))) throw new Error('Cambió la sección. Vuelve a consultar la lista.')
-              return vigentes.observaciones.filter(o => o.periodo === periodoEditor && ids.includes(o.estudiante_id)).map(o => o.estudiante_id)
-            }}
+            consultarElegibilidad={ids => verificarGeneracion(ids, periodoEditor)}
             onReview={id => { const f = filas.find(f => f.id === id); if (f) editar(f,periodoEditor) }} />
         </section>}
       </>}
@@ -345,6 +355,14 @@ export default function PanelBoletines({ origen, periodoInicial, anual, recupera
       {edicion && (edicion.periodo
         ? <Editor fila={edicion.fila} origen={origen} opciones={opciones} datos={datos} periodo={edicion.periodo}
             sugerencia={edicion.periodo === periodoEditor ? plantillas[edicion.fila.id] : undefined} preferencias={preferencias}
+            validarGeneracion={async () => {
+              const p = edicion.periodo!
+              const estado = await verificarGeneracion([edicion.fila.id], p)
+              if (estado.incompletos.length) throw new Error('Completa las calificaciones de ' + p + ' antes de generar. No se descontó ningún crédito.')
+              if (estado.existentes.length && !datos.observaciones.some(o => o.estudiante_id === edicion.fila.id && o.periodo === p)) {
+                throw new Error('Ya hay una observación guardada. Actualiza Boletines.')
+              }
+            }}
             cerrar={() => setEdicion(null)} actualizar={textoGuardado} />
         : <Digitar fila={edicion.fila} origen={origen} datos={datos} opciones={opciones} cerrar={() => setEdicion(null)}
             actualizar={consultar} recordar={() => {

@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { listarFaltas, seleccionarLote, formatoPeriodoValido, mismaSeleccion } from '../src/lib/revision-boletines.ts'
+import { listarFaltas, notasCompletasParaObservacion, separarLoteObservaciones, seleccionarLote, formatoPeriodoValido, mismaSeleccion } from '../src/lib/revision-boletines.ts'
 
 const notas = [0,80,null]
 const filas = ['Lengua Española','Matemática'].map((nombre,i) => ({
@@ -48,4 +48,20 @@ test('el editor y la impresión del período comparten la capacidad de texto', (
   assert.equal(formatoPeriodoValido('x'.repeat(620)),true)
   assert.equal(formatoPeriodoValido('x'.repeat(621)),false)
   assert.equal(formatoPeriodoValido(Array(9).fill('texto').join('\n')),false)
+})
+
+test('solo se genera con las tres competencias del período solicitado; cero cuenta y RP no suple vacíos', () => {
+  assert.equal(notasCompletasParaObservacion(filas,'P1'),true)
+  assert.equal(notasCompletasParaObservacion(filas,'P2'),false)
+  assert.equal(notasCompletasParaObservacion(filas,'P4'),true)
+  assert.equal(notasCompletasParaObservacion([],'P2'),false)
+  const completas = filas.map(f => ({ ...f, notas:{ ...f.notas, C3:{ ...f.notas.C3, P2:0 } } }))
+  assert.equal(notasCompletasParaObservacion(completas,'P2'),true)
+})
+
+test('el lote cobra solo los elegibles después de volver a comprobar notas y textos', () => {
+  assert.deepEqual(separarLoteObservaciones(['7','19','22','30'],['22'],['7','22']),{
+    nuevos:['19','30'],guardados:['22'],incompletos:['7'],
+  })
+  assert.deepEqual(separarLoteObservaciones(['7'],[],['7']).nuevos,[])
 })
