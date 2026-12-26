@@ -57,3 +57,23 @@
   .boletin-page.report-paper { print-color-adjust: exact; -webkit-print-color-adjust: exact; }
   .report-paper th,.report-paper td { padding-top: .24rem; padding-bottom: .24rem; }
 }
+
+.report-paper-signatures {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: clamp(.35rem, 2vw, 1.4rem);
+  margin-top: .85rem;
+  padding-top: .8rem;
+  text-align: center;
+  font-size: .75rem;
+  line-height: 1.2;
+  color: #183632;
+  break-inside: avoid;
+}
+.report-paper-signatures span {
+  border-top: 1px solid #476760;
+  padding-top: .25rem;
+}
+@media print {
+  .report-paper-signatures { margin-top: .12in; padding-top: .24in; font-size: 9pt; }
+}

@@ -259,6 +259,11 @@ export function BoletinDePeriodo({ boletin, periodo, traslado = false }: { bolet
       <h3>Observación · {periodo}</h3>
       <p>{texto || 'Sin observación aprobada.'}</p>
     </section>}
+    <div className="report-paper-signatures" role="group" aria-label="Espacios para firmas">
+      <span>Firma del docente</span>
+      <span>Firma del director del centro</span>
+      <span>Firma del padre, madre o tutor</span>
+    </div>
     <footer><span>Docente · {boletin.infoPerfil?.nombre_completo || boletin.infoPerfil?.full_name || 'Sin registrar'}</span>
       <span>{traslado ? 'No acredita resultados finales.' : 'No incluye el cierre anual.'}</span></footer>
   </article>
