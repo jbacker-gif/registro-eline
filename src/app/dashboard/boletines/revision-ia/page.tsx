@@ -3,6 +3,9 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import Link from 'next/link'
 import { supabase } from '../../../../lib/supabase'
+import { notasCompletasParaObservacion } from '../../../../lib/revision-boletines'
+import { construir, esEstudianteRetirado, type Opciones } from '../modelo'
+import { origenDocente } from '../origen-docente'
 
 type Periodo = 'P1' | 'P2' | 'P3' | 'P4'
 type Estado = 'sugerida' | 'revisada' | 'aprobada' | 'rechazada'
@@ -21,6 +24,7 @@ const campos='id,estudiante_id,periodo,estado,observacion_ia,observacion_final,a
 const normalizar = (s:string) => s.normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase()
 const pendiente = (o?:Observacion) => o?.estado==='sugerida'||o?.estado==='revisada'
 const textoBtn = 'rounded-lg border border-slate-300 px-3 py-2 text-sm font-semibold disabled:opacity-50'
+const opcionesPeriodo = (periodo: Periodo): Opciones => ({ modo:'periodo', periodo, fecha:'', incluir:[] })
 const hoyRD=()=>new Intl.DateTimeFormat('en-CA',{timeZone:'America/Santo_Domingo',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date())
 
 export default function RevisionIA() {
@@ -45,6 +49,8 @@ export default function RevisionIA() {
   const [mensaje,setMensaje]=useState('')
   const [revision,setRevision]=useState(0)
   const [progreso,setProgreso]=useState('')
+  const [notasConfirmadas,setNotasConfirmadas]=useState<{ contexto:string; completos:Set<string> } | null>(null)
+  const [errorNotas,setErrorNotas]=useState('')
   const bloqueo=useRef(false)
   const montado=useRef(true)
   useEffect(()=>{montado.current=true;return()=>{montado.current=false}},[])
@@ -94,6 +100,25 @@ export default function RevisionIA() {
     })()
     return()=>{vigente=false}
   },[userId,seccionId,seccion?.ano_escolar,revision])
+  const origen = useMemo(() => origenDocente(seccionId), [seccionId])
+  const contextoNotas = [userId,seccionId,seccion?.ano_escolar,periodo,revision].join(':')
+  useEffect(() => {
+    let vigente = true
+    setErrorNotas('')
+    setNotasConfirmadas(null)
+    if (!listo || cerrado || !userId || !seccionId) return
+    const opciones = opcionesPeriodo(periodo)
+    void origen.cargar(opciones).then(d => {
+      if (!vigente) return
+      if (d.usuario !== userId || d.seccion.id !== seccionId || d.seccion.ano_escolar !== seccion?.ano_escolar) throw Error('Cambió la sesión o la sección.')
+      const completos = d.estudiantes.filter(e => !esEstudianteRetirado(e) &&
+        notasCompletasParaObservacion(construir(d,opciones,e).filasBoletin,periodo)).map(e => e.id)
+      setNotasConfirmadas({ contexto:contextoNotas, completos:new Set(completos) })
+    }).catch(() => { if (vigente) setErrorNotas('No se pudieron verificar las calificaciones. Actualiza antes de editar o aprobar.') })
+    return () => { vigente = false }
+  }, [origen,contextoNotas,listo,cerrado,userId,seccionId,seccion?.ano_escolar,periodo])
+  const notasVigentes = notasConfirmadas?.contexto === contextoNotas
+  const notasCompletas = (id: string) => notasVigentes && notasConfirmadas.completos.has(id)
   const filas=useMemo(()=>{
     const mapa=new Map(observaciones.map(o=>[clave(o.estudiante_id,o.periodo),o]))
     return alumnos.flatMap(alumno=>PERIODOS.map(p=>({alumno,periodo:p,obs:mapa.get(clave(alumno.id,p))})))
@@ -123,6 +148,9 @@ export default function RevisionIA() {
   const bloqueado=ocupado||consultando||!listo||cerrado
   const guardar=async(items:{obs:Observacion;contenido:string}[],accion:Accion,reabrir=false)=>{
     if(bloqueo.current||bloqueado||!seccion||!userId||!items.length)return
+    if(items.some(i=>i.obs.periodo!==periodo||!notasCompletas(i.obs.estudiante_id))){
+      setError('Completa las calificaciones de '+periodo+' antes de editar o aprobar.');return
+    }
     if(items.some(i=>!i.contenido.trim())){setError('No se pueden guardar observaciones vacías.');return}
     if(accion==='aprobada'&&items.some(i=>!pendiente(i.obs))){setError('Solo se pueden aprobar sugerencias pendientes o revisadas.');return}
     if(reabrir&&(!window.confirm('¿Reabrir esta observación aprobada? Dejará de imprimirse hasta que vuelva a aprobarla.')))return
@@ -133,6 +161,15 @@ export default function RevisionIA() {
     try{
       const {data:{session}}=await supabase.auth.getSession()
       if(!session||session.user.id!==userId)throw Error('Tu sesión cambió o venció. Actualiza la página.')
+      const opciones = opcionesPeriodo(periodo)
+      const datos = await origen.cargar(opciones)
+      if (datos.usuario !== userId || datos.seccion.id !== seccion.id || datos.seccion.ano_escolar !== seccion.ano_escolar) throw Error('Cambió la sesión o la sección. Actualiza.')
+      for (const {obs} of items) {
+        const e = datos.estudiantes.find(x=>x.id===obs.estudiante_id&&!esEstudianteRetirado(x))
+        if (!e || !notasCompletasParaObservacion(construir(datos,opciones,e).filasBoletin,periodo)) {
+          throw Error('Hay estudiantes con calificaciones pendientes en '+periodo+'. No se guardó ninguna observación. Actualiza la lista.')
+        }
+      }
       for(const [index,item] of items.entries()){
         if(!montado.current)break
         const o=item.obs
@@ -162,6 +199,23 @@ export default function RevisionIA() {
       }
     }catch(e){if(montado.current)setError(e instanceof Error?e.message:'No se pudo guardar.')}
     finally{bloqueo.current=false;if(montado.current){setOcupado(false);setProgreso('')}}
+  }
+  const eliminar = async (o: Observacion, alumno: Alumno) => {
+    if (bloqueo.current || bloqueado || !seccion || !userId) return
+    if (!window.confirm(`¿Eliminar definitivamente la observación de ${o.periodo} de ${nombre(alumno)}? Se quitará del boletín y no afecta otros períodos ni las calificaciones.`)) return
+    bloqueo.current=true;setOcupado(true);setError('');setMensaje('')
+    try {
+      const datos=await origen.cargar(opcionesPeriodo(o.periodo))
+      if (datos.usuario!==userId || datos.seccion.id!==seccion.id || datos.seccion.ano_escolar!==seccion.ano_escolar) throw Error('Cambió la sesión o la sección. Actualiza.')
+      await origen.eliminarTexto(datos,o)
+      if(!montado.current)return
+      setObservaciones(prev=>prev.filter(x=>x.id!==o.id))
+      setBorradores(prev=>{const copia={...prev};delete copia[o.id];return copia})
+      setSeleccion(prev=>prev.filter(id=>id!==o.id))
+      setEditando(prev=>prev.filter(id=>id!==o.id))
+      setMensaje('Observación eliminada · '+o.periodo+'.')
+    } catch(e) {if(montado.current)setError(e instanceof Error?e.message:'No se pudo confirmar la eliminación.')}
+    finally {bloqueo.current=false;if(montado.current)setOcupado(false)}
   }
   const aprobarMarcadas=()=>{
     const items=visibles.filter(f=>f.obs&&seleccion.includes(f.obs.id)&&pendiente(f.obs)).flatMap(f=>f.obs?[{obs:f.obs,contenido:borradores[f.obs.id]??texto(f.obs)}]:[])
@@ -209,27 +263,31 @@ export default function RevisionIA() {
         </section>
         {error&&<p role="alert" className="mt-3 rounded-lg border border-rose-200 bg-rose-50 p-3 text-sm text-rose-700">{error}</p>}
         {mensaje&&<p role="status" className="mt-3 rounded-lg bg-emerald-50 p-3 text-sm text-emerald-800">{mensaje}</p>}
+        {!cerrado && !notasVigentes && <p className="mt-3 text-sm" role="status">{errorNotas || 'Verificando las calificaciones de '+periodo+'…'}</p>}
         <div className="mt-4 space-y-3">
           {visibles.length===0&&<p className="rounded-lg border bg-white p-5 text-sm text-slate-600">No hay registros que coincidan con los filtros.</p>}
           {visibles.map((fila:Fila)=>{
             const o=fila.obs
             const borrador=o?(borradores[o.id]??texto(o)):''
             const edicion=Boolean(o&&editando.includes(o.id))
-            const editable=Boolean(o&&o.estado!=='aprobada'&&!bloqueado)
+            const permiteEditar=notasCompletas(fila.alumno.id)
+            const editable=Boolean(o&&o.estado!=='aprobada'&&!bloqueado&&permiteEditar)
             return <article key={clave(fila.alumno.id,fila.periodo)} className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
               <div className="flex flex-wrap items-center gap-3">
                 <h2 className="flex-1 text-base font-bold text-slate-900">{fila.alumno.numero_orden}. {nombre(fila.alumno)}</h2>
                 <span className={'rounded-full px-3 py-1 text-xs font-semibold '+(o?.estado==='aprobada'?'bg-emerald-50 text-emerald-700':o?.estado==='revisada'?'bg-blue-50 text-blue-700':'bg-slate-100 text-slate-700')}>{o?etiquetas[o.estado]:'Sin observación'}</span>
               </div>
+              {!cerrado && notasVigentes && !permiteEditar && <p className="mt-2 text-sm text-amber-800">Completa las calificaciones de {fila.periodo} antes de editar o aprobar.</p>}
               {!o?<p className="mt-3 text-sm text-slate-500">No existe una observación guardada para este período. Revisa las calificaciones y utiliza la generación masiva si corresponde.</p>:<>
                 {edicion?<textarea aria-label={'Observación de '+nombre(fila.alumno)} rows={5} value={borrador} disabled={!editable} onChange={e=>{setBorradores(prev=>({...prev,[o.id]:e.target.value}));setSeleccion(prev=>prev.filter(id=>id!==o.id))}} className="mt-3 w-full rounded-lg border border-violet-300 p-3 text-sm leading-6"/>:<p className="mt-3 whitespace-pre-wrap rounded-lg bg-slate-50 p-3 text-sm leading-6 text-slate-800">{borrador||'Texto vacío'}</p>}
                 <div className="mt-2 flex flex-wrap items-center gap-2 text-xs text-slate-500"><span>{o.proveedor_ia||'Proveedor no registrado'} · {o.modelo_ia||'Modelo no registrado'}</span>{borradores[o.id]!==undefined&&borradores[o.id]!==texto(o)&&<span className="font-semibold text-amber-700">Cambios sin guardar</span>}</div>
                 <div className="mt-3 flex flex-wrap items-center gap-2">
-                  {o.estado==='aprobada'?<button type="button" className={textoBtn} disabled={bloqueado} onClick={()=>void guardar([{obs:o,contenido:texto(o)}],'revisada',true)}>Reabrir revisión</button>:<>
+                  <button type="button" className={textoBtn+' text-red-700'} disabled={bloqueado} onClick={()=>void eliminar(o,fila.alumno)}>Eliminar observación</button>
+                  {o.estado==='aprobada'?<button type="button" className={textoBtn} disabled={bloqueado||!permiteEditar} onClick={()=>void guardar([{obs:o,contenido:texto(o)}],'revisada',true)}>Reabrir revisión</button>:<>
                     <button type="button" className={textoBtn} disabled={!editable} onClick={()=>setEditando(prev=>edicion?prev.filter(id=>id!==o.id):[...prev,o.id])}>{edicion?'Cerrar edición':'Editar'}</button>
                     <button type="button" className={textoBtn} disabled={!editable||!borrador.trim()} onClick={()=>void guardar([{obs:o,contenido:borrador}],'revisada')}>Guardar revisión</button>
-                    <button type="button" disabled={bloqueado||!pendiente(o)||!borrador.trim()} onClick={()=>void guardar([{obs:o,contenido:borrador}],'aprobada')} className="rounded-lg bg-emerald-700 px-3 py-2 text-sm font-semibold text-white disabled:opacity-50">Aprobar</button>
-                    {pendiente(o)&&<label className="ml-auto flex items-center gap-2 text-sm font-semibold text-slate-700"><input type="checkbox" checked={seleccion.includes(o.id)} disabled={bloqueado||!borrador.trim()} onChange={e=>setSeleccion(prev=>e.target.checked?[...prev,o.id]:prev.filter(id=>id!==o.id))}/>Revisada: incluir en aprobación</label>}
+                    <button type="button" disabled={bloqueado||!permiteEditar||!pendiente(o)||!borrador.trim()} onClick={()=>void guardar([{obs:o,contenido:borrador}],'aprobada')} className="rounded-lg bg-emerald-700 px-3 py-2 text-sm font-semibold text-white disabled:opacity-50">Aprobar</button>
+                    {pendiente(o)&&<label className="ml-auto flex items-center gap-2 text-sm font-semibold text-slate-700"><input type="checkbox" checked={seleccion.includes(o.id)} disabled={bloqueado||!permiteEditar||!borrador.trim()} onChange={e=>setSeleccion(prev=>e.target.checked?[...prev,o.id]:prev.filter(id=>id!==o.id))}/>Revisada: incluir en aprobación</label>}
                   </>}
                 </div>
               </>}

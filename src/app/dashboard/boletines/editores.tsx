@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { claveNota, valorNota } from '../../../lib/notas-seguras'
 import { formatoPeriodoValido, notasCompletasParaObservacion, type Falta } from '../../../lib/revision-boletines'
 import { generarSugerenciaSimuladaIA } from '../../../lib/eline-ia-simulacion'
-import { etiqueta, type Datos, type Opciones, type Origen, type Periodo, type Texto } from './modelo'
+import { esEstudianteRetirado, etiqueta, type Datos, type Opciones, type Origen, type Periodo, type Texto } from './modelo'
 import type { Fila } from './revision'
 import { prepararObservacionesImpresas } from './documentos'
 import { Dialogo } from './controles'
@@ -73,8 +73,10 @@ export function Digitar({ fila, origen, datos, opciones, cerrar, actualizar, rec
   </Dialogo>
 }
 
-export function Editor({ fila, origen, datos, opciones, periodo, sugerencia, preferencias, cerrar, actualizar, validarGeneracion }: Props & {
+export function Editor({ fila, origen, datos, opciones, periodo, sugerencia, preferencias, cerrar, actualizar, eliminado, validarGeneracion, validarGuardado }: Props & {
   validarGeneracion: () => Promise<void>
+  validarGuardado: () => Promise<void>
+  eliminado: (id: string, periodo: Periodo) => void
   periodo: Periodo; sugerencia?: string; preferencias: { activa: boolean; saldo: number } | null; actualizar: (texto: Texto) => void
 }) {
   const registro = datos.observaciones.find(o => o.estudiante_id === fila.id && o.periodo === periodo)
@@ -84,7 +86,7 @@ export function Editor({ fila, origen, datos, opciones, periodo, sugerencia, pre
   const [valor, setValor] = useState(previo || plantilla)
   const [guardando, setGuardando] = useState(false)
   const [mensaje, setMensaje] = useState('')
-  const generando = useRef(false)
+  const procesando = useRef(false)
   const texto = valor.trim()
   const sucio = previo !== valor
   const aprobado = registro?.estado === 'aprobada'
@@ -93,17 +95,19 @@ export function Editor({ fila, origen, datos, opciones, periodo, sugerencia, pre
     ? !prepararObservacionesImpresas(datos.seccion.grado, { [periodo]: texto }, true).sinEspacio.length
     : formatoPeriodoValido(texto))
   const sinAdaptar = plantilla && texto.replace(/\s+/g,' ') === plantilla.trim().replace(/\s+/g,' ')
-  const invalido = guardando || !texto || !!sinAdaptar
+  const invalido = guardando || !notasCompletas || !texto || !!sinAdaptar
   useAviso(sucio || guardando)
   const cancelar = () => {
     if (!guardando && (!sucio || window.confirm('¿Descartar los cambios sin guardar y volver a la lista?'))) cerrar()
   }
   async function guardar(aprobar: boolean) {
-    if (invalido || (aprobar && !cabe)) return
+    if (procesando.current || invalido || (aprobar && !cabe)) return
     if (!aprobar && aprobado && !window.confirm('Al guardar la revisión, el texto dejará de imprimirse hasta que vuelvas a aprobarlo. ¿Continuar?')) return
+    procesando.current = true
     setGuardando(true)
     setMensaje('')
     try {
+      await validarGuardado()
       const resultado = await origen.guardarTexto(datos, {
         estudiante_id: fila.id, periodo, observacion_final: texto, estado: aprobar ? 'aprobada' : 'revisada',
         actualizado_en: registro?.actualizado_en ?? null,
@@ -111,6 +115,26 @@ export function Editor({ fila, origen, datos, opciones, periodo, sugerencia, pre
       actualizar(resultado)
     } catch (error) {
       setMensaje(error instanceof Error ? error.message : 'No se pudo confirmar el guardado.')
+    } finally {
+      procesando.current = false
+      setGuardando(false)
+    }
+  }
+  async function eliminar() {
+    if (procesando.current || guardando || !(registro || plantilla) || esEstudianteRetirado(fila.estudiante)) return
+    if (!window.confirm(registro
+      ? `¿Eliminar definitivamente la observación de ${periodo} de ${etiqueta(fila.estudiante)}? Se quitará del boletín. Esto no afecta las calificaciones ni otros períodos.`
+      : `¿Descartar la sugerencia temporal de ${periodo}? No se guardará en el boletín.`)) return
+    procesando.current = true
+    setGuardando(true)
+    setMensaje('')
+    try {
+      if (registro) await origen.eliminarTexto(datos, registro)
+      eliminado(fila.id, periodo)
+    } catch (error) {
+      setMensaje(error instanceof Error ? error.message : 'No se pudo confirmar la eliminación.')
+    } finally {
+      procesando.current = false
       setGuardando(false)
     }
   }
@@ -118,9 +142,9 @@ export function Editor({ fila, origen, datos, opciones, periodo, sugerencia, pre
     <div className="bn-linea">
       <span className="bn-tag">{plantilla ? 'Plantilla temporal' : sucio ? 'Cambios sin guardar' : aprobado ? 'Aprobada' : registro ? 'En revisión' : 'Sin redactar'}</span>
       {!aprobado && preferencias?.activa && <button className="bn-link" disabled={guardando || !preferencias.saldo || !notasCompletas} onClick={async () => {
-        if (generando.current || !notasCompletas) return
+        if (procesando.current || !notasCompletas) return
         if (texto && !window.confirm('¿Reemplazar el texto del editor por una plantilla de prueba?')) return
-        generando.current = true
+        procesando.current = true
         setGuardando(true)
         setMensaje('')
         try {
@@ -130,20 +154,23 @@ export function Editor({ fila, origen, datos, opciones, periodo, sugerencia, pre
           setValor(borrador)
           setMensaje('')
         } catch (error) { setMensaje(error instanceof Error ? error.message : 'No se pudo generar la plantilla.') }
-        finally { generando.current = false; setGuardando(false) }
+        finally { procesando.current = false; setGuardando(false) }
       }}>Simular sugerencia · 1 crédito de prueba ({preferencias.saldo} disponibles)</button>}
     </div>
-    {!notasCompletas && <p className="bn-alerta">Completa las calificaciones de {periodo} para generar una sugerencia. Puedes redactar la observación manualmente.</p>}
+    {!notasCompletas && <p className="bn-alerta">Completa las calificaciones de {periodo} antes de redactar, generar o aprobar la observación.</p>}
     {!!plantilla && <p>La sugerencia es genérica. Adáptala antes de guardarla o aprobarla.</p>}
     <label>Observación del docente
-      <textarea disabled={guardando} rows={6} value={valor} placeholder="Escribe la observación de este período." onChange={e => setValor(e.target.value)} />
+      <textarea disabled={guardando || !notasCompletas} rows={6} value={valor} placeholder="Escribe la observación de este período." onChange={e => setValor(e.target.value)} />
     </label>
     <p role="status" className={cabe ? 'bn-sec' : 'bn-alerta'}>
       {anual ? 'Reverso anual' : texto.length + '/620 caracteres · máximo 8 líneas'} · {!texto ? 'Falta el texto.' : cabe ? 'El texto cabe en el formato.' : 'El texto no cabe. Resúmelo antes de aprobar.'}
     </p>
     {aprobado && <p>Si guardas una revisión, se retirará la aprobación. Vuelve a aprobar el texto para imprimirlo.</p>}
     {mensaje && <p role="alert" className="bn-alerta">{mensaje}</p>}
-    <div className="bn-pie"><button className="bn-btn" disabled={guardando} onClick={cancelar}>Cancelar</button>
+    <div className="bn-pie">
+      {(registro || plantilla) && !esEstudianteRetirado(fila.estudiante) &&
+        <button type="button" className="bn-btn text-red-700" disabled={guardando} onClick={eliminar}>{registro ? 'Eliminar observación' : 'Descartar sugerencia'}</button>}
+      <button className="bn-btn" disabled={guardando} onClick={cancelar}>Cancelar</button>
       <button className="bn-btn" disabled={invalido} onClick={() => guardar(false)}>Guardar revisión</button>
       <button className="bn-btn bn-primary" disabled={invalido || !cabe} onClick={() => guardar(true)}>{guardando ? 'Guardando…' : 'Aprobar observación'}</button>
     </div>

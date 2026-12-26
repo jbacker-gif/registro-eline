@@ -114,5 +114,22 @@ export function origenDocente(id: string): Origen {
       if (error || !data) throw new Error('No se pudo confirmar el guardado. Copia tu texto y actualiza la sección por si otra sesión lo cambió.')
       return data as Texto
     },
+    async eliminarTexto(datos, texto) {
+      const usuario = await usuarioActual()
+      const { seccion } = datos
+      if (usuario !== datos.usuario || anoEscolarCerrado(seccion.ano_escolar) ||
+        !datos.estudiantes.some(e => e.id === texto.estudiante_id && e.seccion_id === seccion.id && !esEstudianteRetirado(e))) {
+        throw new Error('La sesión, el estudiante o el año no permiten eliminar la observación.')
+      }
+      const consulta = supabase.from('boletin_observaciones').delete().match({
+        estudiante_id: texto.estudiante_id, seccion_id: seccion.id, user_id: usuario,
+        ano_escolar: seccion.ano_escolar, periodo: texto.periodo, estado: texto.estado,
+      })
+      const version = texto.actualizado_en === null
+        ? consulta.is('actualizado_en', null)
+        : consulta.eq('actualizado_en', texto.actualizado_en)
+      const { data, error } = await version.select('estudiante_id').maybeSingle()
+      if (error || !data) throw new Error('No se pudo confirmar la eliminación. Actualiza la sección antes de reintentar.')
+    },
   }
 }

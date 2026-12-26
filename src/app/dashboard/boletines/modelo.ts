@@ -265,6 +265,7 @@ export type Origen = {
   demo: boolean
   cargar: (opciones: Opciones) => Promise<Datos>
   guardarTexto: (datos: Datos, texto: Texto) => Promise<Texto>
+  eliminarTexto: (datos: Datos, texto: Texto) => Promise<void>
   corregirEjemplo?: (cambios: Map<string, number>) => void
   reiniciar?: () => void
 }

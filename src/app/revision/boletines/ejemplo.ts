@@ -66,6 +66,13 @@ export function origenEjemplo(grado: GradoBoletin): Origen {
         o.estudiante_id !== texto.estudiante_id || o.periodo !== texto.periodo), siguiente] }
       return siguiente
     },
+    async eliminarTexto(_, texto) {
+      const registro = datos.observaciones.find(o => o.estudiante_id === texto.estudiante_id && o.periodo === texto.periodo)
+      if (!registro || registro.estado !== texto.estado || registro.actualizado_en !== texto.actualizado_en) {
+        throw new Error('La observación cambió. Actualiza la sección.')
+      }
+      datos = { ...datos, observaciones: datos.observaciones.filter(o => o !== registro) }
+    },
     corregirEjemplo(cambios) {
       const notas = new Map(datos.notas)
       for (const [clave,nota] of cambios) {

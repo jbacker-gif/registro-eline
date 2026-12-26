@@ -194,6 +194,18 @@ export default function PanelBoletines({ origen, periodoInicial, anual, recupera
     ir('bn-mensaje')
     setMensaje((texto.estado === 'aprobada' ? 'Observación aprobada' : 'Revisión guardada, falta aprobar') + ' · ' + texto.periodo + (origen.demo ? ' · Solo en este ejemplo.' : '.'))
   }
+  function textoEliminado(id: string, p: Periodo) {
+    const guardada = actual.observaciones.some(o => o.estudiante_id === id && o.periodo === p)
+    limpiar()
+    setDatos(prev => prev && ({ ...prev, observaciones: prev.observaciones.filter(o => o.estudiante_id !== id || o.periodo !== p) }))
+    if (p === periodoEditor) setPlantillas(prev => {
+      const copia = { ...prev }
+      delete copia[id]
+      return copia
+    })
+    ir('bn-mensaje')
+    setMensaje((guardada ? 'Observación eliminada' : 'Sugerencia descartada') + ' · ' + p + (origen.demo ? ' · Solo en este ejemplo.' : '.'))
+  }
   function fallo(e: unknown) {
     limpiar()
     setError(errorDe(e))
@@ -210,7 +222,7 @@ export default function PanelBoletines({ origen, periodoInicial, anual, recupera
       else void comprobar(lote,false)
     } catch (e) { fallo(e) }
   }
-  async function verificarGeneracion(ids: string[], periodoObjetivo: Periodo) {
+  async function verificarGeneracion(ids: string[], periodoObjetivo: Periodo, refrescar = true) {
     const vigentes = await origen.cargar(opciones)
     if (clave(vigentes, opciones) !== idLote || anoEscolarCerrado(vigentes.seccion.ano_escolar)) {
       throw new Error('Cambió la sesión, la sección o el año. Actualiza Boletines.')
@@ -221,7 +233,7 @@ export default function PanelBoletines({ origen, periodoInicial, anual, recupera
       return !notasCompletasParaObservacion(construir(vigentes, opciones, alumno).filasBoletin, periodoObjetivo)
     })
     const existentes = vigentes.observaciones.filter(o => o.periodo === periodoObjetivo && ids.includes(o.estudiante_id)).map(o => o.estudiante_id)
-    setDatos(vigentes)
+    if (refrescar) setDatos(vigentes)
     return { incompletos, existentes }
   }
   async function comprobar(lote: Lote, imprimir: boolean) {
@@ -353,7 +365,7 @@ export default function PanelBoletines({ origen, periodoInicial, anual, recupera
       </>}
       {confirmacion && <Confirmacion lote={confirmacion} contexto={titulo} ocupado={ocupado} cancelar={() => setConfirmacion(null)} confirmar={() => comprobar(confirmacion,false)} />}
       {edicion && (edicion.periodo
-        ? <Editor fila={edicion.fila} origen={origen} opciones={opciones} datos={datos} periodo={edicion.periodo}
+        ? <Editor fila={filas.find(f => f.id === edicion.fila.id) ?? edicion.fila} origen={origen} opciones={opciones} datos={datos} periodo={edicion.periodo}
             sugerencia={edicion.periodo === periodoEditor ? plantillas[edicion.fila.id] : undefined} preferencias={preferencias}
             validarGeneracion={async () => {
               const p = edicion.periodo!
@@ -363,7 +375,12 @@ export default function PanelBoletines({ origen, periodoInicial, anual, recupera
                 throw new Error('Ya hay una observación guardada. Actualiza Boletines.')
               }
             }}
-            cerrar={() => setEdicion(null)} actualizar={textoGuardado} />
+            validarGuardado={async () => {
+              const p = edicion.periodo!
+              const estado = await verificarGeneracion([edicion.fila.id], p, false)
+              if (estado.incompletos.length) throw new Error('Completa las calificaciones de ' + p + ' antes de guardar o aprobar.')
+            }}
+            cerrar={() => setEdicion(null)} actualizar={textoGuardado} eliminado={textoEliminado} />
         : <Digitar fila={edicion.fila} origen={origen} datos={datos} opciones={opciones} cerrar={() => setEdicion(null)}
             actualizar={consultar} recordar={() => {
               try { sessionStorage.setItem(idLote + ':vista',JSON.stringify(vista)) } catch { /* La sección y el período se mantienen en el enlace. */ }
