@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict'
 import {readFile} from 'node:fs/promises'
+import {execFileSync} from 'node:child_process'
+import {fileURLToPath} from 'node:url'
 import {PGlite} from '@electric-sql/pglite'
 const db=await PGlite.create()
 const uid='00000000-0000-4000-8000-000000000001', s='00000000-0000-4000-8000-000000000011', e='00000000-0000-4000-8000-000000000021'
@@ -11,6 +13,8 @@ const validDate=first.toISOString().slice(0,10)
 try {
 await db.exec(`
 create role authenticated; create role anon; create schema auth; grant usage on schema auth to authenticated;
+create table auth.users(id uuid primary key);
+insert into auth.users values ('${uid}');
 create function auth.uid() returns uuid language sql stable as $$select nullif(current_setting('request.jwt.claim.sub',true),'')::uuid$$;
 create table secciones(id uuid primary key,user_id uuid,ano_escolar text,nivel text);
 create table estudiantes(id uuid primary key,seccion_id uuid,user_id uuid,estado text);
@@ -27,7 +31,27 @@ insert into asignaturas values (1);
 `)
 for(const t of ['secciones','estudiantes','calificaciones','asistencia'])await db.exec(`alter table ${t} enable row level security; create policy fixture on ${t} to authenticated using(user_id=auth.uid()) with check(user_id=auth.uid());`)
 await db.exec('alter table dias_bloqueados enable row level security; create policy fixture on dias_bloqueados to authenticated using(exists (select 1 from secciones s where s.id=seccion_id and s.user_id=auth.uid())) with check(exists (select 1 from secciones s where s.id=seccion_id and s.user_id=auth.uid()));')
-for(const file of ['migrations/20261114000000_cerrar_anos_escolares.sql','proposals/20261203023500_guardado_atomico_notas.sql','proposals/20261203_asistencia_guardado_atomico.sql'])await db.exec(await readFile(new URL('../'+file, import.meta.url),'utf8'))
+for(const file of ['migrations/20261114000000_cerrar_anos_escolares.sql','migrations/202606120001_expand_student_profile_and_responsibles.sql']) {
+  await db.exec(await readFile(new URL('../'+file, import.meta.url),'utf8'))
+}
+const paquete=execFileSync(process.execPath, [fileURLToPath(new URL('../../scripts/preparar-guardado-piloto.mjs',import.meta.url))], {encoding:'utf8'})
+const instaladas=async()=>(await db.query("select count(*)::int n from pg_proc where proname in ('eline_guardar_notas','eline_guardar_asistencia_cambios')")).rows[0].n
+await db.exec('alter table asistencia disable row level security')
+await assert.rejects(db.exec(paquete), /falta RLS.*asistencia/i)
+await db.exec('rollback')
+assert.equal(await instaladas(),0)
+await db.exec('alter table asistencia enable row level security')
+await db.exec('alter table dias_bloqueados drop constraint dias_bloqueados_seccion_id_fecha_key')
+await assert.rejects(db.exec(paquete), /índice único compatible en dias_bloqueados/i)
+await db.exec('rollback')
+assert.equal(await instaladas(),0)
+await db.exec('alter table dias_bloqueados add unique (seccion_id,fecha)')
+await db.exec(paquete)
+assert.equal(await instaladas(),2)
+await assert.rejects(db.exec(paquete), /ya hay objetos de activación/)
+await db.exec('rollback')
+assert.equal(await instaladas(),2)
+console.log('OK: controles previos y transacción completa; aborta sin RLS, sin índice o al detectar instalación previa.')
 await db.exec('set role authenticated')
 await db.query("select set_config('request.jwt.claim.sub',$1,false)",[uid])
 const note=(competencia,nota_esperada,nueva_nota)=>({estudiante_id:e,asignatura_id:1,periodo:'P1',competencia,nota_esperada,nueva_nota})
