@@ -62,6 +62,10 @@ export function Calificaciones({ filas, periodo, continuar, digitar, buscar, cam
       <button type="button" className="bn-btn" onClick={() => setSeleccion(revisadasVisibles)}>Seleccionar revisadas visibles ({revisadasVisibles.length})</button>
       <button type="button" className="bn-btn bn-primary" disabled={!seleccionValida.length} onClick={enviar}>Aprobar seleccionadas ({seleccionValida.length})</button>
     </div>}
+    {!!revisadasVisibles.length && <div className="bn-linea" aria-label="Aprobación múltiple">
+      <button type="button" className="bn-btn" onClick={() => setSeleccion(revisadasVisibles)}>Seleccionar revisadas visibles ({revisadasVisibles.length})</button>
+      <button type="button" className="bn-btn bn-primary" disabled={!seleccionValida.length} onClick={enviar}>Aprobar seleccionadas ({seleccionValida.length})</button>
+    </div>}
     {!visibles.length && <p>Sin coincidencias.</p>}
       <ul className="bn-lista" aria-label="Con notas pendientes">{visibles.map(({fila,faltas}) =>
         <li key={fila.id} aria-label={etiqueta(fila.estudiante)}><div className="bn-linea">
