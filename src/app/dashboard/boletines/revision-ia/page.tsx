@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import Link from 'next/link'
 import { supabase } from '../../../../lib/supabase'
+import { requierePersonalizar } from '../../../../lib/observaciones-lote'
 import { notasCompletasParaObservacion } from '../../../../lib/revision-boletines'
 import { construir, esEstudianteRetirado, type Opciones } from '../modelo'
 import { origenDocente } from '../origen-docente'
@@ -155,6 +156,7 @@ export default function RevisionIA() {
     if(items.some(i=>i.obs.periodo!==periodo||!notasCompletas(i.obs.estudiante_id))){
       setError('Completa las calificaciones de '+periodo+' antes de editar o aprobar.');return
     }
+    if(items.some(i=>i.obs.estado==='sugerida'&&requierePersonalizar(i.contenido,i.obs.observacion_ia))){setError('Personaliza el borrador antes de guardar o aprobar.');return}
     if(items.some(i=>!i.contenido.trim())){setError('No se pueden guardar observaciones vacías.');return}
     if(accion==='aprobada'&&items.some(i=>!pendiente(i.obs))){setError('Solo se pueden aprobar sugerencias pendientes o revisadas.');return}
     if(reabrir&&(!window.confirm('¿Reabrir esta observación aprobada? Dejará de imprimirse hasta que vuelva a aprobarla.')))return
@@ -296,7 +298,7 @@ export default function RevisionIA() {
                     <button type="button" className={textoBtn} disabled={!editable} onClick={()=>setEditando(prev=>edicion?prev.filter(id=>id!==o.id):[...prev,o.id])}>{edicion?'Cerrar edición':'Editar'}</button>
                     <button type="button" className={textoBtn} disabled={!editable||!borrador.trim()} onClick={()=>void guardar([{obs:o,contenido:borrador}],'revisada')}>Guardar revisión</button>
                     <button type="button" disabled={bloqueado||!permiteEditar||!pendiente(o)||!borrador.trim()} onClick={()=>void guardar([{obs:o,contenido:borrador}],'aprobada')} className="rounded-lg bg-emerald-700 px-3 py-2 text-sm font-semibold text-white disabled:opacity-50">Aprobar</button>
-                    {pendiente(o)&&<label className="ml-auto flex items-center gap-2 text-sm font-semibold text-slate-700"><input type="checkbox" checked={seleccion.includes(o.id)} disabled={bloqueado||!permiteEditar||!borrador.trim()} onChange={e=>setSeleccion(prev=>e.target.checked?[...prev,o.id]:prev.filter(id=>id!==o.id))}/>Revisada: incluir en aprobación</label>}
+                    {o.estado==='revisada'&&<label className="ml-auto flex items-center gap-2 text-sm font-semibold text-slate-700"><input type="checkbox" checked={seleccion.includes(o.id)} disabled={bloqueado||!permiteEditar||!borrador.trim()} onChange={e=>setSeleccion(prev=>e.target.checked?[...prev,o.id]:prev.filter(id=>id!==o.id))}/>Revisada: incluir en aprobación</label>}
                   </>}
                 </div>
               </>}

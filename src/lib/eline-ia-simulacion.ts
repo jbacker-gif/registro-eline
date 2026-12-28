@@ -95,12 +95,20 @@ export function consumirIA(cuenta: Cuenta, cantidad = 1): Cuenta | null {
   }) }
 }
 
-export function generarSugerenciaSimuladaIA(userId: string, cantidad = 1) {
+export function comprobarCupoSimuladoIA(userId: string, cantidad = 1) {
   const cuenta = leer(userId)
   if (!cuenta.preferencias.activa) throw new Error('Activa las sugerencias en Asistente IA o escribe la observación manualmente.')
   const nueva = consumirIA(cuenta, cantidad)
   if (!nueva) throw new Error('No hay créditos de prueba suficientes. Selecciona menos estudiantes o simula una recarga.')
-  persistir(userId, nueva)
+  return { cuenta, nueva }
+}
+
+export function descontarGuardadasSimuladasIA(userId: string, cantidad: number) {
+  persistir(userId, comprobarCupoSimuladoIA(userId, cantidad).nueva)
+}
+
+export function prepararSugerenciaSimuladaIA(userId: string, cantidad = 1) {
+  const { cuenta } = comprobarCupoSimuladoIA(userId, cantidad)
   const { tono, extension } = cuenta.preferencias
   const base = tono === 'formal'
     ? 'Se recomienda reforzar los aprendizajes del período mediante actividades guiadas y revisar los avances en la próxima evaluación.'
@@ -110,4 +118,10 @@ export function generarSugerenciaSimuladaIA(userId: string, cantidad = 1) {
       ? ' Conviene acordar una meta concreta y valorar su progreso al finalizar la siguiente actividad.'
       : ' Una buena forma de empezar es elegir un ejercicio, resolverlo y luego explicar el procedimiento con sus propias palabras.')
     : base
+}
+
+export function generarSugerenciaSimuladaIA(userId: string, cantidad = 1) {
+  const texto = prepararSugerenciaSimuladaIA(userId, cantidad)
+  descontarGuardadasSimuladasIA(userId, cantidad)
+  return texto
 }

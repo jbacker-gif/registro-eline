@@ -18,7 +18,7 @@ export default function Ejemplo() {
   return <PanelBoletines key={grado + version} periodoInicial="P2" origen={origen}
     herramientas={<div className="bn-demo">
       <strong>ELINE <span>Revisión</span></strong>
-      <span>Datos ficticios. Al recargar se reinician las notas y los textos.</span>
+      <span>Datos ficticios. Al recargar se reinician las notas del ejemplo; los textos guardados se conservan en esta pestaña.</span>
       <label>Grado <select value={grado} onChange={e => cambiar(e.target.value as GradoBoletin)}>
         {gradosBoletin.map((g,i) => <option key={g} value={g}>{i+1}.º A</option>)}
       </select></label>

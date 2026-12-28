@@ -58,7 +58,11 @@ export function Calificaciones({ filas, periodo, continuar, digitar, buscar, cam
     </div>
     {!!pendientes.length && <div className="bn-alerta">
       <h3>Con notas pendientes en {periodo} ({pendientes.length})</h3>
-      {!visibles.length && <p>Sin coincidencias.</p>}
+      {!!revisadasVisibles.length && <div className="bn-linea" aria-label="Aprobación múltiple">
+      <button type="button" className="bn-btn" onClick={() => setSeleccion(revisadasVisibles)}>Seleccionar revisadas visibles ({revisadasVisibles.length})</button>
+      <button type="button" className="bn-btn bn-primary" disabled={!seleccionValida.length} onClick={enviar}>Aprobar seleccionadas ({seleccionValida.length})</button>
+    </div>}
+    {!visibles.length && <p>Sin coincidencias.</p>}
       <ul className="bn-lista" aria-label="Con notas pendientes">{visibles.map(({fila,faltas}) =>
         <li key={fila.id} aria-label={etiqueta(fila.estudiante)}><div className="bn-linea">
           <div><strong>{etiqueta(fila.estudiante)}</strong><Faltas faltas={faltas} /></div>
@@ -84,23 +88,32 @@ export function HistoricoPortada({ fila }: { fila: Fila }) {
 
 type Revision = {
   titulo: string; datos: Datos; filas: Fila[]; periodo: Periodo; portada?: boolean
-  plantillas: Record<string,string>; lote: string[]; editar: (f: Fila) => void
+  lote: string[]; editar: (f: Fila) => void
+  aprobables: string[]; aprobar: (ids: string[]) => Promise<void>
 }
 
-export function Resultados({ titulo, datos, filas, periodo, portada, plantillas, lote, editar }: Revision) {
+export function Resultados({ titulo, datos, filas, periodo, portada, lote, editar, aprobables, aprobar }: Revision) {
   const [buscar, setBuscar] = useState('')
+  const [seleccion, setSeleccion] = useState<string[]>([])
   const [soloLote, setSoloLote] = useState(lote.length > 0)
   const grupo = soloLote && lote.length ? filas.filter(f => lote.includes(f.id)) : filas
   const visibles = grupo.filter(f => normalizar(etiqueta(f.estudiante)).includes(normalizar(buscar)))
+  const revisadasVisibles = visibles.filter(f => aprobables.includes(f.id)).map(f => f.id)
+  const seleccionValida = revisadasVisibles.filter(id => seleccion.includes(id))
+  const enviar = () => {
+    const ids = seleccionValida
+    setSeleccion([])
+    void aprobar(ids)
+  }
   return <section className="bn-caja bn-paso" id="bn-resultados" tabIndex={-1}>
     <div>
       <p className="bn-kicker">{titulo}</p>
       <h2>{portada ? 'Portadas de P4' : 'Resultados de observaciones · ' + periodo} ({grupo.length})</h2>
-      <p>Revisa cada texto. Puedes guardar los cambios y aprobar después. Las plantillas se conservan aquí hasta salir del período o de la sección.</p>
+      <p>Los borradores guardados estarán aquí al regresar. Personaliza cada texto y guarda la revisión. Después puedes seleccionar y aprobar varias revisiones juntas.</p>
     </div>
     <div className="bn-linea">
       {!!lote.length && <div className="bn-periodos" role="group" aria-label="Textos para revisar">
-        <button aria-pressed={soloLote} onClick={() => setSoloLote(true)}>{portada ? 'Para revisar' : 'Último lote'} ({lote.length})</button>
+        <button aria-pressed={soloLote} onClick={() => setSoloLote(true)}>{portada ? 'Para revisar' : 'Lote y pendientes'} ({lote.length})</button>
         <button aria-pressed={!soloLote} onClick={() => setSoloLote(false)}>Todos ({filas.length})</button>
       </div>}
       <label className="bn-buscar"><Icono tipo="buscar" /><input type="search" value={buscar}
@@ -109,17 +122,22 @@ export function Resultados({ titulo, datos, filas, periodo, portada, plantillas,
     {!visibles.length && <p>{buscar ? 'Sin coincidencias.' : 'No hay textos para esta selección.'}</p>}
     {visibles.map(f => {
       const registro = portada ? f.portada : datos.observaciones.find(o => o.estudiante_id === f.id && o.periodo === periodo)
-      const plantilla = !registro && plantillas[f.id]
-      const texto = registro ? registro.observacion_final || registro.observacion_ia : plantilla
+      const texto = registro?.observacion_final || registro?.observacion_ia
       const aprobada = portada ? !f.faltaPortada : !!f.boletin.observacionesAprobadas[periodo]
       const faltas = portada ? f.faltas : f.faltas.filter(n => n.periodo === periodo)
       return <article key={f.id} className="bn-resultado" aria-label={etiqueta(f.estudiante)}
         id={'bn-texto-' + f.id} tabIndex={-1}>
         <div className="bn-linea"><h3>{etiqueta(f.estudiante)}</h3>
           <span className={'bn-tag ' + (aprobada ? 'bn-ok' : 'bn-warn')}>
-            {aprobada ? 'Aprobada' : registro ? 'Pendiente de aprobación' : plantilla ? 'Plantilla sin guardar' : 'Sin redactar'}
+            {aprobada ? 'Aprobada' : registro?.estado === 'sugerida' ? 'Borrador guardado' : registro ? 'Pendiente de aprobación' : 'Sin redactar'}
           </span>
         </div>
+        {revisadasVisibles.includes(f.id) && <label className="flex min-h-11 items-center gap-2">
+          <input type="checkbox" checked={seleccionValida.includes(f.id)} onChange={ev => {
+            const marcar = ev.target.checked
+            setSeleccion(prev => marcar ? [...new Set([...prev, f.id])] : prev.filter(id => id !== f.id))
+          }} /> Seleccionar revisión de {etiqueta(f.estudiante)}
+        </label>}
         {texto && <p className="bn-texto">{texto}</p>}
         {portada && <HistoricoPortada fila={f} />}
         {faltas.length ? <div className="bn-ambar">Completa las notas antes de editar.<Faltas faltas={faltas} /></div> :

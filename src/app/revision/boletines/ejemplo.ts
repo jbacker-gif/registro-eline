@@ -64,32 +64,55 @@ export function crearEjemplo(grado: GradoBoletin): Datos {
   return datos
 }
 
-// Sin cliente de Supabase, identificadores reales ni persistencia de notas.
+// Sin Supabase: solo textos de estudiantes ficticios en esta sesión de navegador.
 export function origenEjemplo(grado: GradoBoletin): Origen {
   let datos = crearEjemplo(grado)
+  const id = 'eline:boletines:ejemplo:v1:' + grado
+  function recuperar() {
+    const previo = sessionStorage.getItem(id)
+    if (!previo) return
+    const registro = JSON.parse(previo) as Pick<Datos, 'observaciones' | 'informes'>
+    datos = { ...datos, observaciones:registro.observaciones, informes:registro.informes }
+  }
+  function conservar(siguiente: Datos) {
+    sessionStorage.setItem(id, JSON.stringify({ observaciones:siguiente.observaciones, informes:siguiente.informes }))
+    datos = siguiente
+  }
   return {
     demo: true,
-    async cargar() { return datos },
-    async guardarPortada(_, { estudiante_id, contenido, estado }) {
+    async cargar() { recuperar(); return datos },
+    async guardarPortada(vigente, { estudiante_id, contenido, estado }) {
+      recuperar()
       const tipo = tipoDePortada(grado)
       const previo = datos.informes.find(i => i.estudiante_id === estudiante_id && i.periodo === 'P4' && i.tipo === tipo)
+      const antes = vigente.informes.find(i => i.estudiante_id === estudiante_id && i.periodo === 'P4' && i.tipo === tipo)
+      if (antes?.estado !== previo?.estado || antes?.actualizado_en !== previo?.actualizado_en || (previo && estado === 'sugerida')) {
+        throw new Error('La portada cambió. Actualiza antes de reintentar.')
+      }
       const informe = { id: previo?.id || 'cierre-' + estudiante_id, estudiante_id, tipo, periodo: 'P4',
-        estado, actualizado_en: new Date().toISOString(), observacion_final: contenido, situacion: null } as const
-      datos = { ...datos, informes: [...datos.informes.filter(i => i !== previo), informe] }
+        estado, actualizado_en: new Date().toISOString(), observacion_final: estado === 'sugerida' ? null : contenido,
+        observacion_ia: previo?.observacion_ia ?? (estado === 'sugerida' ? contenido : null), situacion: null } as const
+      conservar({ ...datos, informes: [...datos.informes.filter(i => i !== previo), informe] })
       return informe
     },
-    async guardarTexto(_, texto) {
-      const siguiente = { ...texto, actualizado_en: new Date().toISOString() }
-      datos = { ...datos, observaciones: [...datos.observaciones.filter(o =>
-        o.estudiante_id !== texto.estudiante_id || o.periodo !== texto.periodo), siguiente] }
+    async guardarTexto(vigente, texto) {
+      recuperar()
+      const coincide = (o: Datos['observaciones'][number]) => o.estudiante_id === texto.estudiante_id && o.periodo === texto.periodo
+      const antes = vigente.observaciones.find(coincide), actual = datos.observaciones.find(coincide)
+      if (antes?.estado !== actual?.estado || antes?.actualizado_en !== actual?.actualizado_en || (actual && texto.estado === 'sugerida')) {
+        throw new Error('La observación cambió. Actualiza antes de reintentar.')
+      }
+      const siguiente = { ...texto, observacion_ia:texto.observacion_ia ?? actual?.observacion_ia, actualizado_en:new Date().toISOString() }
+      conservar({ ...datos, observaciones: [...datos.observaciones.filter(o => !coincide(o)), siguiente] })
       return siguiente
     },
     async eliminarTexto(_, texto) {
+      recuperar()
       const registro = datos.observaciones.find(o => o.estudiante_id === texto.estudiante_id && o.periodo === texto.periodo)
       if (!registro || registro.estado !== texto.estado || registro.actualizado_en !== texto.actualizado_en) {
         throw new Error('La observación cambió. Actualiza la sección.')
       }
-      datos = { ...datos, observaciones: datos.observaciones.filter(o => o !== registro) }
+      conservar({ ...datos, observaciones: datos.observaciones.filter(o => o !== registro) })
     },
     corregirEjemplo(cambios) {
       const notas = new Map(datos.notas)
@@ -101,6 +124,6 @@ export function origenEjemplo(grado: GradoBoletin): Origen {
       }
       datos = { ...datos, notas }
     },
-    reiniciar() { datos = crearEjemplo(grado) },
+    reiniciar() { sessionStorage.removeItem(id); datos = crearEjemplo(grado) },
   }
 }
