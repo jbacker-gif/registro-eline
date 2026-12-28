@@ -115,6 +115,10 @@ export function Resultados({ titulo, datos, filas, periodo, portada, lote, edita
       <label className="bn-buscar"><Icono tipo="buscar" /><input type="search" value={buscar}
         aria-label="Buscar resultados" onChange={e => setBuscar(e.target.value)} placeholder="Nombre o número" /></label>
     </div>
+    {!!revisadasVisibles.length && <div className="bn-linea" aria-label="Aprobación múltiple">
+      <button type="button" className="bn-btn" onClick={() => setSeleccion(revisadasVisibles)}>Seleccionar revisadas visibles ({revisadasVisibles.length})</button>
+      <button type="button" className="bn-btn bn-primary" disabled={!seleccionValida.length} onClick={enviar}>Aprobar seleccionadas ({seleccionValida.length})</button>
+    </div>}
     {!visibles.length && <p>{buscar ? 'Sin coincidencias.' : 'No hay textos para esta selección.'}</p>}
     {visibles.map(f => {
       const registro = portada ? f.portada : datos.observaciones.find(o => o.estudiante_id === f.id && o.periodo === periodo)
