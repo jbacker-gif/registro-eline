@@ -3,7 +3,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import Link from 'next/link'
 import { supabase } from '../../../../lib/supabase'
-import { requierePersonalizar } from '../../../../lib/observaciones-lote'
 import { notasCompletasParaObservacion } from '../../../../lib/revision-boletines'
 import { construir, esEstudianteRetirado, type Opciones } from '../modelo'
 import { origenDocente } from '../origen-docente'
@@ -156,7 +155,6 @@ export default function RevisionIA() {
     if(items.some(i=>i.obs.periodo!==periodo||!notasCompletas(i.obs.estudiante_id))){
       setError('Completa las calificaciones de '+periodo+' antes de editar o aprobar.');return
     }
-    if(items.some(i=>i.obs.estado==='sugerida'&&requierePersonalizar(i.contenido,i.obs.observacion_ia))){setError('Personaliza el borrador antes de guardar o aprobar.');return}
     if(items.some(i=>!i.contenido.trim())){setError('No se pueden guardar observaciones vacías.');return}
     if(accion==='aprobada'&&items.some(i=>!pendiente(i.obs))){setError('Solo se pueden aprobar sugerencias pendientes o revisadas.');return}
     if(reabrir&&(!window.confirm('¿Reabrir esta observación aprobada? Dejará de imprimirse hasta que vuelva a aprobarla.')))return

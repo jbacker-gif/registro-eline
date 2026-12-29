@@ -4,7 +4,7 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { anoEscolarCerrado } from '../../../lib/ano-escolar'
 import { admiteInformeAvance, paramsDeAvance, paramsDeInformes } from '../../../lib/contexto-informes'
 import { consultarIA, descontarGuardadasSimuladasIA, prepararSugerenciaSimuladaIA, suscribirIA } from '../../../lib/eline-ia-simulacion'
-import { guardarLoteObservaciones, requierePersonalizar } from '../../../lib/observaciones-lote'
+import { guardarLoteObservaciones } from '../../../lib/observaciones-lote'
 import type { ModoBoletin } from '../../../lib/modos-boletin'
 import { formatoPeriodoValido, mismaSeleccion, notasCompletasParaObservacion } from '../../../lib/revision-boletines'
 import { construir, esEstudianteRetirado, etiqueta, periodos, type Datos, type Opciones, type Origen, type Periodo, type RegistroPortada, type Texto } from './modelo'
@@ -183,7 +183,7 @@ export default function PanelBoletines({ origen, periodoInicial, anual, recupera
   const portadasParaRevisar = filas.filter(f => f.portada && f.faltaPortada).map(f => f.id)
   const textoAprobable = (f: Fila, registro?: Texto) => {
     const texto = registro?.observacion_final?.trim()
-    if (registro?.estado !== 'revisada' || !texto || requierePersonalizar(texto, registro.observacion_ia) ||
+    if (registro?.estado !== 'revisada' || !texto ||
         !notasCompletasParaObservacion(f.boletin.filasBoletin, periodoEditor)) return false
     return anualActivo
       ? !prepararObservacionesImpresas(actual.seccion.grado, { [periodoEditor]:texto }, true).sinEspacio.length
@@ -192,7 +192,6 @@ export default function PanelBoletines({ origen, periodoInicial, anual, recupera
   const portadaAprobable = (f: Fila) => {
     const texto = f.portada?.observacion_final?.trim()
     return f.portada?.estado === 'revisada' && !!texto && !f.faltas.length &&
-      !requierePersonalizar(texto, f.portada.observacion_ia) &&
       !prepararInformesPortada(actual.seccion.grado,
         [{ tipo:f.tipoPortada, periodo:'P4', situacion:null, observacion_final:texto }], true).sinEspacio.length
   }
