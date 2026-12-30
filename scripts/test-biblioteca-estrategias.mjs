@@ -77,3 +77,43 @@ test('no reutiliza si el texto excede el límite; no trunca ni devuelve un texto
  await assert.rejects(resolverConBiblioteca(new Map([['a',r]]),valida(),async lote=>{llamadas++;return {estrategias:[{id:lote[0].id,actividad:accion}]}}))
  assert.equal(llamadas,1)
 })
+
+test('al regenerar, gana la corrección docente validada más reciente aunque antes se aprobara el original',async()=>{
+ const original={...aporte().fichas[0],id:'inicial-F14',origen:'propuesta-inicial',estado:'validada'}
+ let b=leerBiblioteca({version:1,fichas:[original]})
+ const casos=new Map([['mismo caso',analisis()]])
+ async function verificar(esperada){
+   b=leerBiblioteca(JSON.parse(JSON.stringify(b)))
+   const r=await resolverConBiblioteca(casos,b,()=>assert.fail('Sin llamada remota'))
+   const generado=r.resultado.get('mismo caso')
+   assert.equal(generado.actividad,esperada)
+   assert.ok(generado.texto.endsWith(esperada[0].toLowerCase()+esperada.slice(1)))
+   assert.equal(r.solicitudesProveedor,0)
+ }
+ const primera='Comparar precios en un colmado y explicar la elección.'
+ const segunda='Preparar una lista de compras y comprobar el cambio.'
+ b=proponer(b,base,primera,true)
+ const id1=b.fichas.at(-1).id
+ await verificar(accion)
+ b=moderar(b,id1,'validada',true)
+ await verificar(primera)
+ b=proponer(b,base,segunda,true)
+ const id2=b.fichas.at(-1).id
+ await verificar(primera)
+ b=moderar(b,id2,'validada',true)
+ await verificar(segunda)
+ b=moderar(b,id2,'retirada',true)
+ await verificar(primera)
+ b=moderar(b,id1,'retirada',true)
+ await verificar(accion)
+})
+test('se ordena por validación, no por envío; el original nunca desplaza a una corrección',()=>{
+ const inicial={...aporte().fichas[0],id:'inicial-F14',origen:'propuesta-inicial'}
+ let b=leerBiblioteca({version:1,fichas:[inicial]})
+ b=proponer(b,base,'Repartir frutas y explicar las cantidades.',true)
+ const x=b.fichas.at(-1)
+ b=proponer(b,base,'Comparar figuras y explicar sus diferencias.',true)
+ const y=b.fichas.at(-1)
+ for(const f of [y,x,inicial])b=moderar(b,f.id,'validada',true)
+ assert.deepEqual(buscar(b,base).map(f=>f.id),[x.id,y.id,inicial.id])
+})

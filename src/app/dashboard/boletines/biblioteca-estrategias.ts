@@ -79,11 +79,19 @@ export function moderar(b: Biblioteca,id: string,accion: 'validada'|'rechazada'|
   const f=b.fichas.find(x=>x.id===id)
   if(!f || !((f.estado==='pendiente'&&(accion==='validada'||accion==='rechazada')) ||
     (f.estado==='validada'&&accion==='retirada'))) throw new Error('Transición no permitida.')
-  return leerBiblioteca({version:VERSION_BIBLIOTECA,fichas:b.fichas.map(x=>x.id===id?{...x,estado:accion}:x)})
+  // En el ensayo el orden persistido conserva el orden de validación, sin
+  // depender del reloj del dispositivo ni cambiar el esquema local v1.
+  const cambio={...f,estado:accion}
+  const fichas=accion==='validada'
+    ? [...b.fichas.filter(x=>x.id!==id),cambio]
+    : b.fichas.map(x=>x.id===id?cambio:x)
+  return leerBiblioteca({version:VERSION_BIBLIOTECA,fichas})
 }
 export function buscar(b: Biblioteca, foco: Foco): Ficha[] {
   if(!focoValido(foco)) return []
-  return leerBiblioteca(b).fichas.filter(x=>x.estado==='validada'&&coincide(x,foco))
+  const candidatas=leerBiblioteca(b).fichas.filter(x=>x.estado==='validada'&&coincide(x,foco)).reverse()
+  return [...candidatas.filter(f=>f.origen==='aporte-docente'),
+    ...candidatas.filter(f=>f.origen==='propuesta-inicial')]
 }
 type Estrategia = {actividad:string;texto:string;origen:'biblioteca'|'proveedor';fichaId?:string}
 type Proveedor = (lote: readonly SolicitudGPT5[])=>Promise<unknown>
