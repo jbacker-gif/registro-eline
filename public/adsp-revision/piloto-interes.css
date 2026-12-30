@@ -19,3 +19,38 @@
 .testimonios-eline .testimonios-card .testimonios-fecha{font-size:.875rem;color:#c9d4e3;margin:.25rem 0 .8rem}
 .testimonios-eline .testimonios-card blockquote{color:#fff;font-size:1rem;font-weight:400;line-height:1.65;margin:0}
 @media(max-width:720px){.testimonios-grid{grid-template-columns:1fr}}
+
+/* The new block is a full-width sibling of the 3-column plans grid. */
+#planes-eline > .piloto-prueba {
+  display:grid;
+  width:100%;
+  max-width:100%;
+  grid-template-columns:minmax(0,1fr) minmax(0,1.2fr);
+  align-items:start;
+  gap:clamp(1rem,2vw,1.5rem);
+}
+#planes-eline > .piloto-prueba > .piloto-prueba-tarjeta {
+  display:block;
+  width:100%;
+  min-width:0;
+  box-sizing:border-box;
+  overflow-wrap:anywhere;
+  padding:clamp(1rem,2.5vw,1.75rem);
+}
+#planes-eline .piloto-prueba form, #planes-eline .piloto-prueba fieldset {
+  width:100%;min-width:0;box-sizing:border-box;
+}
+#planes-eline .piloto-prueba input:not([type=checkbox]),
+#planes-eline .piloto-prueba select {
+  width:100%;max-width:100%;min-width:0;box-sizing:border-box;
+}
+#planes-eline .piloto-prueba button[type=submit] {
+  white-space:normal;min-height:44px;width:auto;max-width:100%;height:auto;
+  text-align:center;overflow-wrap:normal;
+}
+@media (max-width:1000px) {
+  #planes-eline > .piloto-prueba {grid-template-columns:minmax(0,1fr);}
+}
+@media (max-width:480px) {
+  #planes-eline .piloto-prueba button[type=submit] {width:100%;}
+}
