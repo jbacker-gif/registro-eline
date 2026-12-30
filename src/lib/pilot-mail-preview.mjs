@@ -1,7 +1,5 @@
-import { timingSafeEqual } from "node:crypto";
+import { createHmac, timingSafeEqual } from "node:crypto";
 
-const RECIPIENT = "eline@adsp.com.do";
-const SUBJECT = "[PRUEBA] Solicitud de piloto ELINE";
 const APPROVED = { nombre: "Docente de prueba", grados: ["5"], medio: "correo", contacto: "docente@example.com" };
 const LIMIT = 2048;
 const WINDOW = 15 * 60 * 1000;
@@ -9,14 +7,14 @@ const response = (status, body) => Response.json(body, { status, headers: { "Cac
 
 function settings(env, now) {
   const until = Date.parse(env.ELINE_PILOTO_TEST_UNTIL || "");
-  const from = env.ELINE_PILOTO_MAIL_FROM || "";
   const code = env.ELINE_PILOTO_TEST_CODE || "";
-  const key = env.ELINE_PILOTO_SENDGRID_KEY || "";
+  const key = env.ELINE_PILOTO_GAS_SECRET || "";
+  const endpoint = env.ELINE_PILOTO_GAS_URL || "";
   const origins = [env.VERCEL_URL, env.VERCEL_BRANCH_URL].filter(h => typeof h === "string" && /^[a-z0-9.-]+\.vercel\.app$/i.test(h)).map(h => "https://" + h);
   if (env.VERCEL_ENV !== "preview" || env.VERCEL_GIT_COMMIT_REF !== "review/adsp-eline-interes" ||
       env.ELINE_PILOTO_TEST_ENABLED !== "true" || !Number.isFinite(until) || until <= now || until - now > WINDOW ||
-      !/^[A-Za-z0-9_-]{32,128}$/.test(code) || !key || !/^[a-z0-9._+-]+@adsp\.com\.do$/i.test(from) || !origins.length) return null;
-  return { from, code, key, origins };
+      !/^[A-Za-z0-9_-]{32,128}$/.test(code) || !/^[a-zA-Z0-9_-]{64,128}$/.test(key) || !/^https:\/\/script\.google\.com\/macros\/s\/[a-zA-Z0-9_-]+\/exec$/.test(endpoint) || !origins.length) return null;
+  return { endpoint, code, key, origins };
 }
 
 async function readLimited(req) {
@@ -76,19 +74,30 @@ export function createPilotMailHandler({ env = process.env, send = fetch, now = 
       if (attempted) return response(429, { error: "Ya se hizo un intento en esta instancia. Revisa el buzón antes de repetir." });
       attempted = true;
       try {
-        const result = await send("https://api.sendgrid.com/v3/mail/send", {
+        const ts = String(now());
+        const sig = createHmac("sha256", cfg.key).update("eline-piloto-prueba:" + ts).digest("base64url");
+        const result = await send(cfg.endpoint, {
           method: "POST",
-          headers: { Authorization: "Bearer " + cfg.key, "Content-Type": "application/json" },
-          body: JSON.stringify({
-            personalizations: [{ to: [{ email: RECIPIENT }] }],
-            from: { email: cfg.from },
-            subject: SUBJECT,
-            content: [{ type: "text/plain", value: "Docente de prueba · 5.º de Primaria · docente@example.com" }],
-          }),
-          redirect: "error",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ ts, sig }),
+          redirect: "manual",
           signal: AbortSignal.timeout(10000),
         });
-        if (result.status !== 202) return response(502, { error: "El proveedor no confirmó el envío. No se ha registrado una inscripción; verifica el buzón antes de otro intento." });
+        // Google ContentService redirects the response (not the request body)
+        // to a one-time URL. Follow only the documented Google content host.
+        let receipt = result;
+        if (result.status === 302 || result.status === 303) {
+          let next;
+          try { next = new URL(result.headers.get("location") || ""); } catch { next = null; }
+          if (!next || next.protocol !== "https:" || next.hostname !== "script.googleusercontent.com" || next.username || next.password) {
+            return response(502, { error: "No se confirmó el envío. Verifica el buzón antes de repetir." });
+          }
+          receipt = await send(next.href, {
+            method: "GET", redirect: "error", signal: AbortSignal.timeout(10000),
+          });
+        }
+        const payload = receipt.ok ? await receipt.json() : null;
+        if (payload?.aceptado !== true) return response(502, { error: "Google no confirmó el envío. No se ha registrado una inscripción; verifica el buzón antes de otro intento." });
         return response(202, { aceptado: true, mensaje: "El servicio de correo aceptó el mensaje ficticio. Falta confirmar su llegada al buzón de ADSP. No se ha creado una cuenta ni reservado un cupo." });
       } catch {
         return response(502, { error: "No se pudo confirmar el envío. No se reintentará automáticamente; verifica el buzón." });
