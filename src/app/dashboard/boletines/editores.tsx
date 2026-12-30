@@ -76,11 +76,12 @@ export function Digitar({ fila, origen, datos, opciones, cerrar, actualizar, rec
 }
 
 export function Editor({ fila, origen, datos, opciones, periodo, sugerencia, preferencias, cerrar, actualizar, eliminado, validarGeneracion, validarGuardado }: Props & {
-  validarGeneracion: () => Promise<string | undefined>
+  validarGeneracion: () => Promise<string | { confirmado:string } | undefined>
   validarGuardado: () => Promise<void>
   eliminado: (id: string, periodo: Periodo) => void
   periodo: Periodo; sugerencia?: string; preferencias: { activa: boolean; saldo: number } | null; actualizar: (texto: Texto) => void
 }) {
+  const biblioteca = origen.demo && !!origen.ensayoBiblioteca && opciones.modo!=='traslado'
   const registro = datos.observaciones.find(o => o.estudiante_id === fila.id && o.periodo === periodo)
   const previo = registro?.observacion_final || registro?.observacion_ia || ''
   const notasCompletas = notasCompletasParaObservacion(fila.boletin.filasBoletin, periodo)
@@ -149,7 +150,7 @@ export function Editor({ fila, origen, datos, opciones, periodo, sugerencia, pre
   return <Dialogo titulo={'Observación de ' + periodo} contexto={etiqueta(fila.estudiante)} cerrar={cancelar} ocupado={guardando}>
     <div className="bn-linea">
       <span className="bn-tag">{plantilla ? 'Plantilla temporal' : sucio ? 'Cambios sin guardar' : aprobado ? 'Aprobada' : registro ? 'En revisión' : 'Sin redactar'}</span>
-      {!aprobado && ((!registro && !plantilla) || opciones.modo === 'traslado') && preferencias?.activa && <button className="bn-link" disabled={guardando || !preferencias.saldo || !notasCompletas} onClick={async () => {
+      {!aprobado && ((!registro && !plantilla) || opciones.modo === 'traslado') && preferencias?.activa && <button className="bn-link" disabled={guardando || (!biblioteca && !preferencias.saldo) || !notasCompletas} onClick={async () => {
         if (procesando.current || !notasCompletas) return
         if (texto && !window.confirm('¿Reemplazar el texto del editor por una plantilla de prueba?')) return
         procesando.current = true
@@ -157,6 +158,11 @@ export function Editor({ fila, origen, datos, opciones, periodo, sugerencia, pre
         setMensaje('')
         try {
           const sugerida = await validarGeneracion()
+          if(typeof sugerida==='object'){
+            setValor(sugerida.confirmado)
+            setMensaje('Borrador guardado en este navegador. Falta tu aprobación.')
+            return
+          }
           const borrador = sugerida ?? generarSugerenciaSimuladaIA(datos.usuario)
           setAcademica(sugerida !== undefined)
           setPlantilla(borrador)
@@ -164,7 +170,7 @@ export function Editor({ fila, origen, datos, opciones, periodo, sugerencia, pre
           setMensaje('')
         } catch (error) { setMensaje(error instanceof Error ? error.message : 'No se pudo generar la plantilla.') }
         finally { procesando.current = false; setGuardando(false) }
-      }}>Simular sugerencia · 1 crédito de prueba ({preferencias.saldo} disponibles)</button>}
+      }}>{biblioteca ? 'Generar borrador de prueba' : 'Simular sugerencia · 1 crédito de prueba ('+preferencias.saldo+' disponibles)'}</button>}
     </div>
     {!notasCompletas && <p className="bn-alerta">Completa las calificaciones de {periodo} antes de redactar, generar o aprobar la observación.</p>}
     {registro?.estado === 'sugerida' && <p>Revisa el borrador. Si el texto es correcto, puedes guardar la revisión o aprobarlo sin editarlo.</p>}

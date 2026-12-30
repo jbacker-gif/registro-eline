@@ -12,6 +12,7 @@ export default function EstrategiasGPT5() {
       <header className="rounded-2xl bg-slate-900 p-6 text-white sm:p-8">
         <p className="mb-2 text-sm font-semibold uppercase tracking-wider text-emerald-300">ADSP · ELINE-IA · Prueba aislada</p>
         <a className="mb-3 inline-block text-sm text-emerald-200 underline" href="/revision/boletines">Volver a la prueba de boletines</a>
+        <a className="mb-3 ml-3 inline-block text-sm text-emerald-200 underline" href="/revision/biblioteca-estrategias">Probar biblioteca pedagógica</a>
         <h1 className="text-2xl font-bold sm:text-3xl">Del análisis académico a la estrategia pedagógica</h1>
         <p className="mt-3 max-w-3xl text-slate-200">ELINE calcula fortalezas y necesidades. GPT-5 propone únicamente actividades futuras, y ELINE une ambos textos. Las observaciones describen las competencias en palabras comprensibles para padres y tutores, sin códigos C1, C2 o C3. Cada caso es ficticio y requiere revisión docente.</p>
         <div className="mt-5 grid grid-cols-2 gap-3 sm:grid-cols-3">

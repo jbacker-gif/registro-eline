@@ -228,19 +228,24 @@ export default function PanelBoletines({ origen, periodoInicial, anual, recupera
   }
 
   async function simular(vigentes: Datos, ids: string[], p: Periodo) {
-    comprobarCupoSimuladoIA(vigentes.usuario, ids.length)
+    const biblioteca = origen.demo && origen.ensayoBiblioteca
+    if (!biblioteca) comprobarCupoSimuladoIA(vigentes.usuario, ids.length)
     // El período anterior se consulta solo al simular. No se incorpora a la vista ni a la impresión.
     const previas = opciones.modo === 'periodo' && p !== 'P1' && origen.notasAnteriores
       ? await origen.notasAnteriores(vigentes, ids, p) : null
     const contexto = previas ? { ...vigentes, notas:new Map([...previas, ...vigentes.notas]) } : vigentes
-    const textos = await prepararBorradores(contexto, ids, p)
+    const resultado = biblioteca ? await biblioteca(contexto,ids,p) : {
+      textos:await prepararBorradores(contexto,ids,p), reutilizados:new Set<string>(), llamadas:0,
+    }
+    const { textos, reutilizados } = resultado
+    if (biblioteca && ids.length > reutilizados.size) comprobarCupoSimuladoIA(vigentes.usuario, ids.length - reutilizados.size)
     if (textos.size !== ids.length) throw new Error('Cambió la selección. Actualiza la lista antes de generar.')
     if (p === 'P4') for (const texto of textos.values()) {
       if (prepararObservacionesImpresas(vigentes.seccion.grado, { P4:texto }, true).sinEspacio.length) {
         throw new Error('El borrador no cabe en el reverso. Revisa la observación de P4 manualmente.')
       }
     }
-    return textos
+    return resultado
   }
 
   async function guardarBorradores(ids: string[]) {
@@ -252,8 +257,8 @@ export default function PanelBoletines({ origen, periodoInicial, anual, recupera
         notasCompletasParaObservacion(f.boletin.filasBoletin, periodoEditor)) &&
         !vigentes.observaciones.some(o => o.estudiante_id === id && o.periodo === periodoEditor))
       setDatos(vigentes)
-      if (!elegibles.length) return { guardadas:[], sinConfirmar:[], descontadas:0 }
-      const textos = await simular(vigentes, elegibles, periodoEditor)
+      if (!elegibles.length) return { guardadas:[] as string[], sinConfirmar:[] as string[], descontadas:0 }
+      const { textos, reutilizados, llamadas } = await simular(vigentes, elegibles, periodoEditor)
       let descontadas = 0
       const resultado = await guardarLoteObservaciones(elegibles, id =>
         origen.guardarTexto(vigentes, { estudiante_id:id, periodo:periodoEditor, observacion_final:null,
@@ -261,9 +266,14 @@ export default function PanelBoletines({ origen, periodoInicial, anual, recupera
         guardada => {
           actualizarTextos([guardada])
           // El saldo de prueba no es transaccional con Supabase. Primero se confirma el texto.
+          if (reutilizados.has(guardada.estudiante_id)) return
           try { descontarGuardadasSimuladasIA(vigentes.usuario,1); descontadas++ } catch { /* No se pierde ni se borra el borrador. */ }
         })
-      return { guardadas:resultado.guardadas.map(o => o.estudiante_id), sinConfirmar:resultado.sinConfirmar, descontadas }
+      return { guardadas:resultado.guardadas.map(o => o.estudiante_id), sinConfirmar:resultado.sinConfirmar, descontadas,
+        biblioteca:origen.demo && origen.ensayoBiblioteca ? {
+          reutilizadas:resultado.guardadas.filter(o=>reutilizados.has(o.estudiante_id)).length,
+          solicitadas:elegibles.length-reutilizados.size, llamadas,
+        } : undefined }
     }
     // Serializa lotes de la misma cuenta en las pestañas que comparten el saldo simulado.
     return typeof navigator !== 'undefined' && navigator.locks
@@ -542,7 +552,7 @@ export default function PanelBoletines({ origen, periodoInicial, anual, recupera
               {lotesHabilitados ? <GeneracionMasivaIA key={modo + periodoEditor} alumnos={filas.map(f => ({
                 id:f.id, nombre:etiqueta(f.estudiante), notasCompletas:elegibles.has(f.id),
               }))}
-                demo={origen.demo} userId={datos.usuario} periodo={periodoEditor} guardados={guardados} preferencias={preferencias}
+                biblioteca={origen.demo && !!origen.ensayoBiblioteca} demo={origen.demo} userId={datos.usuario} periodo={periodoEditor} guardados={guardados} preferencias={preferencias}
                 guardarBorradores={guardarBorradores} deshabilitado={ocupado} onBusy={setLoteActivo}
                 consultarElegibilidad={ids => verificarGeneracion(ids, periodoEditor)}
                 onResultado={(ids,aviso) => {
@@ -573,7 +583,14 @@ export default function PanelBoletines({ origen, periodoInicial, anual, recupera
               }
               if (parcial || !lotesHabilitados) return
               const id = edicion.fila.id
-              const textos = await simular(estado.vigentes, [id], p)
+              if (origen.demo && origen.ensayoBiblioteca) {
+                const r=await guardarBorradores([id])
+                if(!r.guardadas.includes(id)) throw new Error('No se confirmó el borrador. Actualiza antes de reintentar.')
+                const guardado=(await cargarVigente()).observaciones.find(o=>o.estudiante_id===id && o.periodo===p)
+                if(!guardado?.observacion_ia || guardado.estado!=='sugerida') throw new Error('Actualiza para revisar el borrador guardado.')
+                return { confirmado:guardado.observacion_ia }
+              }
+              const { textos } = await simular(estado.vigentes, [id], p)
               return textos.get(id)!
             }}
             validarGuardado={async () => {

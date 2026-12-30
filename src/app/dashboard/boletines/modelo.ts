@@ -279,6 +279,10 @@ export type Opciones = {
   incluir: Periodo[]
 }
 export type Origen = {
+  // Inyectado únicamente por el ensayo ficticio de Boletines.
+  ensayoBiblioteca?: (datos: Datos, ids: string[], periodo: Periodo) => Promise<{
+    textos: Map<string,string>; reutilizados: Set<string>; llamadas: number
+  }>
   demo: boolean
   cargar: (opciones: Opciones) => Promise<Datos>
   notasAnteriores?: (datos: Datos, ids: string[], periodo: Periodo) => Promise<Datos['notas']>
