@@ -3,7 +3,8 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { anoEscolarCerrado } from '../../../lib/ano-escolar'
 import { admiteInformeAvance, paramsDeAvance, paramsDeInformes } from '../../../lib/contexto-informes'
-import { consultarIA, descontarGuardadasSimuladasIA, prepararSugerenciaSimuladaIA, suscribirIA } from '../../../lib/eline-ia-simulacion'
+import { consultarIA, descontarGuardadasSimuladasIA, comprobarCupoSimuladoIA, suscribirIA } from '../../../lib/eline-ia-simulacion'
+import { prepararBorradores } from './evaluacion-academica'
 import { guardarLoteObservaciones } from '../../../lib/observaciones-lote'
 import type { ModoBoletin } from '../../../lib/modos-boletin'
 import { formatoPeriodoValido, mismaSeleccion, notasCompletasParaObservacion } from '../../../lib/revision-boletines'
@@ -226,6 +227,22 @@ export default function PanelBoletines({ origen, periodoInicial, anual, recupera
     setDatos(prev => prev && ({ ...prev, informes: [...prev.informes.filter(i => !informes.some(t => t.id === i.id)), ...informes] }))
   }
 
+  async function simular(vigentes: Datos, ids: string[], p: Periodo) {
+    comprobarCupoSimuladoIA(vigentes.usuario, ids.length)
+    // El período anterior se consulta solo al simular. No se incorpora a la vista ni a la impresión.
+    const previas = opciones.modo === 'periodo' && p !== 'P1' && origen.notasAnteriores
+      ? await origen.notasAnteriores(vigentes, ids, p) : null
+    const contexto = previas ? { ...vigentes, notas:new Map([...previas, ...vigentes.notas]) } : vigentes
+    const textos = await prepararBorradores(contexto, ids, p)
+    if (textos.size !== ids.length) throw new Error('Cambió la selección. Actualiza la lista antes de generar.')
+    if (p === 'P4') for (const texto of textos.values()) {
+      if (prepararObservacionesImpresas(vigentes.seccion.grado, { P4:texto }, true).sinEspacio.length) {
+        throw new Error('El borrador no cabe en el reverso. Revisa la observación de P4 manualmente.')
+      }
+    }
+    return textos
+  }
+
   async function guardarBorradores(ids: string[]) {
     if (!lotesHabilitados) throw new Error('El guardado por lote aún no está habilitado en esta sección.')
     const preparar = async () => {
@@ -236,11 +253,11 @@ export default function PanelBoletines({ origen, periodoInicial, anual, recupera
         !vigentes.observaciones.some(o => o.estudiante_id === id && o.periodo === periodoEditor))
       setDatos(vigentes)
       if (!elegibles.length) return { guardadas:[], sinConfirmar:[], descontadas:0 }
-      const texto = prepararSugerenciaSimuladaIA(vigentes.usuario, elegibles.length)
+      const textos = await simular(vigentes, elegibles, periodoEditor)
       let descontadas = 0
       const resultado = await guardarLoteObservaciones(elegibles, id =>
         origen.guardarTexto(vigentes, { estudiante_id:id, periodo:periodoEditor, observacion_final:null,
-          observacion_ia:texto, estado:'sugerida', actualizado_en:null }),
+          observacion_ia:textos.get(id)!, estado:'sugerida', actualizado_en:null }),
         guardada => {
           actualizarTextos([guardada])
           // El saldo de prueba no es transaccional con Supabase. Primero se confirma el texto.
@@ -385,7 +402,7 @@ export default function PanelBoletines({ origen, periodoInicial, anual, recupera
       }
     }
     if (refrescar) setDatos(vigentes)
-    return { incompletos, existentes }
+    return { incompletos, existentes, vigentes }
   }
   async function comprobar(lote: Lote, imprimir: boolean) {
     if (bloqueado) return
@@ -554,6 +571,10 @@ export default function PanelBoletines({ origen, periodoInicial, anual, recupera
               if (estado.existentes.length && !datos.observaciones.some(o => o.estudiante_id === edicion.fila.id && o.periodo === p)) {
                 throw new Error('Ya hay una observación guardada. Actualiza Boletines.')
               }
+              if (parcial || !lotesHabilitados) return
+              const id = edicion.fila.id
+              const textos = await simular(estado.vigentes, [id], p)
+              return textos.get(id)!
             }}
             validarGuardado={async () => {
               const p = edicion.periodo!
