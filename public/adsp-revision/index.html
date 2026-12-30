@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#ffffff">
   <meta name="robots" content="noindex,nofollow">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; font-src 'self'; script-src 'self'; frame-src 'self'; form-action https://wa.me; base-uri 'none'; object-src 'none'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; connect-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; font-src 'self'; script-src 'self'; frame-src 'self'; form-action https://wa.me; base-uri 'none'; object-src 'none'">
   <meta name="description" content="Impresión, empastado, encuadernación y asesoría académica en Ciudad Universitaria, Santo Domingo. Conoce el registro escolar ELINE de AD Soluciones Profesionales.">
   <title>AD Soluciones Profesionales | Impresión y servicios académicos</title>
   <link rel="icon" href="/adsp-revision/assets/ad.svg" type="image/svg+xml">
@@ -303,9 +303,10 @@
                     <label id="interes-contacto-etiqueta" for="interes-contacto">Contacto</label>
                     <input id="interes-contacto" disabled maxlength="150" autocomplete="off">
                   </div>
+                  <div id="interes-codigo-grupo" hidden><label for="interes-codigo">Código de prueba privada</label><input id="interes-codigo" type="password" maxlength="128" autocomplete="off" disabled></div>
                   <p id="interes-privacidad" class="piloto-prueba-nota">Cuando abra la inscripción, ADSP usará tu contacto solo para el piloto. No incluyas datos de estudiantes. Completar la solicitud no abre una cuenta ni reserva un cupo.</p>
                   <p id="interes-error" role="alert"></p>
-                  <button class="btn btn-blue" type="submit">Simular registro de interés</button>
+                  <button id="interes-enviar" class="btn btn-blue" type="submit">Simular registro de interés</button>
                 </fieldset>
               </form>
               <p id="interes-recibo" role="status" tabindex="-1"></p>
