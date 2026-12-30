@@ -13,7 +13,7 @@ export default function EstrategiasGPT5() {
         <p className="mb-2 text-sm font-semibold uppercase tracking-wider text-emerald-300">ADSP · ELINE-IA · Prueba aislada</p>
         <a className="mb-3 inline-block text-sm text-emerald-200 underline" href="/revision/boletines">Volver a la prueba de boletines</a>
         <h1 className="text-2xl font-bold sm:text-3xl">Del análisis académico a la estrategia pedagógica</h1>
-        <p className="mt-3 max-w-3xl text-slate-200">ELINE calcula fortalezas y necesidades. GPT-5 propone únicamente actividades futuras, y ELINE une ambos textos. Cada caso es ficticio y requiere revisión docente.</p>
+        <p className="mt-3 max-w-3xl text-slate-200">ELINE calcula fortalezas y necesidades. GPT-5 propone únicamente actividades futuras, y ELINE une ambos textos. Las observaciones describen las competencias en palabras comprensibles para padres y tutores, sin códigos C1, C2 o C3. Cada caso es ficticio y requiere revisión docente.</p>
         <div className="mt-5 grid grid-cols-2 gap-3 sm:grid-cols-3">
           {[['18/18','Pasaron el filtro de formato'],['6','Grados de primaria'],['0','Datos personales enviados']].map(([valor,etiqueta])=><div key={etiqueta} className="rounded-xl bg-slate-800 p-4"><div className="text-2xl font-bold text-emerald-300">{valor}</div><div className="text-sm text-slate-200">{etiqueta}</div></div>)}
         </div>

@@ -10,7 +10,7 @@ const { crearEjemplo } = await import('../src/app/revision/boletines/ejemplo.ts'
 const { construir, competencias, periodos } = await import('../src/app/dashboard/boletines/modelo.ts')
 const { claveNota } = await import('../src/lib/notas-seguras.ts')
 const { formatoPeriodoValido } = await import('../src/lib/revision-boletines.ts')
-const { dimensiones, nivel, evaluar, redactar, prepararBorradores } =
+const { dimensiones, competenciasParaFamilias, nivel, evaluar, redactar, prepararBorradores } =
   await import('../src/app/dashboard/boletines/evaluacion-academica.ts')
 
 function entrada(grado='5to', periodo='P2') {
@@ -84,7 +84,7 @@ test('empates estables, todos favorables, catálogo inválido y estados excluido
   const a = entrada()
   const r = evaluar(a)
   assert.equal(r.objetivo,'consolidar')
-  assert.doesNotMatch(r.resumen,/reforzar|dificultad|esfuerzo|conducta/)
+  assert.doesNotMatch(r.resumen,/reforzar|dificultad|esfuerzo|conducta|\bC[123]\b/)
   a.filas.reverse()
   assert.deepEqual(evaluar(a),r)
   assert.equal(evaluar({...a,retirado:true}).estado,'retirado')
@@ -121,7 +121,7 @@ test('40 estudiantes · 32 elegibles, 4 incompletos, 3 textos y 1 retiro. Sin id
   })
   assert.deepEqual(d,originales)
   assert.deepEqual([...textos.keys()].sort(),ids.slice(0,32).sort())
-  assert.match(textos.get('local-0'),/reforzar Lengua Española \(C1\)/)
+  assert.match(textos.get('local-0'),/En Lengua Española, conviene reforzar la comunicación/)
   assert.match(textos.get('local-0'),/exposición breve/)
   assert.match(textos.get('local-1'),/consolidar/)
   assert.ok([...textos.values()].every(formatoPeriodoValido))
@@ -165,4 +165,26 @@ test('la lectura comparativa limita sección, año, materia, período y estudian
   })
   assert.deepEqual(filtros,{seccion_id:'A',user_id:'doc',ano_escolar:'2026-2027',
     estudiante_id:['a','b'], periodo:'P1', asignatura_id:['mat'], competencia:['C1','C2','C3']})
+})
+
+test('lenguaje para familias: sin códigos C1/C2/C3, fortalezas y necesidades de todos los grupos', async () => {
+  for(const grado of ['1ro','2do','3ro','4to','5to','6to'])for(const periodo of periodos)
+    for(const fuerte of competencias)for(const debil of competencias){
+      const caso=entrada(grado,periodo)
+      const [lengua,mat]=caso.filas
+      lengua.notas[fuerte][periodo]=95
+      mat.notas[debil][periodo]=45
+      const r=evaluar(caso)
+      assert.equal(r.estado,'elegible')
+      assert.equal(r.fortaleza.competencia,fuerte)
+      assert.equal(r.prioridad.competencia,debil)
+      assert.ok(r.resumen.includes(competenciasParaFamilias[fuerte]))
+      assert.ok(r.resumen.includes(competenciasParaFamilias[debil]))
+      assert.doesNotMatch(r.resumen,/\bC[123]\b/)
+      const texto=(await redactar(new Map([['alumno',r]]))).get('alumno')
+      assert.ok(formatoPeriodoValido(texto))
+      assert.doesNotMatch(texto,/\bC[123]\b/)
+      if(periodo==='P1')assert.doesNotMatch(texto,/período anterior/)
+      else assert.match(texto,/nota sin recuperación bajó frente al período anterior/)
+    }
 })

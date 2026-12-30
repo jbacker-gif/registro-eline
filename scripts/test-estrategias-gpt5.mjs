@@ -3,18 +3,20 @@ import assert from 'node:assert/strict'
 import { registerHooks } from 'node:module'
 registerHooks({resolve(s,ctx,next){if(ctx.parentURL?.endsWith('.ts')&&/^(?:\.{1,2}\/)+[a-z/-]+$/i.test(s))return next(s+'.ts',ctx);return next(s,ctx)}})
 const { prepararSolicitudGPT5,validarEstrategiasGPT5 }=await import('../src/app/dashboard/boletines/estrategias-gpt5.ts')
-const casos=new Map([['alumno-secreto',{grado:'5to',periodo:'P2',prioridad:{area:'Matemática',competencia:'C2',ordinaria:62},objetivo:'practicar',resumen:'P2. Conviene reforzar Matemática (C2).'}]])
+const casos=new Map([['alumno-secreto',{grado:'5to',periodo:'P2',prioridad:{area:'Matemática',competencia:'C2',ordinaria:62},objetivo:'practicar',resumen:'P2. En Matemática, conviene reforzar el pensamiento lógico, creativo y crítico, la resolución de problemas, la ciencia y la tecnología.'}]])
 const preparado=prepararSolicitudGPT5(casos)
 const [sol]=preparado.solicitudes
 const valido={estrategias:[{id:sol.id,actividad:'Resolver problemas de reparto con material concreto y explicar el procedimiento.'}]}
 test('solo sale un foco y un ID opaco',()=>{
   assert.deepEqual(Object.keys(sol).sort(),['area','competencia','dimension','grado','id','objetivo'])
-  assert.doesNotMatch(JSON.stringify(sol),/alumno-secreto|P2|62|resumen|ordinaria/)
+  const {id,...foco}=sol
+  assert.match(id,/^[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/i)
+  assert.doesNotMatch(JSON.stringify(foco),/alumno-secreto|P2|62|resumen|ordinaria/)
   assert.ok(Object.isFrozen(sol))
 })
 test('ensambla exclusivamente el texto académico local y una sugerencia',()=>{
   assert.equal(validarEstrategiasGPT5(valido,preparado.locales).get('alumno-secreto').texto,
-    'P2. Conviene reforzar Matemática (C2). Se recomienda resolver problemas de reparto con material concreto y explicar el procedimiento.')
+    'P2. En Matemática, conviene reforzar el pensamiento lógico, creativo y crítico, la resolución de problemas, la ciencia y la tecnología. Se recomienda resolver problemas de reparto con material concreto y explicar el procedimiento.')
 })
 test('rechaza faltantes, desconocidos, falsos hechos, campos añadidos y largo excesivo',()=>{
   for(const r of [null,[],{}, {...valido,extra:true},{estrategias:[]},{estrategias:[{...valido.estrategias[0],id:'desconocido'}]},

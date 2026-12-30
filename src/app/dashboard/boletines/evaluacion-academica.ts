@@ -10,6 +10,14 @@ export const dimensiones = {
   C3: 'Ética y Ciudadana; Desarrollo Personal y Espiritual; Ambiental y de la Salud',
 } as const
 
+// El código C1/C2/C3 identifica el grupo de evaluación internamente, no es un
+// término para las familias. Describimos el grupo sin afirmar logros específicos.
+export const competenciasParaFamilias = {
+  C1: 'la comunicación',
+  C2: 'el pensamiento lógico, creativo y crítico, la resolución de problemas, la ciencia y la tecnología',
+  C3: 'la ética y ciudadanía, el desarrollo personal y espiritual, el cuidado del ambiente y la salud',
+} as const
+
 export type EntradaAcademica = {
   grado: GradoBoletin
   periodo: Periodo
@@ -104,15 +112,18 @@ export function evaluar(entrada: EntradaAcademica): Resultado {
   const duda = lecturas.find(l => !l.nivel)
   const prioridad = necesidad ?? duda ?? fortaleza
   const objetivo = necesidad ? 'practicar' : duda ? 'revisar' : 'consolidar'
-  const describir = (l: Lectura) => l.area + ' (' + l.competencia + ')' +
-    (l.recuperacion !== null ? ', según recuperación' : '')
+  const explicar = (l: Lectura, accion: string) =>
+    'En ' + l.area + ', ' + accion + competenciasParaFamilias[l.competencia] +
+    (l.recuperacion !== null ? ', según la recuperación' : '') + '.'
   const frases = [periodo + '.']
-  if (fortaleza) frases.push('Fortaleza en ' + describir(fortaleza) + '.')
-  if (necesidad) frases.push('Conviene reforzar ' + describir(necesidad) + '.')
-  else if (duda) frases.push('Revisar la valoración de ' + describir(duda) + '.')
+  if (fortaleza) frases.push(explicar(fortaleza, 'se observa fortaleza en '))
+  if (necesidad) frases.push(explicar(necesidad, 'conviene reforzar '))
+  else if (duda) frases.push(explicar(duda, 'conviene revisar la valoración de '))
   if (prioridad.tendencia) {
-    frases.push('En ' + prioridad.area + ' (' + prioridad.competencia + '), la nota ordinaria ' +
-      prioridad.tendencia + ' respecto a ' + anterior + '.')
+    // La última competencia mencionada es siempre la prioridad; la tendencia se
+    // refiere solo a la calificación ordinaria comparable, no al comportamiento.
+    frases.push('En esta competencia, la nota sin recuperación ' +
+      prioridad.tendencia + ' frente al período anterior.')
   }
   return { estado:'elegible', grado, periodo, lecturas, fortaleza, prioridad, objetivo, resumen:frases.join(' ') }
 }
