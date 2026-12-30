@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { claveNota, valorNota } from '../../../lib/notas-seguras'
 import { formatoPeriodoValido, notasCompletasParaObservacion, type Falta } from '../../../lib/revision-boletines'
 import { requierePersonalizar } from '../../../lib/observaciones-lote'
-import { generarSugerenciaSimuladaIA } from '../../../lib/eline-ia-simulacion'
+import { comprobarCupoSimuladoIA, descontarGuardadasSimuladasIA, generarSugerenciaSimuladaIA } from '../../../lib/eline-ia-simulacion'
 import { esEstudianteRetirado, etiqueta, type Datos, type Opciones, type Origen, type Periodo, type RegistroPortada, type Texto } from './modelo'
 import type { Fila } from './revision'
 import { HistoricoPortada } from './pasos'
@@ -76,7 +76,7 @@ export function Digitar({ fila, origen, datos, opciones, cerrar, actualizar, rec
 }
 
 export function Editor({ fila, origen, datos, opciones, periodo, sugerencia, preferencias, cerrar, actualizar, eliminado, validarGeneracion, validarGuardado }: Props & {
-  validarGeneracion: () => Promise<void>
+  validarGeneracion: () => Promise<string | undefined>
   validarGuardado: () => Promise<void>
   eliminado: (id: string, periodo: Periodo) => void
   periodo: Periodo; sugerencia?: string; preferencias: { activa: boolean; saldo: number } | null; actualizar: (texto: Texto) => void
@@ -85,6 +85,7 @@ export function Editor({ fila, origen, datos, opciones, periodo, sugerencia, pre
   const previo = registro?.observacion_final || registro?.observacion_ia || ''
   const notasCompletas = notasCompletasParaObservacion(fila.boletin.filasBoletin, periodo)
   const [plantilla, setPlantilla] = useState(registro || !notasCompletas ? '' : sugerencia || '')
+  const [academica, setAcademica] = useState(false)
   const [valor, setValor] = useState(previo || plantilla)
   const [guardando, setGuardando] = useState(false)
   const [mensaje, setMensaje] = useState('')
@@ -96,8 +97,8 @@ export function Editor({ fila, origen, datos, opciones, periodo, sugerencia, pre
   const cabe = !texto || (anual
     ? !prepararObservacionesImpresas(datos.seccion.grado, { [periodo]: texto }, true).sinEspacio.length
     : formatoPeriodoValido(texto))
-  const sinAdaptar = requierePersonalizar(texto, plantilla)
-  const invalido = guardando || !notasCompletas || !texto || !!sinAdaptar
+  const sinAdaptar = !academica && requierePersonalizar(texto, plantilla)
+  const invalido = guardando || !notasCompletas || !texto || !!sinAdaptar || (academica && !cabe)
   useAviso(sucio || guardando)
   const cancelar = () => {
     if (!guardando && (!sucio || window.confirm('¿Descartar los cambios sin guardar y volver a la lista?'))) cerrar()
@@ -110,10 +111,15 @@ export function Editor({ fila, origen, datos, opciones, periodo, sugerencia, pre
     setMensaje('')
     try {
       await validarGuardado()
+      const simulada = academica
+      if (simulada) comprobarCupoSimuladoIA(datos.usuario, 1)
       const resultado = await origen.guardarTexto(datos, {
         estudiante_id: fila.id, periodo, observacion_final: texto, estado: aprobar ? 'aprobada' : 'revisada',
         actualizado_en: registro?.actualizado_en ?? null,
       })
+      if (simulada) {
+        try { descontarGuardadasSimuladasIA(datos.usuario, 1) } catch { /* El guardado ya se confirmó. */ }
+      }
       actualizar(resultado)
     } catch (error) {
       setMensaje(error instanceof Error ? error.message : 'No se pudo confirmar el guardado.')
@@ -150,8 +156,9 @@ export function Editor({ fila, origen, datos, opciones, periodo, sugerencia, pre
         setGuardando(true)
         setMensaje('')
         try {
-          await validarGeneracion()
-          const borrador = generarSugerenciaSimuladaIA(datos.usuario)
+          const sugerida = await validarGeneracion()
+          const borrador = sugerida ?? generarSugerenciaSimuladaIA(datos.usuario)
+          setAcademica(sugerida !== undefined)
           setPlantilla(borrador)
           setValor(borrador)
           setMensaje('')
@@ -161,7 +168,7 @@ export function Editor({ fila, origen, datos, opciones, periodo, sugerencia, pre
     </div>
     {!notasCompletas && <p className="bn-alerta">Completa las calificaciones de {periodo} antes de redactar, generar o aprobar la observación.</p>}
     {registro?.estado === 'sugerida' && <p>Revisa el borrador. Si el texto es correcto, puedes guardar la revisión o aprobarlo sin editarlo.</p>}
-    {!!plantilla && <p>La sugerencia temporal es genérica. Adáptala antes de guardarla o aprobarla.</p>}
+    {!!plantilla && <p>{academica ? "Revisa la sugerencia. Puedes guardarla o aprobarla sin editar si estás de acuerdo." : "Revisa y adapta la sugerencia temporal antes de guardarla o aprobarla."}</p>}
     <label>Observación del docente
       <textarea disabled={guardando || !notasCompletas} rows={6} value={valor} placeholder="Escribe la observación de este período." onChange={e => setValor(e.target.value)} />
     </label>

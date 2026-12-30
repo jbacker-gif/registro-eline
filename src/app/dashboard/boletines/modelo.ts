@@ -281,6 +281,7 @@ export type Opciones = {
 export type Origen = {
   demo: boolean
   cargar: (opciones: Opciones) => Promise<Datos>
+  notasAnteriores?: (datos: Datos, ids: string[], periodo: Periodo) => Promise<Datos['notas']>
   guardarTexto: (datos: Datos, texto: Texto) => Promise<Texto>
   verificarCierre?: (seccion: Datos['seccion']) => Promise<void>
   guardarPortada: (datos: Datos, revision: RevisionPortada) => Promise<RegistroPortada>

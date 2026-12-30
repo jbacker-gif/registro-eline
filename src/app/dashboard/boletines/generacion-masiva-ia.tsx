@@ -2,6 +2,7 @@
 
 import { useRef, useState } from 'react'
 import Link from 'next/link'
+import { dimensiones } from './evaluacion-academica'
 import { simularRecargaIA } from '../../../lib/eline-ia-simulacion'
 import { separarLoteObservaciones } from '../../../lib/revision-boletines'
 import type { PeriodoBoletin } from '../../../lib/modos-boletin'
@@ -63,7 +64,15 @@ export default function GeneracionMasivaIA({ alumnos, demo, guardados, guardarBo
 
   return <section className="mt-4 rounded-xl border border-teal-100 bg-teal-50 p-4 text-sm text-teal-950" aria-labelledby="lote-ia-titulo">
     <h2 id="lote-ia-titulo" className="font-bold">Observaciones por lote · {periodo}</h2>
-    <p className="mt-1">Simulación: crea plantillas genéricas sin analizar notas ni usar IA real. Las sugerencias se guardan como borradores; puedes volver para revisarlas, editarlas y aprobar las seleccionadas.</p>
+    <details className="my-2 text-sm">
+      <summary className="cursor-pointer py-2 font-semibold">Cómo se elige la recomendación</summary>
+      <p>La simulación usa una fortaleza y una prioridad de práctica como máximo. Si los resultados son favorables, propone consolidarlos. Solo compara notas ordinarias de la misma materia y competencia en períodos consecutivos.</p>
+      <ul className="my-2 space-y-1">
+        {Object.entries(dimensiones).map(([c, nombre]) => <li key={c}><strong>{c}</strong> · {nombre}</li>)}
+      </ul>
+      <p>Los códigos P1 a P4 indican períodos. Personaliza cada borrador antes de aprobarlo.</p>
+    </details>
+    <p className="mt-1">La simulación analiza las calificaciones en este navegador sin usar IA externa. Las sugerencias quedan como borradores para que puedas revisarlas, editarlas y aprobar las seleccionadas.</p>
     {!demo && <Link href="/dashboard/configuracion-ia" className="mt-2 inline-flex min-h-11 items-center font-semibold underline underline-offset-4">Preferencias y créditos de prueba</Link>}
     {preferencias && <p className="font-semibold">Saldo de prueba: {saldo}.</p>}
     {demo && userId && preferencias?.activa && (sinSaldo || !saldo) && <button type="button" className="bn-link" disabled={bloqueado} onClick={() => {

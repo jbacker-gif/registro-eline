@@ -65,6 +65,20 @@ export function origenDocente(id: string): Origen {
   return {
     demo: false,
     verificarCierre,
+    async notasAnteriores(datos, ids, periodo) {
+      const anterior = periodos[periodos.indexOf(periodo) - 1]
+      if (!anterior || !ids.length) return new Map()
+      const { seccion, usuario } = datos
+      if (await usuarioActual() !== usuario || ids.some(alumno => !datos.estudiantes.some(e =>
+        e.id === alumno && e.seccion_id === seccion.id && !esEstudianteRetirado(e)))) {
+        throw new Error('Cambió la selección. Actualiza la sección antes de comparar.')
+      }
+      const catalogo = asignaturasDeSeccion(datos.asignaturas, seccion)
+      const notas = await leerNotasSeguras(supabase, seccion.id, usuario, seccion.ano_escolar, {
+        periodo: anterior, compararOrdinariasDe: ids, asignaturas: catalogo.flatMap(m => m.ids),
+      })
+      return canonizarNotasParaInforme(catalogo, notas)
+    },
     async cargar(opciones) {
       const usuario = await usuarioActual()
       const seccionId = id || localStorage.getItem('ultimaSeccionActiva')
