@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#ffffff">
   <meta name="robots" content="noindex,nofollow">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; font-src 'self'; script-src 'self'; frame-src 'self'; form-action https://wa.me; base-uri 'none'; object-src 'none'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; connect-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; font-src 'self'; script-src 'self'; frame-src 'self'; form-action https://wa.me; base-uri 'none'; object-src 'none'">
   <meta name="description" content="Impresión, empastado, encuadernación y asesoría académica en Ciudad Universitaria, Santo Domingo. Conoce el registro escolar ELINE de AD Soluciones Profesionales.">
   <title>AD Soluciones Profesionales | Impresión y servicios académicos</title>
   <link rel="icon" href="/adsp-revision/assets/ad.svg" type="image/svg+xml">
@@ -13,6 +13,9 @@
   <link rel="preload" href="/adsp-revision/assets/plus-jakarta-sans.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="/adsp-revision/estilos.css">
   <script defer src="/adsp-revision/interacciones.js"></script>
+  <meta name="robots" content="noindex, nofollow">
+  <link rel="stylesheet" href="/adsp-revision/piloto-interes.css">
+  <script defer src="/adsp-revision/piloto-interes.js"></script>
 </head>
 <body>
   <svg xmlns="http://www.w3.org/2000/svg" width="0" height="0" style="position:absolute" aria-hidden="true"><defs><symbol viewBox="0 0 24 24" id="ic-chevron-down"><path d="m6 9 6 6 6-6" /></symbol><symbol viewBox="0 0 24 24" id="ic-printer"><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2" />
@@ -242,6 +245,7 @@
             <p class="body">Pasa lista, registra calificaciones y prepara boletines desde un solo panel. Puedes importar tus notas desde Excel y revisar las observaciones de cada período antes de imprimir.</p>
             <div class="actions">
               <button type="button" class="btn btn-gold" data-pilot><svg class="icon i-circle-play" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="#ic-circle-play"></use></svg> Explorar el piloto</button>
+              <a class="btn btn-line" href="#interes-piloto">Mostrar interés en el piloto</a>
               <a class="btn btn-line" href="#planes-eline">Ver planes <svg class="icon i-arrow-down" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="#ic-arrow-down"></use></svg></a>
             </div>
           </div>
@@ -258,6 +262,7 @@
               <span class="plan-label live">Inscripciones cerradas</span>
               <h4>Piloto de primaria</h4>
               <p>Prueba el recorrido desde la asistencia diaria hasta el boletín con una sección ficticia.</p>
+              <a class="text-link" href="#interes-piloto">Ver el formulario de interés</a>
               <button class="text-link" type="button" data-pilot>Probar la demo <svg class="icon i-arrow-right" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="#ic-arrow-right"></use></svg></button>
             </article>
             <article>
@@ -273,7 +278,54 @@
               <a class="text-link" href="https://wa.me/18496297248?text=Hola%2C%20ADSP.%20Me%20interesa%20conocer%20ELINE%20para%20un%20centro%20educativo." target="_blank" rel="noopener noreferrer">Consultar con ADSP <svg class="icon i-arrow-up-right" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="#ic-arrow-up-right"></use></svg></a>
             </article>
           </div>
+          <section class="piloto-prueba" id="interes-piloto" aria-labelledby="interes-piloto-titulo">
+            <article class="piloto-prueba-tarjeta">
+              <p class="kicker">Lo que aprendimos del ensayo</p>
+              <h4>Pasar lista desde el celular</h4>
+              <p>Una docente de primaria destacó que tomar asistencia desde el celular y consultar los totales semanales y mensuales le ayudaría a mantener al día su registro en papel. También señaló que podría registrar las notas al cierre del período y dejar que ELINE calcule los promedios.</p>
+              <p class="piloto-prueba-nota">Resumen anónimo de otro ensayo privado con una docente de primaria. No es una cita textual.</p>
+            </article>
+            <article class="piloto-prueba-tarjeta">
+              <p class="kicker">Piloto ELINE · Primaria</p>
+              <h4 id="interes-piloto-titulo">Formulario de interés</h4>
+              <p id="interes-aviso"><strong>Simulación:</strong> las inscripciones siguen cerradas. Usa solo datos ficticios. Esta prueba no guarda ni envía información.</p>
+              <form id="interes-form" aria-describedby="interes-aviso interes-privacidad">
+                <fieldset disabled id="interes-campos">
+                  <label for="interes-nombre">Nombre</label>
+                  <input id="interes-nombre" type="text" required maxlength="100" autocomplete="off" placeholder="Ej. Docente de Prueba">
+                  <fieldset id="interes-grados">
+                    <legend>Grado(s) de primaria (marca al menos uno)</legend>
+                    <div class="piloto-grados"><label><input type="checkbox" value="1"> 1.º</label><label><input type="checkbox" value="2"> 2.º</label><label><input type="checkbox" value="3"> 3.º</label><label><input type="checkbox" value="4"> 4.º</label><label><input type="checkbox" value="5"> 5.º</label><label><input type="checkbox" value="6"> 6.º</label></div>
+                  </fieldset>
+                  <label for="interes-medio">Medio de contacto</label>
+                  <select id="interes-medio" required><option value="">Selecciona uno</option><option value="wa">WhatsApp</option><option value="correo">Correo electrónico</option></select>
+                  <div id="interes-contacto-grupo" hidden>
+                    <label id="interes-contacto-etiqueta" for="interes-contacto">Contacto</label>
+                    <input id="interes-contacto" disabled maxlength="150" autocomplete="off">
+                  </div>
+                  <div id="interes-codigo-grupo" hidden><label for="interes-codigo">Código de prueba privada</label><input id="interes-codigo" type="password" maxlength="128" autocomplete="off" disabled></div>
+                  <p id="interes-privacidad" class="piloto-prueba-nota">Cuando abra la inscripción, ADSP usará tu contacto solo para el piloto. No incluyas datos de estudiantes. Completar la solicitud no abre una cuenta ni reserva un cupo.</p>
+                  <p id="interes-error" role="alert"></p>
+                  <button id="interes-enviar" class="btn btn-blue" type="submit">Simular registro de interés</button>
+                </fieldset>
+              </form>
+              <p id="interes-recibo" role="status" tabindex="-1"></p>
+              <noscript>Activa JavaScript para usar esta demostración. El formulario está deshabilitado.</noscript>
+            </article>
+          </section>
         </div>
+      </div>
+    </section>
+    <section id="testimonios-eline" class="wrap testimonios-eline" aria-labelledby="testimonios-eline-titulo">
+      <p class="kicker">Experiencia del piloto</p>
+      <h2 id="testimonios-eline-titulo">Lo que dicen nuestros docentes</h2>
+      <p class="testimonios-intro">Cuatro mensajes de una misma persona que participó en el piloto de ELINE. Su identidad se mantiene reservada.</p>
+      <p class="testimonios-borrador">Vista privada de revisión. Extractos pendientes de autorización para su publicación.</p>
+      <div class="testimonios-grid">
+        <article class="testimonios-card"><h3>Facilidad de uso</h3><p class="testimonios-fecha">15 mayo</p><blockquote>La verdad es que me pareció bastante organizado y visualmente muy cómodo de usar. Me gustó mucho porque facilita bastante el proceso de evaluación y ahorra tiempo al momento de registrar las calificaciones.</blockquote></article>
+        <article class="testimonios-card"><h3>Ahorro de tiempo</h3><p class="testimonios-fecha">18 junio</p><blockquote>La verdad es que gracias a ustedes y a todo el apoyo brindado durante este proceso, logré completar todo en tiempo récord.</blockquote></article>
+        <article class="testimonios-card"><h3>Acompañamiento personalizado</h3><p class="testimonios-fecha">2 junio</p><blockquote>Nunca nadie se había preocupado tanto por mí. ¡Gracias infinitas!</blockquote></article>
+        <article class="testimonios-card"><h3>Organización del trabajo</h3><p class="testimonios-fecha">18 junio</p><blockquote>La experiencia ha sido excelente y me ha permitido organizar mejor mi trabajo y ahorrar mucho tiempo en esta etapa tan demandante del año escolar.</blockquote></article>
       </div>
     </section>
     <section id="faq" class="wrap faq" aria-labelledby="faq-title">
