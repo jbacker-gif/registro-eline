@@ -11,8 +11,9 @@ type Alumno = { id: string; nombre: string; notasCompletas: boolean }
 type Props = {
   alumnos: Alumno[]
   demo: boolean
+  biblioteca?: boolean
   guardados: Set<string>
-  guardarBorradores: (ids: string[]) => Promise<{ guardadas: string[]; sinConfirmar: string[]; descontadas: number }>
+  guardarBorradores: (ids: string[]) => Promise<{ guardadas: string[]; sinConfirmar: string[]; descontadas: number; biblioteca?: { reutilizadas:number; solicitadas:number; llamadas:number } }>
   userId: string | null
   periodo: PeriodoBoletin
   preferencias: { activa: boolean; saldo: number } | null
@@ -22,7 +23,7 @@ type Props = {
   onResultado: (ids: string[], aviso: string) => void
 }
 
-export default function GeneracionMasivaIA({ alumnos, demo, guardados, guardarBorradores, userId, periodo, preferencias, deshabilitado, consultarElegibilidad, onBusy, onResultado }: Props) {
+export default function GeneracionMasivaIA({ alumnos, demo, biblioteca, guardados, guardarBorradores, userId, periodo, preferencias, deshabilitado, consultarElegibilidad, onBusy, onResultado }: Props) {
   const [seleccion, setSeleccion] = useState<string[]>([])
   const [ocupado, setOcupado] = useState(false)
   const [aviso, setAviso] = useState('')
@@ -32,7 +33,7 @@ export default function GeneracionMasivaIA({ alumnos, demo, guardados, guardarBo
   const ids = elegibles.filter(a => seleccion.includes(a.id)).map(a => a.id)
   const bloqueado = deshabilitado || ocupado
   const saldo = preferencias?.saldo ?? 0
-  const sinSaldo = ids.length > saldo
+  const sinSaldo = !biblioteca && ids.length > saldo
 
   async function generar() {
     if (bloqueado || enCurso.current || !userId || !preferencias?.activa || !ids.length || sinSaldo) return
@@ -45,9 +46,11 @@ export default function GeneracionMasivaIA({ alumnos, demo, guardados, guardarBo
       const { nuevos, guardados: existentes, incompletos } = separarLoteObservaciones(ids, estado.existentes, estado.incompletos)
       if (nuevos.length && (existentes.length || incompletos.length) &&
           !window.confirm(`La lista cambió: ${existentes.length} con texto guardado y ${incompletos.length} con calificaciones pendientes. ¿Continuar solo con ${nuevos.length} observaciones nuevas?`)) return
-      const resultado = nuevos.length ? await guardarBorradores(nuevos) : { guardadas: [], sinConfirmar: [], descontadas: 0 }
+      const resultado = nuevos.length ? await guardarBorradores(nuevos) : { guardadas: [], sinConfirmar: [], descontadas: 0, biblioteca: undefined }
       setSeleccion(resultado.sinConfirmar)
       onResultado(resultado.guardadas, 'Borradores guardados · ' + resultado.guardadas.length + '. ' +
+        (resultado.biblioteca ? 'Biblioteca · ' + resultado.biblioteca.reutilizadas + '. Estrategias simuladas · ' +
+          resultado.biblioteca.solicitadas + ' en ' + resultado.biblioteca.llamadas + ' llamadas simuladas. ' : '') +
         'Créditos de prueba descontados · ' + resultado.descontadas + '. ' +
         (resultado.sinConfirmar.length ? 'Sin guardado confirmado · ' + resultado.sinConfirmar.length + '. Los puedes comprobar antes de reintentar. ' : '') +
         (existentes.length ? 'Se conservaron ' + existentes.length + ' textos ya guardados. ' : '') +
@@ -75,7 +78,7 @@ export default function GeneracionMasivaIA({ alumnos, demo, guardados, guardarBo
     <p className="mt-1">La simulación analiza las calificaciones en este navegador sin usar IA externa. Las sugerencias quedan como borradores para que puedas revisarlas, editarlas y aprobar las seleccionadas.</p>
     {!demo && <Link href="/dashboard/configuracion-ia" className="mt-2 inline-flex min-h-11 items-center font-semibold underline underline-offset-4">Preferencias y créditos de prueba</Link>}
     {preferencias && <p className="font-semibold">Saldo de prueba: {saldo}.</p>}
-    {demo && userId && preferencias?.activa && (sinSaldo || !saldo) && <button type="button" className="bn-link" disabled={bloqueado} onClick={() => {
+    {demo && userId && preferencias?.activa && (sinSaldo || !saldo || (biblioteca && ids.length>saldo)) && <button type="button" className="bn-link" disabled={bloqueado} onClick={() => {
       try { simularRecargaIA(userId) }
       catch { setAviso('No se pudo actualizar el saldo de prueba.') }
     }}>Simular recarga de prueba</button>}
@@ -102,7 +105,7 @@ export default function GeneracionMasivaIA({ alumnos, demo, guardados, guardarBo
               {a.nombre}
             </label></li>)}
           </ul>
-          <p className="my-2">Seleccionados: {ids.length}. Hasta {ids.length} créditos de prueba, uno por borrador con guardado confirmado.</p>
+          <p className="my-2">Seleccionados: {ids.length}. {biblioteca?'Solo se descuenta un crédito de prueba por cada borrador nuevo guardado que no se resuelva con la biblioteca.':'Hasta '+ids.length+' créditos de prueba, uno por borrador con guardado confirmado.'}</p>
           {sinSaldo && <p className="mb-2 text-amber-900" role="status">Saldo insuficiente. Selecciona menos estudiantes o simula una recarga.</p>}
           <button type="button" className="bn-btn bn-primary" disabled={bloqueado || !ids.length || !userId || !preferencias?.activa || sinSaldo} onClick={generar}>{ocupado ? 'Preparando lote…' : 'Simular observaciones por lote'}</button>
         </> : <p>Todos los elegibles ya tienen un texto guardado. Puedes revisarlos sin volver a generar.</p>}

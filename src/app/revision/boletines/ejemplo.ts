@@ -11,14 +11,14 @@ const frases = [
   'Organiza su trabajo con autonomía. Puede reforzar la escritura de conclusiones breves.',
 ]
 
-export function crearEjemplo(grado: GradoBoletin): Datos {
+export function crearEjemplo(grado: GradoBoletin, ensayo=false): Datos {
   const seccion = { id: 'grupo-ejemplo-' + grado, grado, nivel: 'Primaria', identificador: 'A', ano_escolar: '2026-2027', tanda: 'Matutina' }
   const datos: Datos = {
     usuario: 'boletines-ejemplo', seccion,
     colegio: { id: 'centro-ejemplo', nombre: 'Escuela de ejemplo · Datos ficticios' },
     perfil: { id: 'boletines-ejemplo', nombre_completo: 'Docente de prueba' },
-    estudiantes: nombres.map((nombre,i) => ({
-      id: 'ejemplo-' + (i+1), nombres: nombre, apellidos: apellidos[i], nombre_completo: nombre + ' ' + apellidos[i],
+    estudiantes: (ensayo ? [...nombres,'Gina','Héctor','Iris','Javier','Laura','Mateo','Noelia','Omar','Paola'] : nombres).map((nombre,i) => ({
+      id: 'ejemplo-' + (i+1), nombres: nombre, apellidos: apellidos[i%31], nombre_completo: nombre + ' ' + apellidos[i%31],
       seccion_id: seccion.id, estado: i === 30 ? 'Retirado' : 'Activo', numero_orden: i+1,
     })),
     asignaturas: obtenerAsignaturasBoletin(grado).map(a => ({ id: a.key, nombre: a.nombre })),
@@ -61,21 +61,48 @@ export function crearEjemplo(grado: GradoBoletin): Datos {
       ...(n === 31 ? [] : [{ fecha: '2027-02-19', estado: 'P' }, { fecha: '2027-04-21', estado: 'P' }]),
     ])
   }
+  if(ensayo){
+    datos.usuario='ensayo-biblioteca-5a'
+    // 40 = 32 sin texto y completos + 4 incompletos + 3 textos previos + 1 retirado (31).
+    datos.observaciones=datos.observaciones.filter(o=>o.periodo!=='P2'||['ejemplo-37','ejemplo-38','ejemplo-39'].includes(o.estudiante_id))
+    for(const o of datos.observaciones.filter(o=>o.periodo==='P2')){
+      if(o.estudiante_id==='ejemplo-37'){o.estado='sugerida';o.observacion_ia=o.observacion_final;o.observacion_final=null}
+      if(o.estudiante_id==='ejemplo-38')o.estado='revisada'
+    }
+    for(const e of datos.estudiantes){
+      const n=e.numero_orden!
+      if(n===31)continue
+      const foco=(n-1)%4
+      for(const [m,a] of datos.asignaturas.entries())for(const [c,competencia] of competencias.entries()){
+        const k=claveNota({estudiante_id:e.id,asignatura_id:a.id,periodo:'P2',competencia})
+        const falta=[7,34,35,36].includes(n)&&m===0&&c===0
+        datos.notas.set(k,falta?null:m===foco&&c===[0,1,2,1][foco]?(n===1?0:58+n%13):80+(n+m+c)%19)
+      }
+    }
+  }
   return datos
 }
 
-// Sin Supabase: solo textos de estudiantes ficticios en esta sesión de navegador.
-export function origenEjemplo(grado: GradoBoletin): Origen {
-  let datos = crearEjemplo(grado)
-  const id = 'eline:boletines:ejemplo:v1:' + grado
+// Sin Supabase. El ensayo de biblioteca usa su propio espacio local persistente.
+export function origenEjemplo(grado: GradoBoletin, ensayo=false): Origen {
+  const nuevo=()=>crearEjemplo(grado,ensayo)
+  const base = nuevo()
+  let datos = base
+  const id = (ensayo?'eline:boletines:biblioteca:v1:':'eline:boletines:ejemplo:v1:') + grado
+  const almacen=()=>ensayo?localStorage:sessionStorage
   function recuperar() {
-    const previo = sessionStorage.getItem(id)
-    if (!previo) return
+    const previo = almacen().getItem(id)
+    if (!previo) { if(ensayo)datos=base; return }
     const registro = JSON.parse(previo) as Pick<Datos, 'observaciones' | 'informes'>
-    datos = { ...datos, observaciones:registro.observaciones, informes:registro.informes }
+    datos = { ...(ensayo?{...base,notas:new Map(base.notas)}:datos), observaciones:registro.observaciones, informes:registro.informes }
+    if(ensayo && 'correcciones' in registro && Array.isArray(registro.correcciones)){
+      for(const [k,v] of registro.correcciones) if(datos.notas.get(k)===null && Number.isFinite(v) && v>=0 && v<=100)datos.notas.set(k,v)
+    }
   }
   function conservar(siguiente: Datos) {
-    sessionStorage.setItem(id, JSON.stringify({ observaciones:siguiente.observaciones, informes:siguiente.informes }))
+    const original=ensayo?base:null
+    const correcciones=original?[...siguiente.notas].filter(([k,v])=>v!=null&&original.notas.get(k)===null):undefined
+    almacen().setItem(id, JSON.stringify({ observaciones:siguiente.observaciones, informes:siguiente.informes, correcciones }))
     datos = siguiente
   }
   return {
@@ -115,6 +142,7 @@ export function origenEjemplo(grado: GradoBoletin): Origen {
       conservar({ ...datos, observaciones: datos.observaciones.filter(o => o !== registro) })
     },
     corregirEjemplo(cambios) {
+      if(ensayo) recuperar()
       const notas = new Map(datos.notas)
       for (const [clave,nota] of cambios) {
         if (!notas.has(clave) || notas.get(clave) !== null || !Number.isFinite(nota) || nota < 0 || nota > 100) {
@@ -122,8 +150,9 @@ export function origenEjemplo(grado: GradoBoletin): Origen {
         }
         notas.set(clave,nota)
       }
-      datos = { ...datos, notas }
+      if(ensayo)conservar({...datos,notas})
+      else datos = { ...datos, notas }
     },
-    reiniciar() { sessionStorage.removeItem(id); datos = crearEjemplo(grado) },
+    reiniciar() { almacen().removeItem(id); datos = nuevo() },
   }
 }

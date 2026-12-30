@@ -198,8 +198,8 @@ export async function redactar(
 
 // Usa el catálogo y los identificadores canónicos de Boletines. La comparación
 // aprovecha únicamente datos disponibles en la misma sección y año.
-export async function prepararBorradores(
-  datos: Datos, ids: readonly string[], periodo: Periodo, proveedor?: ProveedorEstrategias,
+export function analizarCasos(
+  datos: Datos, ids: readonly string[], periodo: Periodo,
 ) {
   const casos = new Map<string, Analisis>()
   const anterior = periodos[periodos.indexOf(periodo) - 1]
@@ -216,5 +216,11 @@ export async function prepararBorradores(
     if (resultado.estado === 'elegible') casos.set(id, resultado)
     else if (resultado.estado === 'invalido') throw new Error('Revisa las calificaciones de ' + resultado.motivos.join(', ') + '.')
   }
-  return redactar(casos, proveedor)
+  return casos
+}
+
+export async function prepararBorradores(
+  datos: Datos, ids: readonly string[], periodo: Periodo, proveedor?: ProveedorEstrategias,
+) {
+  return redactar(analizarCasos(datos,ids,periodo), proveedor)
 }

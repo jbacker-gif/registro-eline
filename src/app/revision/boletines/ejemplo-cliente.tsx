@@ -23,6 +23,7 @@ export default function Ejemplo() {
         {gradosBoletin.map((g,i) => <option key={g} value={g}>{i+1}.º A</option>)}
       </select></label>
       <button type="button" onClick={() => cambiar(grado)}>Reiniciar ejemplo</button>
+      <a href="/revision/boletines/biblioteca" style={{fontWeight:600,textDecoration:"underline"}}>Ensayo de 5.º A · 40 estudiantes</a>
       <a href="/revision/estrategias-gpt5" style={{fontWeight:600,textDecoration:"underline"}}>Ver estrategias reales de GPT-5</a>
     </div>} />
 }

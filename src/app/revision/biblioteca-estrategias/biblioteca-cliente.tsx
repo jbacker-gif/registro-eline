@@ -89,6 +89,7 @@ export default function BibliotecaEjemplo(){
     <div className="mx-auto max-w-6xl space-y-5">
       <header className="rounded-2xl bg-slate-900 p-5 text-white sm:p-8">
         <a className="text-sm text-emerald-200 underline" href="/revision/estrategias-gpt5">Volver a las estrategias de GPT-5</a>
+        <a className="ml-3 inline-block text-sm text-emerald-200 underline" href="/revision/boletines/biblioteca">Ensayo de Boletines · 5.º A</a>
         <p className="mt-4 text-xs font-bold uppercase tracking-wider text-emerald-300">ADSP · ELINE-IA · Ensayo privado</p>
         <h1 className="mt-2 text-2xl font-bold sm:text-3xl">Biblioteca de estrategias pedagógicas</h1>
         <p className="mt-3 max-w-3xl text-slate-200">Aprender de las correcciones de los maestros, sin volver a pagar por redactar la misma observación. Las propuestas requieren validación antes de reutilizarse.</p>
