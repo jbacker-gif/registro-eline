@@ -296,7 +296,7 @@ export default function RevisionIA() {
                     <button type="button" className={textoBtn} disabled={!editable} onClick={()=>setEditando(prev=>edicion?prev.filter(id=>id!==o.id):[...prev,o.id])}>{edicion?'Cerrar edición':'Editar'}</button>
                     <button type="button" className={textoBtn} disabled={!editable||!borrador.trim()} onClick={()=>void guardar([{obs:o,contenido:borrador}],'revisada')}>Guardar revisión</button>
                     <button type="button" disabled={bloqueado||!permiteEditar||!pendiente(o)||!borrador.trim()} onClick={()=>void guardar([{obs:o,contenido:borrador}],'aprobada')} className="rounded-lg bg-emerald-700 px-3 py-2 text-sm font-semibold text-white disabled:opacity-50">Aprobar</button>
-                    {pendiente(o)&&<label className="ml-auto flex items-center gap-2 text-sm font-semibold text-slate-700"><input type="checkbox" checked={seleccion.includes(o.id)} disabled={bloqueado||!permiteEditar||!borrador.trim()} onChange={e=>setSeleccion(prev=>e.target.checked?[...prev,o.id]:prev.filter(id=>id!==o.id))}/>Revisada: incluir en aprobación</label>}
+                    {o.estado==='revisada'&&<label className="ml-auto flex items-center gap-2 text-sm font-semibold text-slate-700"><input type="checkbox" checked={seleccion.includes(o.id)} disabled={bloqueado||!permiteEditar||!borrador.trim()} onChange={e=>setSeleccion(prev=>e.target.checked?[...prev,o.id]:prev.filter(id=>id!==o.id))}/>Revisada: incluir en aprobación</label>}
                   </>}
                 </div>
               </>}

@@ -151,7 +151,7 @@ export function origenDocente(id: string): Origen {
       }
       const identidad = { estudiante_id, seccion_id: seccion.id, user_id: usuario, ano_escolar: seccion.ano_escolar, periodo: 'P4', tipo }
       const ahora = new Date().toISOString()
-      const cambios = { observacion_final: texto, estado, actualizado_en: ahora,
+      const cambios = { observacion_final: estado === 'sugerida' ? null : texto, estado, actualizado_en: ahora,
         aprobado_en: estado === 'aprobada' ? ahora : null, aprobado_por: estado === 'aprobada' ? usuario : null }
       const tabla = supabase.from('boletin_informes')
       const consulta = actual
@@ -177,10 +177,16 @@ export function origenDocente(id: string): Origen {
       const cambios = { observacion_final: texto.observacion_final, estado: texto.estado, actualizado_en: ahora,
         aprobado_en: aprobada ? ahora : null, aprobado_por: aprobada ? usuario : null }
       const tabla = supabase.from('boletin_observaciones')
-      const consulta = texto.actualizado_en
-        ? tabla.update(cambios).match(identidad).eq('actualizado_en', texto.actualizado_en)
-        : tabla.insert({ ...identidad, ...cambios })
-      const { data, error } = await consulta.select('estudiante_id,periodo,estado,observacion_final,actualizado_en').maybeSingle()
+      const previo = datos.observaciones.find(o => o.estudiante_id === texto.estudiante_id && o.periodo === texto.periodo)
+      const version = previo && previo.actualizado_en === texto.actualizado_en
+      if ((previo && !version) || (!previo && texto.actualizado_en !== null) || (previo && texto.estado === 'sugerida')) {
+        throw new Error('La observación cambió. Actualiza la sección antes de intentar de nuevo.')
+      }
+      const actualizacion = previo && tabla.update(cambios).match({ ...identidad, estado: previo.estado })
+      const consulta = actualizacion && previo
+        ? previo.actualizado_en === null ? actualizacion.is('actualizado_en', null) : actualizacion.eq('actualizado_en', previo.actualizado_en)
+        : tabla.insert({ ...identidad, ...cambios, ...(texto.estado === 'sugerida' ? { observacion_ia: texto.observacion_ia } : {}) })
+      const { data, error } = await consulta.select('estudiante_id,periodo,estado,observacion_final,observacion_ia,actualizado_en').maybeSingle()
       if (error || !data) throw new Error('No se pudo confirmar el guardado. Copia tu texto y actualiza la sección por si otra sesión lo cambió.')
       return data as Texto
     },

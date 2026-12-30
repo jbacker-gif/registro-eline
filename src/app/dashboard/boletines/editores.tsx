@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { claveNota, valorNota } from '../../../lib/notas-seguras'
 import { formatoPeriodoValido, notasCompletasParaObservacion, type Falta } from '../../../lib/revision-boletines'
+import { requierePersonalizar } from '../../../lib/observaciones-lote'
 import { generarSugerenciaSimuladaIA } from '../../../lib/eline-ia-simulacion'
 import { esEstudianteRetirado, etiqueta, type Datos, type Opciones, type Origen, type Periodo, type RegistroPortada, type Texto } from './modelo'
 import type { Fila } from './revision'
@@ -95,7 +96,7 @@ export function Editor({ fila, origen, datos, opciones, periodo, sugerencia, pre
   const cabe = !texto || (anual
     ? !prepararObservacionesImpresas(datos.seccion.grado, { [periodo]: texto }, true).sinEspacio.length
     : formatoPeriodoValido(texto))
-  const sinAdaptar = plantilla && texto.replace(/\s+/g,' ') === plantilla.trim().replace(/\s+/g,' ')
+  const sinAdaptar = requierePersonalizar(texto, plantilla)
   const invalido = guardando || !notasCompletas || !texto || !!sinAdaptar
   useAviso(sucio || guardando)
   const cancelar = () => {
@@ -159,7 +160,8 @@ export function Editor({ fila, origen, datos, opciones, periodo, sugerencia, pre
       }}>Simular sugerencia · 1 crédito de prueba ({preferencias.saldo} disponibles)</button>}
     </div>
     {!notasCompletas && <p className="bn-alerta">Completa las calificaciones de {periodo} antes de redactar, generar o aprobar la observación.</p>}
-    {!!plantilla && <p>La sugerencia es genérica. Adáptala antes de guardarla o aprobarla.</p>}
+    {registro?.estado === 'sugerida' && <p>Revisa el borrador. Si el texto es correcto, puedes guardar la revisión o aprobarlo sin editarlo.</p>}
+    {!!plantilla && <p>La sugerencia temporal es genérica. Adáptala antes de guardarla o aprobarla.</p>}
     <label>Observación del docente
       <textarea disabled={guardando || !notasCompletas} rows={6} value={valor} placeholder="Escribe la observación de este período." onChange={e => setValor(e.target.value)} />
     </label>
@@ -195,7 +197,7 @@ export function EditorPortada({ fila, origen, datos, cerrar, sugerencia, actuali
   const contenido = valor.trim()
   const cabe = !contenido || !prepararInformesPortada(datos.seccion.grado,
     [{ tipo, periodo:'P4', situacion:null, observacion_final:contenido }],true).sinEspacio.length
-  const sinAdaptar = !!plantilla && contenido.replace(/\s+/g,' ') === plantilla.trim().replace(/\s+/g,' ')
+  const sinAdaptar = requierePersonalizar(contenido, plantilla)
   const deshabilitado = ocupado || !!fila.faltas.length
   const invalido = deshabilitado || !contenido || contenido.length > limite || sinAdaptar
   const requiereRevision = actual && !['revisada','sugerida'].includes(actual.estado)
@@ -222,7 +224,8 @@ export function EditorPortada({ fila, origen, datos, cerrar, sugerencia, actuali
   return <Dialogo titulo="Portada de P4" contexto={etiqueta(fila.estudiante)} cerrar={cancelar} ocupado={ocupado}>
     <HistoricoPortada fila={fila} />
     {fila.faltas.length > 0 && <p className="bn-alerta">Completa las notas de P1 a P4 para editar la portada de cierre.</p>}
-    {plantilla && <p>Personaliza el borrador antes de guardar o aprobar.</p>}
+    {actual?.estado === 'sugerida' && <p>Revisa el borrador. Si el texto es correcto, puedes guardar la revisión o aprobarlo sin editarlo.</p>}
+    {plantilla && <p>Personaliza la plantilla temporal antes de guardar o aprobar.</p>}
     <label>{avance ? 'Informe de avance' : 'Observación general'}
       <textarea rows={6} maxLength={limite} value={valor} disabled={deshabilitado || aprobado} onChange={e => setValor(e.target.value)} />
     </label>

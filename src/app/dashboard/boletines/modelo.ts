@@ -82,7 +82,7 @@ export type RegistroPortada = Omit<InformePortada, 'observacion_final'> & {
 export type RevisionPortada = {
   estudiante_id: string
   contenido: string
-  estado: 'revisada' | 'aprobada'
+  estado: 'sugerida' | 'revisada' | 'aprobada'
 }
 export const tipoDePortada = (grado: GradoBoletin): 'informe_avance' | 'observacion_general' =>
   admiteInformeAvance(grado) ? 'informe_avance' : 'observacion_general'
