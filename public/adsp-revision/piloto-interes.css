@@ -54,3 +54,49 @@
 @media (max-width:480px) {
   #planes-eline .piloto-prueba button[type=submit] {width:100%;}
 }
+
+/* Keep grade labels as one compact readable target, never break ordinal digits. */
+#planes-eline .piloto-prueba .piloto-grados {
+  display:grid;
+  grid-template-columns:repeat(auto-fit,minmax(72px,1fr));
+  gap:8px;
+  width:100%;
+  min-width:0;
+}
+#planes-eline .piloto-prueba .piloto-grados > label {
+  display:flex;
+  flex-direction:row;
+  flex-wrap:nowrap;
+  align-items:center;
+  justify-content:center;
+  gap:8px;
+  min-width:0;
+  min-height:44px;
+  margin:0;
+  padding:6px 8px;
+  box-sizing:border-box;
+  border:1px solid #718096;
+  border-radius:8px;
+  background:#27354a;
+  color:#fff;
+  white-space:nowrap;
+  overflow-wrap:normal;
+  word-break:normal;
+  cursor:pointer;
+}
+#planes-eline .piloto-prueba .piloto-grados > label > input[type=checkbox] {
+  display:inline-block;
+  flex:0 0 18px;
+  width:18px;
+  min-width:18px;
+  max-width:18px;
+  height:18px;
+  min-height:18px;
+  padding:0;
+  margin:0;
+  accent-color:#a3ead3;
+}
+#planes-eline .piloto-prueba .piloto-grados > label:has(input:checked) {
+  border-color:#a3ead3;
+  background:#315a53;
+}
