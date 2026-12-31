@@ -1,4 +1,6 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
+import { anoEscolarCerrado } from './ano-escolar'
+import { leerAnoBoletin } from './modos-boletin'
 
 export type PeriodoNota = 'P1' | 'P2' | 'P3' | 'P4'
 export type CeldaNota = {
@@ -19,6 +21,23 @@ export function valorNota(valor: string | number | null | undefined) {
   return Number.isFinite(nota) && nota >= 0 && nota <= 100 ? nota : undefined
 }
 
+// Las primeras versiones registraban el año en la sección y no en cada nota.
+// Solo en años cerrados de Primaria: verificar en la misma consulta la sección,
+// su titular y la pertenencia del estudiante. Nunca adoptar un año explícito distinto.
+export function consultaNotasDeSeccion(client: SupabaseClient, seccionId: string, userId: string, anoEscolar: string, contar = false) {
+  const opciones = contar ? { count: 'exact' as const } : {}
+  if (!anoEscolarCerrado(anoEscolar) || !leerAnoBoletin(anoEscolar) || !/^[0-9 /-]+$/.test(anoEscolar)) {
+    return client.from('calificaciones').select('id,estudiante_id,asignatura_id,periodo,competencia,nota', opciones)
+      .eq('seccion_id', seccionId).eq('user_id', userId).eq('ano_escolar', anoEscolar)
+  }
+  return client.from('calificaciones')
+    .select('id,estudiante_id,asignatura_id,periodo,competencia,nota,secciones!inner(),estudiantes!inner()', opciones)
+    .eq('seccion_id', seccionId).eq('user_id', userId)
+    .eq('secciones.user_id', userId).eq('secciones.ano_escolar', anoEscolar).eq('secciones.nivel', 'Primaria')
+    .eq('estudiantes.user_id', userId).eq('estudiantes.seccion_id', seccionId)
+    .or(`ano_escolar.eq."${anoEscolar}",and(ano_escolar.is.null,or(nivel.is.null,nivel.eq.Primaria))`)
+}
+
 export async function leerNotasSeguras(client: SupabaseClient, seccionId: string, userId: string, anoEscolar: string, filtros: {
   asignaturas?: string[]; periodo?: PeriodoNota; estudianteId?: string
   compararOrdinariasDe?: string[]
@@ -27,8 +46,7 @@ export async function leerNotasSeguras(client: SupabaseClient, seccionId: string
   if (filtros.compararOrdinariasDe && (!filtros.compararOrdinariasDe.length || !filtros.periodo || !filtros.asignaturas?.length)) return notas
   const pagina = 500
   for (let desde = 0; ; desde += pagina) {
-    let consulta = client.from('calificaciones').select('estudiante_id,asignatura_id,periodo,competencia,nota')
-      .eq('seccion_id', seccionId).eq('user_id', userId).eq('ano_escolar', anoEscolar)
+    let consulta = consultaNotasDeSeccion(client, seccionId, userId, anoEscolar)
     if (filtros.asignaturas?.length) consulta = consulta.in('asignatura_id', filtros.asignaturas)
     if (filtros.periodo) consulta = consulta.eq('periodo', filtros.periodo)
     if (filtros.estudianteId) consulta = consulta.eq('estudiante_id', filtros.estudianteId)

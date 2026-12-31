@@ -1,6 +1,7 @@
 'use client'
 
 import { useEffect, useState } from 'react'
+import { consultaNotasDeSeccion } from '../../lib/notas-seguras'
 import { supabase } from '../../lib/supabase'
 import { leerAnoBoletin, periodosBoletin } from '../../lib/modos-boletin'
 import { etiqueta, type Estudiante, type RegistroPortada, type Texto } from './boletines/modelo'
@@ -100,7 +101,7 @@ async function leer(grupo:Grupo,usuario:string,estudiante:string) {
   const [periodos,portadas,notas,asistencia,materias]=await Promise.all([
     completo<Texto>(supabase.from('boletin_observaciones').select(campos,exacto).match(curso)),
     completo<RegistroPortada>(supabase.from('boletin_informes').select('id,tipo,situacion,estudiante_id,actualizado_en,periodo,estado,observacion_final,observacion_ia',exacto).match(curso).order('periodo')),
-    completo(supabase.from('calificaciones').select('id,periodo,asignatura_id,competencia,nota',exacto).match(curso).order('periodo').order('asignatura_id').order('competencia')),
+    completo(consultaNotasDeSeccion(supabase,grupo.id,usuario,grupo.ano_escolar,true).eq('estudiante_id',estudiante).order('periodo').order('asignatura_id').order('competencia')),
     completo(supabase.from('asistencia').select('fecha,estado',exacto).match(alumno).gte('fecha',ano.inicio+'-08-01').lte('fecha',ano.fin+'-06-30').order('fecha')),
     completo(supabase.from('asignaturas').select('id,nombre',exacto)),
   ])
