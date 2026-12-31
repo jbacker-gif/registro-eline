@@ -7,6 +7,11 @@ export type PreferenciasIA = {
 type Lote = { id: string; restante: number; vence: number | null }
 type Cuenta = { preferencias: PreferenciasIA; ultimoMes: number; lotes: Lote[] }
 
+// La cuenta del ensayo usa tokens ficticios, nunca créditos de otras demos.
+export const USUARIO_ENSAYO = 'ensayo-eline-gpt5'
+export const TOKENS_MES = 20000
+export const TOKENS_RECARGA = 5000
+export const mostrarTokens = (n: number) => new Intl.NumberFormat('es-DO').format(n)
 export const CUOTA_SIMULADA = 40
 export const RECARGA_SIMULADA = 10
 export const PREF_IA_INICIALES: PreferenciasIA = { activa: true, tono: 'cercano', extension: 'breve' }
@@ -25,11 +30,11 @@ export function fechaVencimientoIA(mesExclusivo: number) {
   return mesTexto.format(new Date(Date.UTC(Math.floor(mesExclusivo / 12), mesExclusivo % 12, 0)))
 }
 
-export function renovarIA(cuenta: Cuenta | null, mes: number): Cuenta {
+export function renovarIA(cuenta: Cuenta | null, mes: number, cuota = CUOTA_SIMULADA): Cuenta {
   const base: Cuenta = cuenta || { preferencias: PREF_IA_INICIALES, ultimoMes: mes - 1, lotes: [] }
   const lotes = base.lotes.filter(lote => lote.restante > 0 && (lote.vence === null || lote.vence > mes))
   for (let i = Math.max(base.ultimoMes + 1, mes - 2); i <= mes; i++) {
-    lotes.push({ id: 'mes-' + i, restante: CUOTA_SIMULADA, vence: i + 3 })
+    lotes.push({ id: 'mes-' + i, restante: cuota, vence: i + 3 })
   }
   return {
     ...base,
@@ -38,13 +43,21 @@ export function renovarIA(cuenta: Cuenta | null, mes: number): Cuenta {
   }
 }
 
+const clave = (userId: string) => (userId === USUARIO_ENSAYO ? 'eline:tokens:ensayo:v1:' : prefijo) + userId
 const leer = (userId: string) => {
-  const raw = localStorage.getItem(prefijo + userId)
-  return renovarIA(raw ? JSON.parse(raw) as Cuenta : null, mesIA())
+  const raw = localStorage.getItem(clave(userId))
+  const prueba = userId === USUARIO_ENSAYO
+  const cuenta = renovarIA(raw ? JSON.parse(raw) as Cuenta : null, mesIA(), prueba ? TOKENS_MES : CUOTA_SIMULADA)
+  if (!raw && prueba) {
+    // Conserva el interruptor de la versión previa sin interpretar créditos como tokens.
+    const previa = localStorage.getItem(prefijo + userId)
+    if (previa) cuenta.preferencias = (JSON.parse(previa) as Cuenta).preferencias
+  }
+  return cuenta
 }
 
 function persistir(userId: string, cuenta: Cuenta) {
-  localStorage.setItem(prefijo + userId, JSON.stringify(cuenta))
+  localStorage.setItem(clave(userId), JSON.stringify(cuenta))
   window.dispatchEvent(new Event(evento))
 }
 
@@ -62,7 +75,7 @@ export function suscribirIA(consultar: () => void) {
 export function consultarIA(userId: string) {
   const cuenta = leer(userId)
   // Start the simulation in the first month the account is opened on this device.
-  if (!localStorage.getItem(prefijo + userId)) localStorage.setItem(prefijo + userId, JSON.stringify(cuenta))
+  if (!localStorage.getItem(clave(userId))) localStorage.setItem(clave(userId), JSON.stringify(cuenta))
   return {
     preferencias: cuenta.preferencias,
     saldo: cuenta.lotes.reduce((n, lote) => n + lote.restante, 0),
@@ -79,7 +92,7 @@ export function simularRecargaIA(userId: string) {
   const cuenta = leer(userId)
   const anteriores = cuenta.lotes.filter(lote => lote.vence === null).reduce((n, lote) => n + lote.restante, 0)
   persistir(userId, { ...cuenta,
-    lotes: [...cuenta.lotes.filter(lote => lote.vence !== null), { id: 'adicionales', restante: anteriores + RECARGA_SIMULADA, vence: null }],
+    lotes: [...cuenta.lotes.filter(lote => lote.vence !== null), { id: 'adicionales', restante: anteriores + (userId === USUARIO_ENSAYO ? TOKENS_RECARGA : RECARGA_SIMULADA), vence: null }],
   })
 }
 

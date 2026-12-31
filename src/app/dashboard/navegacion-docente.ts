@@ -11,5 +11,5 @@ export const menuItems = [
   { label: 'Plantillas', ruta: '/dashboard/plantillas', clave: 'plantillas', requiereSeccion: false, icono: 'download' },
   { label: 'Secciones', ruta: '/dashboard/secciones', clave: 'secciones', requiereSeccion: false, icono: 'layers' },
   { label: 'Perfil', ruta: '/dashboard/perfil', clave: 'perfil', requiereSeccion: false, icono: 'user' },
-  ...(revisionElineIA ? [{ label: 'ELINE-IA', ruta: '/revision/eline-ia', clave: 'eline-ia', requiereSeccion: false, icono: 'sparkles' }] : []),
+  ...(revisionElineIA ? [{ label: 'Asistente IA', ruta: '/dashboard/configuracion-ia', clave: 'eline-ia', requiereSeccion: false, icono: 'sparkles' }] : []),
 ]

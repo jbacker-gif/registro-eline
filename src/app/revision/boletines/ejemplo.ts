@@ -1,7 +1,9 @@
+import { consultarIA, USUARIO_ENSAYO } from '../../../lib/eline-ia-simulacion'
+import { aplicarEstilo } from '../eline-ia/estilo'
 import { claveNota } from '../../../lib/notas-seguras'
 import { competencias, obtenerAsignaturasBoletin, periodos, tipoDePortada, type Datos, type Origen } from '../../dashboard/boletines/modelo'
 
-export const usuario = 'ensayo-eline-gpt5'
+export const usuario = USUARIO_ENSAYO
 export const espacio = 'eline:ensayo:ia:5a:v2'
 const areas = obtenerAsignaturasBoletin('5to')
 const seis = [['Matemática','C1'],['Matemática','C2'],['Ciencias Sociales','C3'],['Lengua Española','C1'],
@@ -53,7 +55,8 @@ export function origenEjemplo(): Origen {
       const {textos}=await respuesta.json()
       if(!Array.isArray(textos)||textos.length!==ids.length||textos.some(t=>typeof t!=='string'||!t.trim()))
         throw Error('Respuesta incompleta. Revisa los pendientes.')
-      return {textos:new Map(ids.map((id,i)=>[id,textos[i] as string])),reutilizados:new Set(ids),llamadas:0}
+      const preferencias = consultarIA(usuario).preferencias
+      return {textos:new Map(ids.map((id,i)=>[id,aplicarEstilo(textos[i], preferencias)])),reutilizados:new Set(ids),llamadas:0}
     },
     async guardarTexto(vigente,texto){
       const d=recuperar()

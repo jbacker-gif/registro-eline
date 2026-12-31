@@ -4,5 +4,5 @@ import { ConfiguracionElineIA } from './configuracion'
 
 export default function ElineIARevision() {
   if (!revisionElineIA) notFound()
-  return <ConfiguracionElineIA />
+  return <main className="min-h-dvh bg-[#f5f8f5]"><ConfiguracionElineIA independiente /></main>
 }

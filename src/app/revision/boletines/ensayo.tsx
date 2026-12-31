@@ -7,7 +7,7 @@ export default function Ensayo(){
   const origen=useMemo(() => origenEjemplo(),[])
   return <PanelBoletines origen={origen} periodoInicial="P2" ensayoIA herramientas={
     <div className="bn-demo">
-      <a href="/revision/eline-ia" className="bn-link">← ELINE-IA · Configuración</a>
+      <a href="/revision/eline-ia" className="bn-link">← Asistente IA · Preferencias y tokens</a>
       <strong>Ensayo · 45 estudiantes ficticios</strong>
       <span>Borradores en este navegador. No introduzcas datos reales.</span>
     </div>

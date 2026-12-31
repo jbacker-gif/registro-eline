@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { anoEscolarCerrado } from '../../../lib/ano-escolar'
 import { admiteInformeAvance, paramsDeAvance, paramsDeInformes } from '../../../lib/contexto-informes'
-import { consultarIA, guardarPreferenciasIA, descontarGuardadasSimuladasIA, comprobarCupoSimuladoIA, suscribirIA } from '../../../lib/eline-ia-simulacion'
+import { consultarIA, mostrarTokens, guardarPreferenciasIA, descontarGuardadasSimuladasIA, comprobarCupoSimuladoIA, suscribirIA } from '../../../lib/eline-ia-simulacion'
 import { prepararBorradores } from './evaluacion-academica'
 import { guardarLoteObservaciones } from '../../../lib/observaciones-lote'
 import type { ModoBoletin } from '../../../lib/modos-boletin'
@@ -524,7 +524,7 @@ export default function PanelBoletines({ ensayoIA=false, origen, periodoInicial,
           <button className="bn-btn" disabled={bloqueado} onClick={consultar}><Icono tipo="actualizar" />Actualizar</button>
         </header>
         {ensayoIA && preferencias && <div className="bn-linea bn-caja" style={{marginBottom:12}}>
-          <div><h2>ELINE-IA</h2><p className="bn-sec">{preferencias.activa ? 'Sugerencias de la biblioteca de prueba. Sin consumo de tokens.' : 'Solo redacción manual. Se conservan tus textos.'}</p></div>
+          <div><h2>ELINE-IA</h2><p className="bn-sec">{preferencias.activa ? 'Sugerencias de la biblioteca de prueba. Sin consumo de tokens.' : 'Solo redacción manual. Se conservan tus textos.'}</p><p className="bn-sec">{mostrarTokens(preferencias.saldo)} tokens de prueba disponibles</p></div>
           <button type="button" role="switch" aria-label="Sugerencias de ELINE-IA" aria-checked={preferencias.activa}
             disabled={bloqueado} className={'bn-btn'+(preferencias.activa?' bn-primary':'')} onClick={()=>{
               try{
@@ -564,7 +564,7 @@ export default function PanelBoletines({ ensayoIA=false, origen, periodoInicial,
             paso === 'portada' ? <>
               <div className="bn-caja bn-paso">
                 <h2>Portada de P4 · {avance ? 'Informe de avance' : 'Observación general'}</h2>
-                <p>Se usan las notas de P1 a P4. Los textos anteriores se conservan. Solo se preparan borradores para quienes aún no tienen portada de P4. Sin consumo de créditos.</p>
+                <p>Se usan las notas de P1 a P4. Los textos anteriores se conservan. Solo se preparan borradores para quienes aún no tienen portada de P4. Sin consumo de IA.</p>
                 <div className="bn-acciones">
                   {lotesHabilitados && (!ensayoIA || preferencias?.activa) && <button className="bn-btn bn-primary" onClick={generarPortadas}>Generar borradores de portada por lote</button>}
                   {irAImprimir}
@@ -616,7 +616,7 @@ export default function PanelBoletines({ ensayoIA=false, origen, periodoInicial,
             validarGeneracion={async () => {
               const p = edicion.periodo!
               const estado = await verificarGeneracion([edicion.fila.id], p)
-              if (estado.incompletos.length) throw new Error('Completa las calificaciones de ' + p + ' antes de generar. No se descontó ningún crédito.')
+              if (estado.incompletos.length) throw new Error('Completa las calificaciones de ' + p + ' antes de generar. No se descontó saldo.')
               if (estado.existentes.length && !datos.observaciones.some(o => o.estudiante_id === edicion.fila.id && o.periodo === p)) {
                 throw new Error('Ya hay una observación guardada. Actualiza Boletines.')
               }

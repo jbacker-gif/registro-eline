@@ -1,82 +1,133 @@
 'use client'
 
 import Link from 'next/link'
-import { useSyncExternalStore, useState } from 'react'
-import { consultarIA, guardarPreferenciasIA, suscribirIA } from '../../../lib/eline-ia-simulacion'
-import type { PreferenciasIA } from '../../../lib/eline-ia-simulacion'
+import { useState, useSyncExternalStore } from 'react'
+import {
+  consultarIA, TOKENS_MES, TOKENS_RECARGA, fechaVencimientoIA, guardarPreferenciasIA,
+  simularRecargaIA, suscribirIA, mostrarTokens, USUARIO_ENSAYO, type PreferenciasIA,
+} from '../../../lib/eline-ia-simulacion'
+import { aplicarEstilo } from './estilo'
 
-const usuario = 'ensayo-eline-gpt5'
-const estadoServidor = 'pendiente'
-const leerPreferencias = () => {
-  try { return JSON.stringify(consultarIA(usuario).preferencias) }
-  catch { return 'sin-almacenamiento' }
+const leer = () => {
+  try { return JSON.stringify(consultarIA(USUARIO_ENSAYO)) }
+  catch { return 'error' }
 }
+const inicial = () => ''
+type Estilo = Pick<PreferenciasIA, 'tono' | 'extension'>
 
-const tarjeta = 'rounded-2xl border border-slate-200 bg-white p-4 shadow-sm sm:p-6'
-const enlace = 'inline-flex min-h-11 items-center justify-center rounded-xl px-4 py-2.5 text-center text-sm font-semibold focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-teal-700'
+const card = 'min-w-0 rounded-2xl border border-emerald-100 bg-white p-5 shadow-sm sm:p-6'
+const campo = 'mt-2 block min-h-11 w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-base outline-none focus:border-teal-700 focus:ring-2 focus:ring-teal-200'
+const boton = 'inline-flex min-h-11 items-center justify-center rounded-xl px-4 py-2 text-sm font-semibold focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-teal-700 disabled:opacity-50'
 
-export function ConfiguracionElineIA() {
-  const estado = useSyncExternalStore(suscribirIA, leerPreferencias, () => estadoServidor)
-  const [mensaje, setMensaje] = useState('')
-  const preferencias: PreferenciasIA | null =
-    estado === estadoServidor || estado === 'sin-almacenamiento' ? null : JSON.parse(estado)
-  const cambiarIA = () => {
-    if (!preferencias) return
+export function ConfiguracionElineIA({ independiente = false }: { independiente?: boolean }) {
+  const datos = useSyncExternalStore(suscribirIA, leer, inicial)
+  const cuenta: ReturnType<typeof consultarIA> | null = !datos || datos === 'error' ? null : JSON.parse(datos)
+  const [edicion, editar] = useState<Partial<Estilo>>({})
+  const [estado, setEstado] = useState('')
+  const [error, setError] = useState('')
+  const [recarga, setRecarga] = useState(false)
+  const forma: PreferenciasIA = { activa:false, tono:'cercano', extension:'breve', ...cuenta?.preferencias, ...edicion }
+  const pendiente = forma.tono !== cuenta?.preferencias.tono || forma.extension !== cuenta?.preferencias.extension
+  const cambiar = (cambio: Partial<Estilo>) => {
+    editar({ ...edicion, ...cambio })
+    setEstado('')
+  }
+  function guardar(interruptor = false) {
+    setEstado('')
     try {
-      guardarPreferenciasIA(usuario, { ...preferencias, activa: !preferencias.activa })
-      setMensaje('Preferencia guardada en este navegador.')
-    } catch {
-      setMensaje('No se pudo guardar la preferencia. Comprueba el almacenamiento de tu navegador.')
-    }
+      const anterior = consultarIA(USUARIO_ENSAYO).preferencias
+      guardarPreferenciasIA(USUARIO_ENSAYO, interruptor
+        ? { ...anterior, activa: !anterior.activa }
+        : { ...anterior, ...edicion })
+      if (!interruptor) editar({})
+      setEstado(interruptor ? (anterior.activa ? 'Sugerencias desactivadas.' : 'Sugerencias activadas.') : 'Preferencias guardadas.')
+      setError('')
+    } catch { setError('No se pudieron guardar las preferencias en este navegador.') }
+  }
+  const ejemplo = aplicarEstilo('Adriana muestra fortalezas en Educación Física. Se recomienda repasar lo trabajado en Educación Artística y explicarlo con sus propias palabras.', forma)
+  const agregar = () => {
+    try {
+      simularRecargaIA(USUARIO_ENSAYO)
+      setRecarga(false)
+      setError('')
+    } catch { setError('No se pudo simular la recarga en este navegador.') }
   }
 
-  return <main className="min-h-dvh bg-slate-50 p-4 text-slate-900 sm:p-7">
-    <div className="mx-auto max-w-4xl space-y-5">
-      <nav aria-label="Navegación de revisión" className="flex flex-wrap items-center justify-between gap-2">
-        <Link prefetch={false} className={enlace + ' border border-slate-300 bg-white text-slate-800'} href="/dashboard">← Panel docente</Link>
-        <span className="rounded-full bg-amber-100 px-3 py-1 text-xs font-bold text-amber-900">Ensayo · Datos ficticios</span>
-      </nav>
-      <header className="rounded-2xl bg-teal-950 p-5 text-white sm:p-7">
-        <p className="text-xs font-semibold uppercase tracking-widest text-teal-200">Asistente pedagógico</p>
-        <h1 className="mt-2 text-3xl font-bold tracking-tight">ELINE-IA</h1>
-        <p className="mt-2 max-w-2xl text-sm leading-relaxed text-teal-50 sm:text-base">Prepara observaciones y estrategias para acompañar el aprendizaje. El docente conserva la revisión y aprobación final.</p>
-      </header>
-      <section className={tarjeta} aria-labelledby="ajustes-ia">
-        <div className="flex flex-wrap items-center justify-between gap-4">
-          <div className="min-w-0 flex-1">
-            <h2 id="ajustes-ia" className="text-lg font-bold">Sugerencias de ELINE-IA</h2>
-            <p id="descripcion-ia" className="mt-1 text-sm text-slate-600">Activa o desactiva las sugerencias en el ensayo de boletines.</p>
-          </div>
-          <button type="button" role="switch" aria-label="Sugerencias de ELINE-IA" aria-checked={preferencias?.activa ?? false}
-            aria-describedby="descripcion-ia" disabled={!preferencias} onClick={cambiarIA}
-            className={enlace + ' gap-2 border ' + (preferencias?.activa ? 'border-teal-700 bg-teal-700 text-white' : 'border-slate-300 bg-slate-100 text-slate-700') + ' disabled:opacity-60'}>
-            <span aria-hidden="true" className={'flex h-5 w-9 rounded-full p-0.5 '+(preferencias?.activa?'justify-end bg-teal-100':'justify-start bg-slate-300')}>
-              <span className={'h-4 w-4 rounded-full '+(preferencias?.activa?'bg-teal-800':'bg-slate-700')}/>
+  return <div className="mx-auto w-full max-w-6xl space-y-5 p-4 text-slate-900 sm:p-6">
+    {independiente && <Link prefetch={false} className="inline-flex min-h-11 items-center text-sm font-semibold text-teal-800" href="/dashboard">← Panel docente</Link>}
+    <header className="flex flex-wrap items-start justify-between gap-3">
+      <div><h1 className="text-3xl font-bold tracking-tight">Asistente IA</h1><p className="mt-1 text-sm text-slate-600">Configura las sugerencias de ELINE para tus boletines.</p></div>
+      <span className="rounded-full bg-violet-100 px-3 py-1 text-sm font-semibold text-violet-800">Simulación</span>
+    </header>
+    {!datos && <p role="status" className="text-sm text-slate-600">Cargando preferencias de prueba…</p>}
+    {datos === 'error' && <p role="alert">No se pudo acceder al almacenamiento de este navegador.</p>}
+    {error && <p role="alert" className="rounded-xl bg-rose-50 p-3 text-sm text-rose-900">{error}</p>}
+
+    {cuenta && <>
+      <div className="grid items-start gap-4 lg:grid-cols-2">
+        <section className={card} aria-labelledby="preferencias-ia">
+          <h2 id="preferencias-ia" className="text-xl font-bold">Preferencias de escritura</h2>
+          <button type="button" role="switch" aria-checked={forma.activa} onClick={() => guardar(true)}
+            className="mt-4 flex min-h-11 w-full cursor-pointer items-center justify-between gap-3 text-left font-medium">
+            Activar sugerencias en boletines
+            <span aria-hidden="true" className={'flex h-6 w-11 shrink-0 rounded-full p-0.5 ' + (forma.activa ? 'justify-end bg-teal-700' : 'justify-start bg-slate-500')}>
+              <span className="h-5 w-5 rounded-full bg-white" />
             </span>
-            {preferencias ? (preferencias.activa ? 'Activada' : 'Desactivada') : 'No disponible'}
           </button>
-        </div>
-        <p className="mt-3 text-sm text-slate-600" aria-live="polite">{mensaje || (estado === 'sin-almacenamiento' ? 'No se pudo acceder al almacenamiento local.' : 'La preferencia solo se aplica en este navegador de revisión.')}</p>
-      </section>
-      <div className="grid gap-3 md:grid-cols-2">
-        <section className={tarjeta}>
-          <h2 className="font-bold text-teal-950">Cómo funciona</h2>
-          <ol className="mt-3 list-decimal space-y-2 pl-5 text-sm leading-relaxed text-slate-700">
-            <li>ELINE determina fortalezas y necesidades con sus reglas académicas.</li>
-            <li>El asistente propone estrategias pedagógicas y prioriza la biblioteca de estrategias validadas.</li>
-            <li>El docente revisa, corrige si es necesario y aprueba el borrador.</li>
-          </ol>
+          <div className="mt-3 grid gap-3 sm:grid-cols-2">
+            <label className="text-sm font-semibold">Tono<select className={campo} value={forma.tono}
+              onChange={e => cambiar({ tono: e.target.value as PreferenciasIA['tono'] })}>
+              <option value="cercano">Cercano</option><option value="formal">Formal</option>
+            </select></label>
+            <label className="text-sm font-semibold">Extensión<select className={campo} value={forma.extension}
+              onChange={e => cambiar({ extension: e.target.value as PreferenciasIA['extension'] })}>
+              <option value="breve">Breve</option><option value="detallada">Detallada</option>
+            </select></label>
+          </div>
+          <p className="mt-4 rounded-xl bg-teal-50 p-4 text-sm leading-relaxed text-teal-950">
+            El interruptor también cambia en Boletines. El tono y la extensión se aplican a nuevos borradores al guardar. Todo el ensayo se guarda en este navegador.
+          </p>
+          <button type="button" className={boton + ' mt-4 bg-teal-700 text-white hover:bg-teal-800'}
+            onClick={() => guardar()}>Guardar preferencias</button>
+          <p role="status" className="mt-2 text-sm text-teal-900">{pendiente ? 'Guarda el nuevo estilo antes de ir a Boletines.' : estado}</p>
         </section>
-        <section className={tarjeta}>
-          <h2 className="font-bold text-teal-950">Uso y privacidad</h2>
-          <p className="mt-3 text-sm leading-relaxed text-slate-700">Usa solo los 45 ejemplos de 5.º A. Los borradores se guardan en este navegador. El ensayo reutiliza estrategias de la biblioteca sin consumir tokens adicionales.</p>
+        <section className={card} aria-labelledby="ejemplo-ia">
+          <h2 id="ejemplo-ia" className="text-xl font-bold">Ejemplo de observación</h2>
+          <div className="mt-4 flex items-center gap-3">
+            <span aria-hidden="true" className="grid h-10 w-10 place-items-center rounded-full bg-violet-100 text-sm font-bold text-violet-800">AA</span>
+            <div><p className="font-semibold">Adriana Abreu</p><p className="text-xs text-slate-600">Estudiante ficticia · N.º 01</p></div>
+          </div>
+          <p className="mt-4 rounded-xl bg-violet-50 p-4 leading-relaxed text-violet-950">
+            {forma.activa ? ejemplo  : 'Las sugerencias están desactivadas. Puedes escribir tus propias observaciones en Boletines.'}
+          </p>
+          <Link href="/revision/boletines" onClick={e => {
+            if (pendiente && !window.confirm('¿Ir a Boletines sin guardar los cambios de estilo?')) e.preventDefault()
+          }} className={boton + ' mt-2 px-0 text-teal-800 underline-offset-4 hover:underline'}>Revisar boletines →</Link>
         </section>
       </div>
-      <section className={tarjeta}>
-        <h2 className="font-bold text-teal-950">Ensayo de boletines</h2>
-        <p className="mt-2 text-sm text-slate-600">En P2, pulsa «Continuar con 45 elegibles» y selecciona a quienes necesiten observaciones.</p>
-        <Link href="/revision/boletines" className={enlace + ' mt-4 w-full bg-teal-700 text-white hover:bg-teal-800 sm:w-auto'}>Abrir ensayo de boletines →</Link>
+      <section id="consumo-ia" className={card} aria-labelledby="saldo-ia">
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div><h2 id="saldo-ia" className="text-xl font-bold">Tokens de ELINE-IA</h2>
+          <p className="mt-1 text-sm text-slate-600">Plan de ejemplo: {mostrarTokens(TOKENS_MES)} tokens de prueba al mes para P1–P4.</p></div>
+          <p className="rounded-xl bg-teal-50 px-4 py-2 text-sm font-semibold text-teal-900" aria-live="polite"><strong className="text-xl tabular-nums">{mostrarTokens(cuenta.saldo)}</strong> disponibles</p>
+        </div>
+        <p className="mt-3 text-sm text-slate-700">Los tokens mensuales no usados se conservan dos meses más. Se usan primero los que vencen antes.</p>
+        <ul className="mt-2 space-y-1 text-sm text-slate-700">
+          {cuenta.vencimientos.map(l => <li key={l.mes}>{mostrarTokens(l.creditos)} tokens · hasta fin de {fechaVencimientoIA(l.mes)}</li>)}
+          {cuenta.adicionales > 0 && <li>{mostrarTokens(cuenta.adicionales)} tokens adicionales de prueba</li>}
+          {!cuenta.saldo && <li>Sin tokens disponibles. Puedes seguir escribiendo observaciones manualmente.</li>}
+        </ul>
+        <p className="mt-3 text-sm font-medium text-teal-900">En este ensayo, las sugerencias provienen de la biblioteca. No se descuentan tokens ni se hacen cobros.</p>
+        {!recarga ? <button type="button" onClick={() => setRecarga(true)}
+          className={boton + ' mt-4 border border-teal-700 text-teal-800 hover:bg-teal-50'}>Simular recarga de tokens</button>
+          : <div className="mt-4 rounded-xl border border-teal-200 bg-teal-50 p-3">
+            <p className="text-sm text-teal-950">Agregar {mostrarTokens(TOKENS_RECARGA)} tokens de prueba sin pago ni cobro.</p>
+            <div className="mt-2 flex flex-wrap gap-2">
+              <button type="button" className={boton + ' bg-teal-700 text-white'} onClick={agregar}>Confirmar simulación</button>
+              <button type="button" className={boton + ' border border-teal-700 text-teal-800'} onClick={() => setRecarga(false)}>Cancelar</button>
+            </div>
+          </div>}
       </section>
-    </div>
-  </main>
+    </>}
+  </div>
 }
