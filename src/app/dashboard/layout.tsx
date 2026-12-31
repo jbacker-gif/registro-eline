@@ -1,5 +1,6 @@
 'use client'
 
+import { ControlGuardado } from './control-guardado'
 import Link from 'next/link'
 import './panel-docente.css'
 import { Fragment, Suspense, useEffect, useRef, useState } from 'react'
@@ -68,6 +69,10 @@ function ContenidoDocente({ nombre, children }: { nombre: string; children: Reac
 }
 
 export default function DashboardLayout({ children }: { children: React.ReactNode }) {
+  return <ControlGuardado><PanelActivo>{children}</PanelActivo></ControlGuardado>
+}
+
+function PanelActivo({ children }: { children: React.ReactNode }) {
   const router = useRouter()
   const pathname = usePathname()
   const [destinoBarra, setDestinoBarra] = useState<HTMLDivElement | null>(null)

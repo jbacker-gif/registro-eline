@@ -176,7 +176,7 @@ export function Editor({ fila, origen, datos, opciones, periodo, sugerencia, pre
     {registro?.estado === 'sugerida' && <p>Revisa el borrador. Si el texto es correcto, puedes guardar la revisión o aprobarlo sin editarlo.</p>}
     {!!plantilla && <p>{academica ? "Revisa la sugerencia. Puedes guardarla o aprobarla sin editar si estás de acuerdo." : "Revisa y adapta la sugerencia temporal antes de guardarla o aprobarla."}</p>}
     <label>Observación del docente
-      <textarea disabled={guardando || !notasCompletas} rows={6} value={valor} placeholder="Escribe la observación de este período." onChange={e => setValor(e.target.value)} />
+      <textarea data-rescate={sucio ? periodo : undefined} data-alumno={fila.id} data-grupo={datos.seccion.id} disabled={guardando || !notasCompletas} rows={6} value={valor} placeholder="Escribe la observación de este período." onChange={e => setValor(e.target.value)} />
     </label>
     <p role="status" className={cabe ? 'bn-sec' : 'bn-alerta'}>
       {anual ? 'Reverso anual' : texto.length + '/620 caracteres · máximo 8 líneas'} · {!texto ? 'Falta el texto.' : cabe ? 'El texto cabe en el formato.' : 'El texto no cabe. Resúmelo antes de aprobar.'}
@@ -240,7 +240,7 @@ export function EditorPortada({ fila, origen, datos, cerrar, sugerencia, actuali
     {actual?.estado === 'sugerida' && <p>Revisa el borrador. Si el texto es correcto, puedes guardar la revisión o aprobarlo sin editarlo.</p>}
     {plantilla && <p>Personaliza la plantilla temporal antes de guardar o aprobar.</p>}
     <label>{avance ? 'Informe de avance' : 'Observación general'}
-      <textarea rows={6} maxLength={limite} value={valor} disabled={deshabilitado || aprobado} onChange={e => setValor(e.target.value)} />
+      <textarea data-rescate={valor !== inicial ? 'Portada de P4' : undefined} data-alumno={fila.id} data-grupo={datos.seccion.id} rows={6} maxLength={limite} value={valor} disabled={deshabilitado || aprobado} onChange={e => setValor(e.target.value)} />
     </label>
     <p className={cabe ? 'bn-sec' : 'bn-alerta'}>{contenido.length}/{limite} caracteres · {cabe ? 'Portada MINERD' : 'Resúmelo para que quepa en la portada.'}</p>
     {actual?.estado === 'rechazada' && <p>Guarda una revisión antes de aprobar el informe rechazado.</p>}
