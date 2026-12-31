@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { anoEscolarCerrado } from '../../../lib/ano-escolar'
 import { admiteInformeAvance, paramsDeAvance, paramsDeInformes } from '../../../lib/contexto-informes'
-import { consultarIA, descontarGuardadasSimuladasIA, comprobarCupoSimuladoIA, suscribirIA } from '../../../lib/eline-ia-simulacion'
+import { consultarIA, guardarPreferenciasIA, descontarGuardadasSimuladasIA, comprobarCupoSimuladoIA, suscribirIA } from '../../../lib/eline-ia-simulacion'
 import { prepararBorradores } from './evaluacion-academica'
 import { guardarLoteObservaciones } from '../../../lib/observaciones-lote'
 import type { ModoBoletin } from '../../../lib/modos-boletin'
@@ -34,10 +34,10 @@ const ir = (id: string) => requestAnimationFrame(() => {
 })
 
 type Props = {
-  origen: Origen; periodoInicial: string | null; anual?: boolean; recuperar?: boolean; herramientas?: ReactNode
+  ensayoIA?: boolean; origen: Origen; periodoInicial: string | null; anual?: boolean; recuperar?: boolean; herramientas?: ReactNode
 }
 
-export default function PanelBoletines({ origen, periodoInicial, anual, recuperar, herramientas }: Props) {
+export default function PanelBoletines({ ensayoIA=false, origen, periodoInicial, anual, recuperar, herramientas }: Props) {
   const [modo, setModo] = useState<ModoBoletin>(anual || periodoInicial === 'P4' ? 'anual' : 'periodo')
   const [paso, setPaso] = useState<Paso>(recuperar ? 'imprimir' : 'notas')
   const [busquedaNotas, setBusquedaNotas] = useState('')
@@ -258,6 +258,28 @@ export default function PanelBoletines({ origen, periodoInicial, anual, recupera
         !vigentes.observaciones.some(o => o.estudiante_id === id && o.periodo === periodoEditor))
       setDatos(vigentes)
       if (!elegibles.length) return { guardadas:[] as string[], sinConfirmar:[] as string[], descontadas:0 }
+      if (ensayoIA && origen.demo && origen.ensayoBiblioteca) {
+        const guardadas:string[]=[]
+        const activa=()=>consultarIA(vigentes.usuario).preferencias.activa
+        for(let i=0;i<elegibles.length;i+=6){
+          if(!activa())break
+          const bloque=elegibles.slice(i,i+6)
+          try{
+            const {textos}=await simular(vigentes,bloque,periodoEditor)
+            if(!activa()) break
+            const lote=await guardarLoteObservaciones(bloque,id=>origen.guardarTexto(vigentes,{
+              estudiante_id:id,periodo:periodoEditor,observacion_final:null,observacion_ia:textos.get(id)!,
+              estado:'sugerida',actualizado_en:null,
+            }),o=>{guardadas.push(o.estudiante_id);actualizarTextos([o])})
+            if(lote.sinConfirmar.length)break
+          }catch{
+            // No repetir el lote ni perder los anteriores. En la siguiente acción
+            // se vuelve a leer el almacenamiento antes de seleccionar pendientes.
+            break
+          }
+        }
+        return {guardadas,sinConfirmar:elegibles.filter(id=>!guardadas.includes(id)),descontadas:0}
+      }
       const { textos, reutilizados, llamadas } = await simular(vigentes, elegibles, periodoEditor)
       let descontadas = 0
       const resultado = await guardarLoteObservaciones(elegibles, id =>
@@ -501,6 +523,21 @@ export default function PanelBoletines({ origen, periodoInicial, anual, recupera
           <div><p className="bn-kicker">Primaria · {contexto(datos)}</p><h1>Boletines</h1></div>
           <button className="bn-btn" disabled={bloqueado} onClick={consultar}><Icono tipo="actualizar" />Actualizar</button>
         </header>
+        {ensayoIA && preferencias && <div className="bn-linea bn-caja" style={{marginBottom:12}}>
+          <div><h2>ELINE-IA</h2><p className="bn-sec">{preferencias.activa ? 'Sugerencias de la biblioteca de prueba. Sin consumo de tokens.' : 'Solo redacción manual. Se conservan tus textos.'}</p></div>
+          <button type="button" role="switch" aria-label="Sugerencias de ELINE-IA" aria-checked={preferencias.activa}
+            disabled={bloqueado} className={'bn-btn'+(preferencias.activa?' bn-primary':'')} onClick={()=>{
+              try{
+                const config=consultarIA(actual.usuario).preferencias
+                guardarPreferenciasIA(actual.usuario,{...config,activa:!config.activa})
+              }catch{setError('No se pudo cambiar la preferencia en este navegador.')}
+            }}>
+              <span aria-hidden="true" className={'flex h-5 w-9 rounded-full p-0.5 '+(preferencias.activa?'justify-end bg-teal-100':'justify-start bg-slate-300')}>
+                <span className={'h-4 w-4 rounded-full '+(preferencias.activa?'bg-teal-800':'bg-slate-700')}/>
+              </span>
+              {preferencias.activa?'Activada':'Desactivada'}
+            </button>
+        </div>}
         <div className="bn-modos" role="group" aria-label="Tipo de boletín">
           {modos.map(([valor,tituloModo]) => <button key={valor} disabled={bloqueado} aria-pressed={modo === valor} onClick={() => cambiar(valor)}>
             <Icono tipo={valor} />{tituloModo}
@@ -529,7 +566,7 @@ export default function PanelBoletines({ origen, periodoInicial, anual, recupera
                 <h2>Portada de P4 · {avance ? 'Informe de avance' : 'Observación general'}</h2>
                 <p>Se usan las notas de P1 a P4. Los textos anteriores se conservan. Solo se preparan borradores para quienes aún no tienen portada de P4. Sin consumo de créditos.</p>
                 <div className="bn-acciones">
-                  {lotesHabilitados && <button className="bn-btn bn-primary" onClick={generarPortadas}>Generar borradores de portada por lote</button>}
+                  {lotesHabilitados && (!ensayoIA || preferencias?.activa) && <button className="bn-btn bn-primary" onClick={generarPortadas}>Generar borradores de portada por lote</button>}
                   {irAImprimir}
                 </div>
                 {!origen.demo && <a className="bn-link" href={rutaPortada}>Administrar informes y textos anteriores</a>}
@@ -549,7 +586,8 @@ export default function PanelBoletines({ origen, periodoInicial, anual, recupera
                 <div><p className="bn-kicker">{titulo}</p><h2>{elegibles.size} elegibles para observaciones de {periodoEditor}</h2></div>
                 <button className="bn-btn" onClick={() => avanzar('resultados')}>Ver y aprobar observaciones{pendientesGuardados.length ? ' (' + pendientesGuardados.length + ' pendientes)' : ''}</button>
               </div>
-              {lotesHabilitados ? <GeneracionMasivaIA key={modo + periodoEditor} alumnos={filas.map(f => ({
+              {ensayoIA && !preferencias?.activa ? <p className="bn-info">ELINE-IA está desactivada. En «Ver y aprobar observaciones» puedes redactar y revisar manualmente.</p> :
+              lotesHabilitados ? <GeneracionMasivaIA ensayoIA={ensayoIA} key={modo + periodoEditor} alumnos={filas.map(f => ({
                 id:f.id, nombre:etiqueta(f.estudiante), notasCompletas:elegibles.has(f.id),
               }))}
                 biblioteca={origen.demo && !!origen.ensayoBiblioteca} demo={origen.demo} userId={datos.usuario} periodo={periodoEditor} guardados={guardados} preferencias={preferencias}
@@ -559,6 +597,7 @@ export default function PanelBoletines({ origen, periodoInicial, anual, recupera
                   setUltimoLote(ids)
                   avanzar('resultados')
                   setMensaje(aviso)
+                  if(ensayoIA)ir('bn-mensaje')
                 }} /> : <p>Redacta, revisa y aprueba la observación de cada estudiante.</p>}
               <div className="bn-acciones">
                 {anualActivo ? <button className="bn-btn" onClick={() => avanzar('portada')}>Revisar portada de P4</button> : irAImprimir}
@@ -573,7 +612,7 @@ export default function PanelBoletines({ origen, periodoInicial, anual, recupera
         descartar={() => cerrarPortada(editandoPortada.id)} actualizar={informe => cerrarPortada(editandoPortada.id,informe)} />}
       {edicion && (edicion.periodo
         ? <Editor fila={filas.find(f => f.id === edicion.fila.id) ?? edicion.fila} origen={origen} opciones={opciones} datos={datos} periodo={edicion.periodo}
-            preferencias={preferencias}
+            preferencias={ensayoIA && parcial ? null : preferencias}
             validarGeneracion={async () => {
               const p = edicion.periodo!
               const estado = await verificarGeneracion([edicion.fila.id], p)

@@ -9,6 +9,7 @@ import type { PeriodoBoletin } from '../../../lib/modos-boletin'
 
 type Alumno = { id: string; nombre: string; notasCompletas: boolean }
 type Props = {
+  ensayoIA?: boolean
   alumnos: Alumno[]
   demo: boolean
   biblioteca?: boolean
@@ -23,7 +24,7 @@ type Props = {
   onResultado: (ids: string[], aviso: string) => void
 }
 
-export default function GeneracionMasivaIA({ alumnos, demo, biblioteca, guardados, guardarBorradores, userId, periodo, preferencias, deshabilitado, consultarElegibilidad, onBusy, onResultado }: Props) {
+export default function GeneracionMasivaIA({ ensayoIA=false, alumnos, demo, biblioteca, guardados, guardarBorradores, userId, periodo, preferencias, deshabilitado, consultarElegibilidad, onBusy, onResultado }: Props) {
   const [seleccion, setSeleccion] = useState<string[]>([])
   const [ocupado, setOcupado] = useState(false)
   const [aviso, setAviso] = useState('')
@@ -33,7 +34,7 @@ export default function GeneracionMasivaIA({ alumnos, demo, biblioteca, guardado
   const ids = elegibles.filter(a => seleccion.includes(a.id)).map(a => a.id)
   const bloqueado = deshabilitado || ocupado
   const saldo = preferencias?.saldo ?? 0
-  const sinSaldo = !biblioteca && ids.length > saldo
+  const sinSaldo = !ensayoIA && !biblioteca && ids.length > saldo
 
   async function generar() {
     if (bloqueado || enCurso.current || !userId || !preferencias?.activa || !ids.length || sinSaldo) return
@@ -48,6 +49,13 @@ export default function GeneracionMasivaIA({ alumnos, demo, biblioteca, guardado
           !window.confirm(`La lista cambió: ${existentes.length} con texto guardado y ${incompletos.length} con calificaciones pendientes. ¿Continuar solo con ${nuevos.length} observaciones nuevas?`)) return
       const resultado = nuevos.length ? await guardarBorradores(nuevos) : { guardadas: [], sinConfirmar: [], descontadas: 0, biblioteca: undefined }
       setSeleccion(resultado.sinConfirmar)
+      if(ensayoIA){
+        const resumen='Guardados: '+resultado.guardadas.length+'. Sin confirmar: '+resultado.sinConfirmar.length+'.'
+        if(resultado.sinConfirmar.length){
+          setAviso(resumen+' Los anteriores se conservan. Reanuda solo los pendientes o abre «Ver y aprobar observaciones».')
+        }else onResultado(resultado.guardadas,resumen+' Revisa los borradores antes de aprobarlos.')
+        return
+      }
       onResultado(resultado.guardadas, 'Borradores guardados · ' + resultado.guardadas.length + '. ' +
         (resultado.biblioteca ? 'Biblioteca · ' + resultado.biblioteca.reutilizadas + '. Estrategias simuladas · ' +
           resultado.biblioteca.solicitadas + ' en ' + resultado.biblioteca.llamadas + ' llamadas simuladas. ' : '') +
@@ -69,20 +77,27 @@ export default function GeneracionMasivaIA({ alumnos, demo, biblioteca, guardado
     <h2 id="lote-ia-titulo" className="font-bold">Observaciones por lote · {periodo}</h2>
     <details className="my-2 text-sm">
       <summary className="cursor-pointer py-2 font-semibold">Cómo se elige la recomendación</summary>
-      <p>La simulación usa una fortaleza y una prioridad de práctica como máximo. Si los resultados son favorables, propone consolidarlos. Solo compara notas ordinarias de la misma materia y competencia en períodos consecutivos.</p>
+      <p>ELINE utiliza una fortaleza y una prioridad de práctica como máximo. Si los resultados son favorables, propone consolidarlos. Solo compara notas ordinarias de la misma materia y competencia en períodos consecutivos.</p>
       <ul className="my-2 space-y-1">
         {Object.entries(dimensiones).map(([c, nombre]) => <li key={c}><strong>{c}</strong> · {nombre}</li>)}
       </ul>
-      <p>Los códigos P1 a P4 indican períodos. Personaliza cada borrador antes de aprobarlo.</p>
+      <p>Los códigos P1 a P4 indican períodos. Revisa cada borrador antes de aprobarlo.</p>
     </details>
-    <p className="mt-1">La simulación analiza las calificaciones en este navegador sin usar IA externa. Las sugerencias quedan como borradores para que puedas revisarlas, editarlas y aprobar las seleccionadas.</p>
+    {ensayoIA ? <p className="mt-1">Se guardan grupos de hasta seis en este navegador. Si se interrumpe el proceso, solo se vuelven a pedir los pendientes.</p> : <p className="mt-1">La simulación analiza las calificaciones en este navegador sin usar IA externa. Las sugerencias quedan como borradores para que puedas revisarlas, editarlas y aprobar las seleccionadas.</p>}
     {!demo && <Link href="/dashboard/configuracion-ia" className="mt-2 inline-flex min-h-11 items-center font-semibold underline underline-offset-4">Preferencias y créditos de prueba</Link>}
-    {preferencias && <p className="font-semibold">Saldo de prueba: {saldo}.</p>}
-    {demo && userId && preferencias?.activa && (sinSaldo || !saldo || (biblioteca && ids.length>saldo)) && <button type="button" className="bn-link" disabled={bloqueado} onClick={() => {
+    {!ensayoIA && preferencias && <p className="font-semibold">Saldo de prueba: {saldo}.</p>}
+    {!ensayoIA && demo && userId && preferencias?.activa && (sinSaldo || !saldo || (biblioteca && ids.length>saldo)) && <button type="button" className="bn-link" disabled={bloqueado} onClick={() => {
       try { simularRecargaIA(userId) }
       catch { setAviso('No se pudo actualizar el saldo de prueba.') }
     }}>Simular recarga de prueba</button>}
     {preferencias?.activa === false && <p>ELINE-IA está desactivada. Puedes escribir observaciones manualmente.</p>}
+    {ensayoIA && elegibles.length>0 && <div className="bn-acciones mt-3">
+      <button type="button" className="bn-btn" disabled={bloqueado} onClick={()=>setSeleccion(elegibles.map(a=>a.id))}>Seleccionar {elegibles.length} pendientes</button>
+      <button type="button" className="bn-btn bn-primary" disabled={bloqueado || !ids.length || !userId || !preferencias?.activa} onClick={generar}>
+        {ocupado?'Preparando…':guardados.size?'Generar pendientes ('+ids.length+')':'Generar observaciones por lote'}
+      </button>
+    </div>}
+    {ensayoIA && aviso && <p role="status" className="bn-alerta">{aviso}</p>}
     <details open className="mt-2 rounded-lg border border-teal-200 bg-white px-3">
       <summary className="min-h-11 cursor-pointer py-3 font-semibold">Elegir estudiantes del lote ({elegibles.length} sin texto)</summary>
       <div className="pb-3">
@@ -96,7 +111,7 @@ export default function GeneracionMasivaIA({ alumnos, demo, biblioteca, guardado
         </details>}
         {elegibles.length > 0 ? <>
           <div className="mb-2 flex flex-wrap gap-2">
-            <button type="button" disabled={bloqueado} className="min-h-11 rounded border border-teal-200 px-3 font-semibold" onClick={() => setSeleccion(elegibles.map(a => a.id))}>Seleccionar todos</button>
+            {!ensayoIA && <button type="button" disabled={bloqueado} className="min-h-11 rounded border border-teal-200 px-3 font-semibold" onClick={() => setSeleccion(elegibles.map(a => a.id))}>Seleccionar todos</button>}
             <button type="button" disabled={bloqueado || !ids.length} className="min-h-11 rounded border border-teal-200 px-3 font-semibold disabled:opacity-50" onClick={() => setSeleccion([])}>Quitar selección</button>
           </div>
           <ul className="max-h-60 overflow-auto">
@@ -105,12 +120,12 @@ export default function GeneracionMasivaIA({ alumnos, demo, biblioteca, guardado
               {a.nombre}
             </label></li>)}
           </ul>
-          <p className="my-2">Seleccionados: {ids.length}. {biblioteca?'Solo se descuenta un crédito de prueba por cada borrador nuevo guardado que no se resuelva con la biblioteca.':'Hasta '+ids.length+' créditos de prueba, uno por borrador con guardado confirmado.'}</p>
+          <p className="my-2">Seleccionados: {ids.length}. {ensayoIA?'No se reemplazan textos anteriores.':biblioteca?'Solo se descuenta un crédito de prueba por cada borrador nuevo guardado que no se resuelva con la biblioteca.':'Hasta '+ids.length+' créditos de prueba, uno por borrador con guardado confirmado.'}</p>
           {sinSaldo && <p className="mb-2 text-amber-900" role="status">Saldo insuficiente. Selecciona menos estudiantes o simula una recarga.</p>}
-          <button type="button" className="bn-btn bn-primary" disabled={bloqueado || !ids.length || !userId || !preferencias?.activa || sinSaldo} onClick={generar}>{ocupado ? 'Preparando lote…' : 'Simular observaciones por lote'}</button>
+          {!ensayoIA && <button type="button" className="bn-btn bn-primary" disabled={bloqueado || !ids.length || !userId || !preferencias?.activa || sinSaldo} onClick={generar}>{ocupado ? 'Preparando lote…' : 'Simular observaciones por lote'}</button>}
         </> : <p>Todos los elegibles ya tienen un texto guardado. Puedes revisarlos sin volver a generar.</p>}
       </div>
     </details>
-    {aviso && <p className="mt-3 font-semibold" role="status">{aviso}</p>}
+    {!ensayoIA && aviso && <p className="mt-3 font-semibold" role="status">{aviso}</p>}
   </section>
 }

@@ -154,7 +154,7 @@ function PanelActivo({ children }: { children: React.ReactNode }) {
   const iniciales = nombre.split(/\s+/).slice(0, 2).map(parte => parte[0] || '').join('').toUpperCase()
   const grupos = [
     { titulo: 'Mi aula', claves: ['dashboard', 'asistencia', 'estudiantes', 'secciones'] },
-    { titulo: 'Evaluación', claves: ['calificaciones', 'boletines', 'resumen'] },
+    { titulo: 'Evaluación', claves: ['calificaciones', 'boletines', 'eline-ia', 'resumen'] },
     { titulo: 'Herramientas', claves: ['calificaciones-masivas', 'plantillas', 'perfil'] },
   ]
   const activo = (ruta: string) => pathname === ruta || (ruta !== '/dashboard' && pathname.startsWith(ruta + '/'))

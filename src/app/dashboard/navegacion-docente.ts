@@ -1,3 +1,5 @@
+import { revisionElineIA } from '../../lib/revision-eline-ia'
+
 export const menuItems = [
   { label: 'Inicio', ruta: '/dashboard', clave: 'dashboard', requiereSeccion: false, icono: 'home' },
   { label: 'Asistencia', ruta: '/dashboard/asistencia', clave: 'asistencia', requiereSeccion: true, icono: 'calendar' },
@@ -9,4 +11,5 @@ export const menuItems = [
   { label: 'Plantillas', ruta: '/dashboard/plantillas', clave: 'plantillas', requiereSeccion: false, icono: 'download' },
   { label: 'Secciones', ruta: '/dashboard/secciones', clave: 'secciones', requiereSeccion: false, icono: 'layers' },
   { label: 'Perfil', ruta: '/dashboard/perfil', clave: 'perfil', requiereSeccion: false, icono: 'user' },
+  ...(revisionElineIA ? [{ label: 'ELINE-IA', ruta: '/revision/eline-ia', clave: 'eline-ia', requiereSeccion: false, icono: 'sparkles' }] : []),
 ]

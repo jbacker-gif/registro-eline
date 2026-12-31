@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useId, useState } from 'react'
 import { supabase } from '../../../lib/supabase'
+import { AccesoElineIA } from '../../../components/acceso-eline-ia'
 import { MINIMO_CONTRASENA, ayudaContrasena } from '../../../lib/contrasena'
 import { campoAcceso as campoBase, labelAcceso as labelClase } from '../../../components/acceso-eline-ui'
 
@@ -231,6 +232,8 @@ export default function PerfilMaestro() {
         <h1 className="text-2xl font-bold tracking-tight text-slate-950">Perfil del maestro</h1>
         <p className="mt-1 text-sm text-slate-600">Actualiza tus datos para los boletines o administra tu contraseña de ELINE.</p>
       </header>
+
+      <AccesoElineIA />
 
       <div className="grid max-w-md grid-cols-2 gap-1 rounded-xl border border-slate-200 bg-slate-100 p-1" role="group" aria-label="Opciones del perfil">
         {([['datos', 'Datos y centro'], ['seguridad', 'Seguridad']] as const).map(([id, nombre]) => (
