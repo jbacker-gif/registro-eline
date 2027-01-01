@@ -1,19 +1,19 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { supabase } from './supabase'
-import { consultarIA, cuentaDocente } from './eline-ia-simulacion'
+import { consultarIA, cuentaDocente, TOKENS_PILOTO } from './eline-ia-simulacion'
 import { validarActividad } from '../app/dashboard/boletines/biblioteca-estrategias'
 
-type Saldo = { usuario:string; saldo:number; retenidos:number; disponible:boolean; ejemplo:string|null }
+type Saldo = { usuario:string; saldo:number; recargas:number; retenidos:number; disponible:boolean; ejemplo:string|null }
 const evento = 'eline:saldo-piloto'
-const valido = (n:unknown): n is number => typeof n === 'number' && Number.isInteger(n) && n >= 0 && n <= 20000
+const valido = (n:unknown): n is number => typeof n === 'number' && Number.isInteger(n) && n >= 0 && n <= TOKENS_PILOTO + 10000
 
-async function consultar(usuario:string, codigos:string[]) {
+async function consultar(usuario:string, codigos:string[], numero?:number) {
   const {data:{session}} = await supabase.auth.getSession()
   if (!session || session.user.id !== usuario) throw Error('Actualiza la sesión.')
   if (codigos.length && !consultarIA(cuentaDocente(usuario)).preferencias.activa) throw Error('Asistente desactivado.')
   const respuesta = await fetch('/api/eline-ia', {
     method:'POST',cache:'no-store',redirect:'error',signal:AbortSignal.timeout(55000),
-    headers:{...(codigos.length ? {'x-eline-prueba':'confirmar-ejemplo'} : {}),'content-type':'application/json',authorization:'Bearer '+session.access_token},
+    headers:{...(numero !== undefined ? {'x-eline-recarga':String(numero)} : {}),...(codigos.length ? {'x-eline-prueba':'confirmar-ejemplo'} : {}),'content-type':'application/json',authorization:'Bearer '+session.access_token},
     body:JSON.stringify(codigos),
   })
   if (!respuesta.ok) throw Error('Servicio no disponible.')
@@ -30,22 +30,57 @@ export async function probarEjemplo(usuario:string) {
   } finally { window.dispatchEvent(new Event(evento)) }
 }
 
-export function useSaldoPiloto(usuario?:string) {
+function leerSaldo(usuario:string, r:Awaited<ReturnType<typeof consultar>>): Saldo|null {
+  if (r?.estado !== 'piloto' || !valido(r.recargas) || r.recargas>2 ||
+      !valido(r.saldo) || r.saldo>TOKENS_PILOTO+5000*r.recargas ||
+      !valido(r.retenidos) || r.retenidos>r.saldo) return null
+  return {usuario,saldo:r.saldo,recargas:r.recargas,retenidos:r.retenidos,
+    disponible:r.disponible === true,ejemplo:typeof r.ejemplo==='string' ? r.ejemplo : null}
+}
+
+export function useSaldoPiloto(usuario:string) {
   const [actual,setActual] = useState<Saldo|null>(null)
+  const [pendiente,setPendiente] = useState(false)
+  const [mensaje,setMensaje] = useState('')
+  const turno = useRef(0)
+  const bloqueo = useRef(false)
   useEffect(()=>{
-    if (!usuario) return
-    let turno = 0
     const actualizar = async () => {
-      const n = ++turno
+      if (bloqueo.current) return
+      const n = ++turno.current
       const r = await consultar(usuario,[]).catch(()=>null)
-      if (n !== turno) return
-      setActual(r?.estado === 'piloto' && valido(r.saldo) && valido(r.retenidos) && r.retenidos<=r.saldo
-        ? {usuario,saldo:r.saldo,retenidos:r.retenidos,disponible:r.disponible === true,ejemplo:typeof r.ejemplo==='string' ? r.ejemplo : null} : null)
+      if (n === turno.current) setActual(leerSaldo(usuario,r))
     }
     void actualizar()
     window.addEventListener(evento,actualizar)
     window.addEventListener('focus',actualizar)
-    return ()=>{ turno++; window.removeEventListener(evento,actualizar);window.removeEventListener('focus',actualizar) }
+    return ()=>{ turno.current++; window.removeEventListener(evento,actualizar);window.removeEventListener('focus',actualizar) }
   },[usuario])
-  return actual?.usuario === usuario ? actual : null
+  const piloto = actual?.usuario === usuario ? actual : null
+  async function recargar(numero:number) {
+    if (!piloto || bloqueo.current || numero !== piloto.recargas+1 || numero > 2) return
+    bloqueo.current=true
+    const n=++turno.current
+    setPendiente(true)
+    setMensaje('Confirmando la recarga…')
+    try {
+      const r = await consultar(usuario,[],numero)
+      const nuevo = leerSaldo(usuario,r)
+      if (!nuevo || nuevo.recargas < numero) throw Error()
+      if (n !== turno.current) return
+      setActual(nuevo)
+      setMensaje(r.aplicada === true ? 'Se sumaron 5,000 tokens gratis a tu saldo.' : 'Esa recarga ya estaba aplicada. No se duplicó.')
+    } catch {
+      // Tras un corte consultar únicamente, sin volver a solicitar ninguna recarga.
+      const recuperado = leerSaldo(usuario,await consultar(usuario,[]).catch(()=>null))
+      if (n !== turno.current) return
+      setActual(recuperado)
+      setMensaje(recuperado && recuperado.recargas >= numero ? 'Recarga confirmada al actualizar el saldo.' :
+        'No se pudo confirmar la recarga. Actualiza la página para revisar tu saldo.')
+    } finally {
+      bloqueo.current=false
+      if (n === turno.current) setPendiente(false)
+    }
+  }
+  return {piloto,pendiente,mensaje,recargar}
 }

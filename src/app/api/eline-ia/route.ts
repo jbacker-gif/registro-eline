@@ -22,6 +22,8 @@ export async function POST(req:Request) {
       req.headers.get('content-type') !== 'application/json') return responder({},403)
   const longitud = Number(req.headers.get('content-length'))
   if (!Number.isInteger(longitud) || longitud <= 0 || longitud > 160) return responder({},400)
+  const recarga = req.headers.get('x-eline-recarga')
+  if (recarga !== null && (recarga !== '1' && recarga !== '2' || req.headers.has('x-eline-prueba'))) return responder({},400)
   let codigos:string[]
   try {
     const raw = await req.text()
@@ -31,15 +33,18 @@ export async function POST(req:Request) {
     // Un cliente anterior, aunque tenga sesión, no puede activar una generación.
     if (body.length && (body.length !== 1 || body[0] !== '4:1:1:0' ||
         req.headers.get('x-eline-prueba') !== 'confirmar-ejemplo')) throw Error()
+    if (recarga !== null && body.length) throw Error()
     body.forEach(focoCatalogo)
     codigos = body
   } catch { return responder({},400) }
 
   const rpc = async (accion:string, extra:Record<string,unknown> = {}) => {
-    const r = await fetch(process.env.NEXT_PUBLIC_SUPABASE_URL + '/rest/v1/rpc/eline_ia_piloto_v1',{
+    const funcion = accion === 'saldo' ? 'eline_ia_recargas_v1' : 'eline_ia_piloto_v1'
+    const parametros = accion === 'saldo' ? {clave,numero:Number(recarga ?? 0)} : {clave,accion,...extra}
+    const r = await fetch(process.env.NEXT_PUBLIC_SUPABASE_URL + '/rest/v1/rpc/'+funcion,{
       method:'POST', cache:'no-store',redirect:'error',signal:AbortSignal.timeout(6500),
       headers:{apikey:process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!,authorization:auth,'content-type':'application/json'},
-      body:JSON.stringify({clave,accion,...extra}),
+      body:JSON.stringify(parametros),
     })
     if(!r.ok)throw Error('Cupo no disponible')
     return r.json()
@@ -47,7 +52,7 @@ export async function POST(req:Request) {
   try {
     if(!codigos.length) {
       const r = await rpc('saldo')
-      return r.estado === 'piloto' ? responder({estado:'piloto',saldo:r.saldo,retenidos:r.retenidos,disponible:r.disponible,ejemplo:r.ejemplo}) : local()
+      return r.estado === 'piloto' ? responder({estado:'piloto',saldo:r.saldo,recargas:r.recargas,aplicada:r.aplicada,retenidos:r.retenidos,disponible:r.disponible,ejemplo:r.ejemplo}) : local()
     }
     let r = await rpc('reservar',{focos:codigos})
     if (r.estado === 'reservado') {

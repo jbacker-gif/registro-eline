@@ -37,7 +37,8 @@ const boton = 'inline-flex min-h-11 items-center justify-center rounded-xl px-4 
 
 function ConfiguracionElineIA({ id }: { id: string }) {
   const usuario = cuentaDocente(id)
-  const piloto = useSaldoPiloto(id)
+  const {piloto, pendiente: recargando, mensaje, recargar} = useSaldoPiloto(id)
+  const [confirmar, setConfirmar] = useState<number|null>(null)
   const [intento, setIntento] = useState('')
   async function probar() {
     if (!piloto?.disponible || !forma.activa || intento ||
@@ -124,11 +125,30 @@ function ConfiguracionElineIA({ id }: { id: string }) {
       <section id="consumo-ia" className={card} aria-labelledby="saldo-ia">
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div><h2 id="saldo-ia" className="text-xl font-bold">Tokens de ELINE-IA</h2>
-          <p className="mt-1 text-sm text-slate-600">Piloto · Un único cupo por docente para todas sus secciones y períodos.</p></div>
-          <p className="rounded-xl bg-teal-50 px-4 py-2 text-sm font-semibold text-teal-900"><strong className="text-xl tabular-nums">{mostrarTokens(piloto ? piloto.saldo-piloto.retenidos : TOKENS_PILOTO)}</strong> {piloto ? 'tokens disponibles de 20,000' : 'tokens previstos'}</p>
+          <p className="mt-1 text-sm text-slate-600">Piloto · El saldo se comparte entre todas tus secciones y períodos.</p></div>
+          <p className="rounded-xl bg-teal-50 px-4 py-2 text-sm font-semibold text-teal-900"><strong className="text-xl tabular-nums">{mostrarTokens(piloto ? piloto.saldo-piloto.retenidos : TOKENS_PILOTO)}</strong> {piloto ? 'tokens disponibles de ' + mostrarTokens(TOKENS_PILOTO + piloto.recargas*5000) : 'tokens previstos'}</p>
         </div>
         <p className="mt-3 text-sm text-slate-700">Al aprobar correcciones, ELINE puede adaptar futuros borradores. Si un estilo se repite, el banco común recibe solo su código para revisión de ADSP, sin el texto ni los datos del estudiante.</p>
-        <p className="mt-3 text-sm text-slate-700">Las recargas están desactivadas durante el piloto. Las sugerencias locales y la redacción manual no gastan tokens.</p>
+        {piloto && <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-teal-200 bg-teal-50 p-4">
+          <div>
+            <h3 className="font-semibold text-teal-950">Recargas gratuitas del piloto</h3>
+            <p className="mt-1 text-sm text-teal-900">{piloto.recargas === 2 ? 'Ya usaste tus dos recargas gratuitas.' :
+              piloto.recargas === 1 ? 'Te queda 1 recarga de 5,000 tokens.' : 'Tienes 2 recargas de 5,000 tokens cada una.'}</p>
+          </div>
+          {piloto.recargas < 2 && (confirmar === piloto.recargas+1 ?
+            <div className="w-full rounded-xl bg-white p-3" role="group" aria-label="Confirmar recarga">
+              <p className="text-sm font-medium">¿Usar la recarga {confirmar} de 2? Sumarás 5,000 tokens sin costo.</p>
+              <div className="mt-3 flex flex-wrap gap-2">
+                <button type="button" className={boton+' bg-teal-800 text-white hover:bg-teal-900'} disabled={recargando}
+                  onClick={() => { setConfirmar(null); void recargar(confirmar) }}>Confirmar recarga</button>
+                <button type="button" className={boton+' text-slate-800 border border-slate-300'} onClick={() => setConfirmar(null)}>Cancelar</button>
+              </div>
+            </div> :
+            <button type="button" disabled={recargando} className={boton+' bg-teal-800 text-white hover:bg-teal-900'}
+              onClick={() => setConfirmar(piloto.recargas+1)}>Recargar 5,000 gratis</button>)}
+        </div>}
+        <p role="status" className="mt-2 text-sm font-medium text-teal-950">{mensaje}</p>
+        <p className="mt-3 text-sm text-slate-700">Las sugerencias locales y la redacción manual no gastan tokens.</p>
         <p className="mt-2 text-sm text-teal-900">Boletines usa sugerencias locales. No envía datos a servicios de IA externos.</p>
         {piloto && <div className="mt-4 rounded-xl bg-slate-50 p-4">
           <h3 className="font-semibold text-slate-900">Prueba de conexión · Matemática de 4.º</h3>
