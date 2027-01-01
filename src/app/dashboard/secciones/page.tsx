@@ -2,9 +2,10 @@
 
 import { useState, useEffect, useRef, useCallback } from 'react'
 import { anoEscolarCerrado } from '../../../lib/ano-escolar'
+import { horarioDocente, normalizarAnoEscolar, turnos } from '../../../lib/tandas-seccion'
 import { supabase } from '../../../lib/supabase'
 
-type Seccion = { id: string; grado: string; identificador: string; tanda: string | null; ano_escolar: string | null }
+type Seccion = { id: string; grado: string; identificador: string; tanda: string | null; ano_escolar: string | null; areas_docente?: string[] | null }
 
 const grados = ['1ro', '2do', '3ro', '4to', '5to', '6to']
 const boton = 'inline-flex min-h-11 items-center justify-center rounded-lg px-4 text-sm font-semibold focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-700 disabled:opacity-60'
@@ -105,43 +106,13 @@ export default function MisSecciones() {
     mostrarFormulario(disparador)
   }
 
-  const normalizarAnoEscolar = (valor: string) => {
-    const limpio = valor.trim().replace(/\s+/g, '').replace(/[\/_.]/g, '-')
-    if (!limpio) return { valor: '', error: 'El año escolar es obligatorio.' }
-
-    const completoConGuion = limpio.match(/^(20\d{2})-(20\d{2})$/)
-    if (completoConGuion) {
-      const inicio = Number(completoConGuion[1])
-      const fin = Number(completoConGuion[2])
-      if (fin !== inicio + 1) return { valor: '', error: 'El año escolar debe ser consecutivo. Ej: 2025-2026.' }
-      return { valor: `${inicio}-${fin}`, error: '' }
-    }
-
-    const completoSinGuion = limpio.match(/^(20\d{2})(20\d{2})$/)
-    if (completoSinGuion) {
-      const inicio = Number(completoSinGuion[1])
-      const fin = Number(completoSinGuion[2])
-      if (fin !== inicio + 1) return { valor: '', error: 'El año escolar debe ser consecutivo. Ej: 2025-2026.' }
-      return { valor: `${inicio}-${fin}`, error: '' }
-    }
-
-    const cortoConGuion = limpio.match(/^(\d{2})-(\d{2})$/)
-    if (cortoConGuion) {
-      const inicio = 2000 + Number(cortoConGuion[1])
-      const fin = 2000 + Number(cortoConGuion[2])
-      if (fin !== inicio + 1) return { valor: '', error: 'El año escolar debe ser consecutivo. Ej: 2025-2026.' }
-      return { valor: `${inicio}-${fin}`, error: '' }
-    }
-
-    const cortoSinGuion = limpio.match(/^(\d{2})(\d{2})$/)
-    if (cortoSinGuion) {
-      const inicio = 2000 + Number(cortoSinGuion[1])
-      const fin = 2000 + Number(cortoSinGuion[2])
-      if (fin !== inicio + 1) return { valor: '', error: 'El año escolar debe ser consecutivo. Ej: 2025-2026.' }
-      return { valor: `${inicio}-${fin}`, error: '' }
-    }
-
-    return { valor: '', error: 'Usa el formato 20xx-20xx. Ej: 2025-2026.' }
+  const anoValido = normalizarAnoEscolar(anoEscolar).valor
+  const horario = horarioDocente(secciones, anoValido, seccionEditando?.id)
+  const elegida = horario.permite(tanda) ? tanda : ''
+  const cambiarAno = (valor: string) => {
+    setAnoEscolar(valor)
+    const control = horarioDocente(secciones, normalizarAnoEscolar(valor).valor, seccionEditando?.id)
+    if (!seccionEditando && control.soloNoche) setTanda('Nocturna')
   }
 
   const normalizarAnoEnFormulario = () => {
@@ -165,14 +136,35 @@ export default function MisSecciones() {
 
       const gradoNormalizado = grado.trim()
       const identificadorNormalizado = identificador.trim().toUpperCase()
-      const tandaNormalizada = tanda || 'Matutina'
-
-      const existe = secciones.find(s =>
+      // Otra pestaña pudo cambiar el horario mientras se llenaba el formulario.
+      const { data: actuales, count, error: fallo } = await supabase.from('secciones')
+        .select('*', { count: 'exact' }).eq('user_id', userId)
+      if (fallo || !actuales || actuales.length !== count) {
+        setMensaje({ texto: 'No se pudo verificar tu horario. Reintenta antes de guardar.', tipo: 'error' })
+        return
+      }
+      setSecciones(actuales)
+      if (seccionEditando) {
+        const actual = actuales.find(s => s.id === seccionEditando.id)
+        if (!actual || actual.grado !== seccionEditando.grado || actual.identificador !== seccionEditando.identificador ||
+          actual.ano_escolar !== seccionEditando.ano_escolar || actual.tanda !== seccionEditando.tanda ||
+          JSON.stringify(actual.areas_docente) !== JSON.stringify(seccionEditando.areas_docente)) {
+          setMensaje({ texto: 'La sección cambió. Cancela la edición y vuelve a abrirla.', tipo: 'error' })
+          return
+        }
+      }
+      const control = horarioDocente(actuales, anoNormalizado.valor, seccionEditando?.id)
+      if (!elegida || !control.permite(elegida)) {
+        setMensaje({ texto: control.aviso || 'Selecciona una tanda válida.', tipo: 'error' })
+        return
+      }
+      const tandaNormalizada = elegida
+      const existe = actuales.find(s =>
         s.id !== seccionEditando?.id &&
         s.grado === gradoNormalizado &&
         String(s.identificador || '').trim().toUpperCase() === identificadorNormalizado &&
         (s.tanda || 'Matutina') === tandaNormalizada &&
-        (s.ano_escolar || '') === anoNormalizado.valor
+        normalizarAnoEscolar(s.ano_escolar ?? '').valor === anoNormalizado.valor
       )
       if (existe) {
         setMensaje({ texto: 'Ya tienes registrada esta misma sección, tanda y año escolar.', tipo: 'error' })
@@ -185,11 +177,16 @@ export default function MisSecciones() {
         tanda: tandaNormalizada,
         ano_escolar: anoNormalizado.valor,
       }
-      const { error } = seccionEditando
-        ? await supabase.from('secciones').update(payload).eq('id', seccionEditando.id).eq('user_id', userId)
-        : await supabase.from('secciones').insert([{ ...payload, user_id: userId }])
+      const { data: guardada, error } = seccionEditando
+        ? await supabase.from('secciones').update(payload).eq('id', seccionEditando.id).eq('user_id', userId).select('id').single()
+        : await supabase.from('secciones').insert([{ ...payload, user_id: userId }]).select('id').single()
 
-      if (error) throw error
+      if (error?.message === 'ELINE_TANDA_EXTENDIDA') {
+        await cargarSecciones(userId)
+        setMensaje({ texto: 'El horario cambió. La jornada extendida solo admite una sección nocturna adicional.', tipo: 'error' })
+        return
+      }
+      if (error || !guardada?.id) throw Error('Sin confirmación')
 
       setMensaje({ texto: seccionEditando ? 'Sección actualizada.' : 'Sección creada.', tipo: 'exito' })
       cerrarFormulario()
@@ -241,7 +238,7 @@ export default function MisSecciones() {
         </div>
         <button
           type="button" aria-expanded={formularioAbierto} aria-controls={formularioAbierto ? 'formulario-seccion' : undefined}
-          className={primario + ' shrink-0'} disabled={!userId || guardando || !!eliminando}
+          className={primario + ' shrink-0'} disabled={!userId || errorCarga || guardando || !!eliminando}
           onClick={e => { limpiarFormulario(); mostrarFormulario(e.currentTarget) }}
         >
           + Nueva sección
@@ -276,25 +273,29 @@ export default function MisSecciones() {
                   value={identificador} onChange={e => setIdentificador(e.target.value.toUpperCase())} placeholder="Ej.: A" className={campo + ' uppercase'}/>
               </div>
               <div className="min-w-0">
-                <label className={etiqueta} htmlFor="seccion-tanda">Tanda</label>
-                <select id="seccion-tanda" required value={tanda} onChange={e => setTanda(e.target.value)} className={campo}>
-                  <option value="Matutina">Matutina (mañana)</option>
-                  <option value="Vespertina">Vespertina (tarde)</option>
-                  <option value="Jornada Extendida">Jornada Extendida</option>
-                  <option value="Nocturna">Nocturna (noche)</option>
-                </select>
-              </div>
-              <div className="min-w-0">
                 <label className={etiqueta} htmlFor="seccion-ano">Año escolar</label>
                 <input id="seccion-ano" type="text" required autoComplete="off" aria-describedby="seccion-ano-ayuda"
-                  value={anoEscolar} onChange={e => setAnoEscolar(e.target.value)} onBlur={normalizarAnoEnFormulario}
+                  value={anoEscolar} onChange={e => cambiarAno(e.target.value)} onBlur={normalizarAnoEnFormulario}
                   placeholder="Ej.: 2026-2027" className={campo}/>
                 <p id="seccion-ano-ayuda" className="mt-1.5 text-xs leading-relaxed text-slate-600">Puedes escribir 2627 o 26-27; se ajustará a 2026-2027.</p>
+              </div>
+              <div className="min-w-0">
+                <label className={etiqueta} htmlFor="seccion-tanda">Tanda</label>
+                <select id="seccion-tanda" required value={elegida} onChange={e => setTanda(e.target.value)}
+                  aria-describedby="ayuda-tanda" className={campo}>
+                  {!elegida && <option value="" disabled>Selecciona otra tanda</option>}
+                  {turnos.map((t, i) => <option value={t} key={t} disabled={!horario.permite(t)}>
+                    {['Matutina (mañana)', 'Vespertina (tarde)', 'Jornada Extendida', 'Nocturna (noche)'][i]}
+                  </option>)}
+                </select>
+                <p id="ayuda-tanda" role="status" className="mt-1.5 text-sm leading-relaxed text-teal-900">
+                  {horario.aviso || (elegida === 'Jornada Extendida' ? 'Ocupa mañana y tarde. Puedes añadir una sección completa nocturna.' : '')}
+                </p>
               </div>
             </fieldset>
             {mensajeVisible}
             <div className="grid grid-cols-1 gap-2 min-[420px]:flex min-[420px]:flex-wrap">
-              <button type="submit" disabled={guardando} className={primario}>
+              <button type="submit" disabled={guardando || !elegida || errorCarga} className={primario}>
                 {guardando ? 'Guardando…' : seccionEditando ? 'Guardar cambios' : 'Crear sección'}
               </button>
               <button type="button" disabled={guardando} className={secundario} onClick={() => {
