@@ -6,6 +6,7 @@ import {
   consultarIA, TOKENS_PILOTO, guardarPreferenciasIA,
   suscribirIA, mostrarTokens, cuentaDocente, type PreferenciasIA,
 } from '../../../lib/eline-ia-simulacion'
+import { useSaldoPiloto, probarEjemplo } from '../../../lib/piloto-ia'
 import { aplicarEstilo } from './estilo'
 
 import { supabase } from '../../../lib/supabase'
@@ -20,7 +21,7 @@ export default function AsistenteIA() {
     return () => { activo = false }
   }, [])
   if (!id) return <p role="status" className="p-5">{id === null ? 'Cargando preferencias…' : 'Inicia sesión para configurar el asistente.'}</p>
-  return <ConfiguracionElineIA key={id} usuario={cuentaDocente(id)} />
+  return <ConfiguracionElineIA key={id} id={id} />
 }
 
 const leer = (usuario: string) => {
@@ -34,7 +35,17 @@ const card = 'min-w-0 rounded-2xl border border-emerald-100 bg-white p-5 shadow-
 const campo = 'mt-2 block min-h-11 w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-base outline-none focus:border-teal-700 focus:ring-2 focus:ring-teal-200'
 const boton = 'inline-flex min-h-11 items-center justify-center rounded-xl px-4 py-2 text-sm font-semibold focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-teal-700 disabled:opacity-50'
 
-function ConfiguracionElineIA({ usuario }: { usuario: string }) {
+function ConfiguracionElineIA({ id }: { id: string }) {
+  const usuario = cuentaDocente(id)
+  const piloto = useSaldoPiloto(id)
+  const [intento, setIntento] = useState('')
+  async function probar() {
+    if (!piloto?.disponible || !forma.activa || intento ||
+        !window.confirm('¿Enviar un ejemplo ficticio de Matemática de 4.º a GPT-5? Se descontarán los tokens de una sola consulta si el resultado es válido.')) return
+    setIntento('Consultando el ejemplo…')
+    try { setIntento(await probarEjemplo(id)) }
+    catch { setIntento('No se pudo confirmar el resultado. No repitas la prueba hasta verificar el consumo.') }
+  }
   const datos = useSyncExternalStore(suscribirIA, () => leer(usuario), inicial)
   const cuenta: ReturnType<typeof consultarIA> | null = !datos || datos === 'error' ? null : JSON.parse(datos)
   const [edicion, editar] = useState<Partial<Estilo>>({})
@@ -62,7 +73,7 @@ function ConfiguracionElineIA({ usuario }: { usuario: string }) {
   return <div className="mx-auto w-full max-w-6xl space-y-5 p-4 text-slate-900 sm:p-6">
     <header className="flex flex-wrap items-start justify-between gap-3">
       <div><h1 className="text-3xl font-bold tracking-tight">Asistente IA</h1><p className="mt-1 text-sm text-slate-600">Configura las sugerencias de ELINE para tus boletines.</p></div>
-      <span className="rounded-full bg-violet-100 px-3 py-1 text-sm font-semibold text-violet-800">Sugerencias locales</span>
+      <span className="rounded-full bg-violet-100 px-3 py-1 text-sm font-semibold text-violet-800">{piloto ? 'Piloto ELINE-IA' : 'Sugerencias locales'}</span>
     </header>
     {!datos && <p role="status" className="text-sm text-slate-600">Cargando preferencias de prueba…</p>}
     {datos === 'error' && <p role="alert">No se pudo acceder al almacenamiento de este navegador.</p>}
@@ -114,10 +125,19 @@ function ConfiguracionElineIA({ usuario }: { usuario: string }) {
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div><h2 id="saldo-ia" className="text-xl font-bold">Tokens de ELINE-IA</h2>
           <p className="mt-1 text-sm text-slate-600">Piloto · Un único cupo por docente para todas sus secciones y períodos.</p></div>
-          <p className="rounded-xl bg-teal-50 px-4 py-2 text-sm font-semibold text-teal-900"><strong className="text-xl tabular-nums">{mostrarTokens(TOKENS_PILOTO)}</strong> tokens asignados</p>
+          <p className="rounded-xl bg-teal-50 px-4 py-2 text-sm font-semibold text-teal-900"><strong className="text-xl tabular-nums">{mostrarTokens(piloto ? piloto.saldo-piloto.retenidos : TOKENS_PILOTO)}</strong> {piloto ? 'tokens disponibles de 20,000' : 'tokens previstos'}</p>
         </div>
         <p className="mt-3 text-sm text-slate-700">Las recargas están desactivadas durante el piloto. Las sugerencias locales y la redacción manual no gastan tokens.</p>
-        <p className="mt-2 text-sm text-teal-900">Modo local. No se envían datos a servicios de IA externos.</p>
+        <p className="mt-2 text-sm text-teal-900">Boletines usa sugerencias locales. No envía datos a servicios de IA externos.</p>
+        {piloto && <div className="mt-4 rounded-xl bg-slate-50 p-4">
+          <h3 className="font-semibold text-slate-900">Prueba de conexión · Matemática de 4.º</h3>
+          <p className="my-2 text-sm text-slate-700">Solo el ejemplo ficticio se envía a GPT-5 al confirmarlo. No se usan datos de estudiantes. Un único intento para toda la cuenta.</p>
+          {piloto.disponible && !intento &&
+            <button type="button" disabled={!forma.activa} className={boton+' bg-teal-800 text-white'} onClick={probar}>Probar GPT-5 con un ejemplo</button>}
+          {!forma.activa && piloto.disponible && <p>Activa las sugerencias para hacer la prueba.</p>}
+          <p role="status" className="mt-2">{piloto.ejemplo || intento || (!piloto.disponible ? 'Prueba no disponible. No se enviarán más consultas.' : '')}</p>
+        </div>}
+        {piloto && piloto.retenidos>0 && <p role="status">{mostrarTokens(piloto.retenidos)} tokens reservados hasta verificar el consumo. Puedes seguir con sugerencias locales.</p>}
       </section>
     </>}
   </div>
