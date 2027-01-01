@@ -23,6 +23,21 @@ assert.equal(check(tres,'ampliado').restan,0)
 assert.equal(check([{...grupo,grado:'2do',areas:materias('2do')}]).usados,8)
 for(const c of [{grado:'2do',areas:['7']},{cantidad:46},{cantidad:0},{areas:[]},{areas:['0','0']},{ano:'25'},{grado:'7mo'}]) assert.ok(check([{...grupo,...c}]).error)
 assert.ok(check([grupo,grupo]).error)
+const ext={...grupo,grado:'2do',tanda:'Jornada Extendida'}
+const nocturna=tres[2]
+for(const plan of ['base','ampliado']){
+ for(const t of [grupo,otra,{...ext,centro:'B'}]){
+  for(const par of [[t,ext],[ext,t],[{...ext,areas:materias('2do')},t],[ext,{...t,areas:materias(t.grado)}]]){
+   assert.match(check(par,plan).error,/ocupa mañana y tarde/)
+  }
+ }
+ assert.equal(check([ext,nocturna],plan).error,'')
+ assert.equal(check([nocturna,ext],plan).error,'')
+ assert.equal(check([ext,...rotar(8)],plan).error,'')
+ assert.match(check([ext,nocturna,{...nocturna,letra:'B'}],plan).error,/Ya tienes/)
+}
+assert.equal(check([{...ext,areas:['4']},grupo]).error,'')
+assert.equal(check([ext,nocturna,...rotar(8)],'ampliado').error,'')
 const b={grupo:'A',alumnos:['s'],curso:['0','4'],encargos:[
  {grupo:'A',docente:'t',rol:'titular',areas:['0'],activo:true},
  {grupo:'A',docente:'r',rol:'especialista',areas:['4'],activo:true}],notas:{},presentes:{}}

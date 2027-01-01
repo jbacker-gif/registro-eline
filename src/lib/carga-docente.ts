@@ -13,6 +13,16 @@ export type Grupo = {
 }
 export const claveGrupo = (g:Grupo)=>JSON.stringify([g.centro,g.ano,g.grado,g.letra.trim().toUpperCase(),g.tanda])
 export const coste = (g:Grupo) => g.areas === null || g.areas.length === materias(g.grado).length ? 8 : g.areas.length
+// La jornada extendida ocupa mañana y tarde del docente, incluso entre centros.
+// Una asignatura suelta no equivale a ser titular de una sección completa.
+export function conflictoExtendida(grupos: Grupo[]) {
+  const completas = grupos.filter(g => coste(g) === 8)
+  if (!completas.some(g => g.tanda === 'Jornada Extendida')) return ''
+  const noches = completas.filter(g => g.tanda === 'Nocturna').length
+  if (completas.length - noches > 1) return 'La jornada extendida ocupa mañana y tarde. Solo puedes añadir una sección completa nocturna.'
+  return noches > 1 ? 'Ya tienes jornada extendida y una sección nocturna. No puedes agregar otra sección completa.' : ''
+}
+
 export type Plan = 'base'|'ampliado'
 export const planes = {base:{precio:250,cupo:16},ampliado:{precio:350,cupo:24}}
 export function evaluar(grupos:Grupo[], plan:Plan, ano:string) {
@@ -30,6 +40,7 @@ export function evaluar(grupos:Grupo[], plan:Plan, ano:string) {
     vistos.add(clave)
     usados+=coste(g)
   }
+  if(!error) error=conflictoExtendida(grupos)
   if(!error && usados>cupo) error=usados>24?'Superas el máximo de 24. Reduce la carga para continuar.':'Superas el cupo de 16. Reduce la carga o prueba el plan ampliado.'
   return {cupo,precio,usados,restan:cupo-usados,error}
 }

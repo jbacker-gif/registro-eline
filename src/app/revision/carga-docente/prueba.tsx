@@ -1,7 +1,7 @@
 'use client'
 import Image from 'next/image'
 import { useEffect, useRef, useState } from 'react'
-import { catalogo, claveGrupo, coste, evaluar, grados, materias, nombres, tandas, type Grupo, type Plan } from '@/lib/carga-docente'
+import { catalogo, claveGrupo, conflictoExtendida, coste, evaluar, grados, materias, nombres, tandas, type Grupo, type Plan } from '@/lib/carga-docente'
 import { IconoAsignatura } from '../../dashboard/icono-asignatura'
 import Compartida from './compartida'
 
@@ -49,21 +49,26 @@ function Editor({actual,guardar,cerrar,eliminar,lista,plan}:{actual:Grupo;guarda
   const campos=(p:Partial<Grupo>)=>{set({...g,...p});quitar(false)}
   const resultado=evaluar([...lista,g],modo,ano)
   const m=materias(g.grado)
+  const completa=coste(g)===8
+  const bloqueadas=tandas.filter(t=>conflictoExtendida([...lista,{...g,tanda:t,areas:null}]))
+  const sinHorario=bloqueadas.length===tandas.length
+  const conExtendida=lista.some(x=>x.tanda==='Jornada Extendida'&&coste(x)===8)
   return <dialog className="editor" ref={dialog} onCancel={cerrar} aria-labelledby="titulo-grupo">
     <form onSubmit={e=>{e.preventDefault();if(!resultado.error&&!confirmar)guardar(g,modo)}}>
     <header><h2 id="titulo-grupo">{eliminar?'Editar sección':'Agregar sección'}</h2><button type="button" aria-label="Cerrar" onClick={cerrar}><Simbolo tipo="salir"/></button></header>
     <div className="cuerpo">
     <div className="pares">
     <label>Centro<select value={g.centro} onChange={e=>campos({centro:e.target.value})}><option>Centro 01</option><option>Centro 02</option></select></label>
-    <label>Tanda<select value={g.tanda} onChange={e=>campos({tanda:e.target.value})}>{tandas.map(t=><option key={t}>{t}</option>)}</select></label>
+    <label>Tanda<select value={g.tanda} onChange={e=>campos({tanda:e.target.value})}>{tandas.map(t=><option key={t} disabled={completa&&bloqueadas.includes(t)}>{t}</option>)}</select></label>
     </div>
+    {conExtendida&&<p className="aviso">{sinHorario?'Ya cubres la jornada extendida y la noche. Solo puedes añadir asignaturas sueltas.':'La jornada extendida ocupa mañana y tarde. La única sección completa adicional es nocturna.'}</p>}
     <div className="tercia">
     <label>Grado<select value={g.grado} onChange={e=>{const grado=e.target.value;campos({grado,areas:g.areas?.filter(a=>materias(grado).includes(a))??null})}}>{grados.map((grado,i)=><option key={grado} value={grado}>{i+1}.º</option>)}</select></label>
     <label>Sección<select value={g.letra} onChange={e=>campos({letra:e.target.value})}>{'ABCDEFGHIJKLMNOPQRSTUVWXYZ'.split('').map(l=><option key={l}>{l}</option>)}</select></label>
     <label>Estudiantes<input type="number" min="1" max="45" required value={g.cantidad||''} onChange={e=>campos({cantidad:Number(e.target.value)})}/></label>
     </div>
     <h3>¿Qué asignaturas impartes?</h3>
-    <div className="doble"><button type="button" aria-pressed={!g.areas} onClick={()=>campos({areas:null})}>Todas</button><button type="button" aria-pressed={!!g.areas} onClick={()=>campos({areas:g.areas??[]})}>Solo algunas</button></div>
+    <div className="doble"><button type="button" disabled={sinHorario} aria-pressed={!g.areas} onClick={()=>campos({areas:null})}>Todas</button><button type="button" aria-pressed={!!g.areas} onClick={()=>campos({areas:g.areas??[]})}>Solo algunas</button></div>
     {g.areas?<div className="asigs">{catalogo.filter(c=>m.includes(c.id)).map(c=>
       <label key={c.id}><input type="checkbox" checked={g.areas!.includes(c.id)} onChange={e=>campos({areas:e.target.checked?[...g.areas!,c.id]:g.areas!.filter(a=>a!==c.id)})}/><IconoAsignatura nombre={c.nombre}/>{c.nombre}</label>)}</div>:<p className="suave">{m.length} asignaturas del grado · Equivale a 8 cupos.</p>}
     {eliminar&&<button type="button" className="peligro" onClick={()=>quitar(!confirmar)}>{confirmar?'Cancelar retiro':'Quitar de mi ejemplo'}</button>}
@@ -71,7 +76,7 @@ function Editor({actual,guardar,cerrar,eliminar,lista,plan}:{actual:Grupo;guarda
     <footer>
     {confirmar?<button type="button" className="boton rojo" onClick={eliminar}>Confirmar retiro de {titulo(actual)}</button>:<>
     <p role="status" className={resultado.error?'alerta':'bien'}>{resultado.error||('Usarías '+resultado.usados+' de '+resultado.cupo+' cupos.')}</p>
-    {resultado.usados>16&&resultado.usados<=24&&modo==='base'&&<button type="button" className="ligero" onClick={()=>cambiar('ampliado')}>Probar ampliado · RD$350 / mes</button>}
+    {!conflictoExtendida([...lista,g])&&resultado.usados>16&&resultado.usados<=24&&modo==='base'&&<button type="button" className="ligero" onClick={()=>cambiar('ampliado')}>Probar ampliado · RD$350 / mes</button>}
     <button type="submit" className="boton" disabled={!!resultado.error}>Guardar en el ejemplo</button>
     </>}
     </footer>
@@ -93,6 +98,7 @@ export default function Prueba(){
         cambiar(s.ejemplos);elegir(s.indice)
       }
     }catch{}
+    if(new URLSearchParams(window.location.search).get('ejemplo')==='extendida') elegir(opciones.indexOf('Extendida'))
     cargado(true)
     })
     return ()=>cancelAnimationFrame(frame)
@@ -106,7 +112,9 @@ export default function Prueba(){
     cambiar(ejemplos.map((x,i)=>i===indice?{grupos:nuevos,plan:p}:x));avisar(m);editar(null)
   }
   const completos=grupos.filter(g=>coste(g)===8).length
-  const propuesta='EFGHIJKLMNOPQRSTUVWXYZABCD'.split('').map(l=>nuevo(4,l,1)).find(g=>!grupos.some(e=>claveGrupo(e)===claveGrupo(g)))!
+  const extendida=grupos.some(g=>g.tanda==='Jornada Extendida'&&coste(g)===8)
+  const noche=grupos.some(g=>g.tanda==='Nocturna'&&coste(g)===8)
+  const propuesta='EFGHIJKLMNOPQRSTUVWXYZABCD'.split('').map(l=>nuevo(4,l,extendida&&!noche?2:1,36,extendida&&noche?[]:null)).find(g=>!grupos.some(e=>claveGrupo(e)===claveGrupo(g)))!
   const tipo=!grupos.length?'Sin secciones':completos===grupos.length?'Titular':completos?'Mixto':'Rotativo'
   return <div className="cd">
    <div className="mast"><div><Image src="/eline-panel/eline.webp" width={40} height={40} alt="ELINE" unoptimized/><strong>ELINE</strong><span>Primaria</span><small>Vista previa · Sin cobros</small></div></div>
@@ -134,6 +142,7 @@ export default function Prueba(){
       </aside>
       <section className="lista">
        <div className="fila"><h2>{grupos.length===1?'1 sección':grupos.length+' secciones'}</h2><button className="boton" onClick={()=>editar(-1)}><Simbolo tipo="sumar"/>Agregar sección</button></div>
+       {extendida&&<p className="suave" style={{marginBottom:'1rem'}}>{noche?'Jornada extendida y nocturna cubiertas. No cabe otra sección completa.':'La jornada extendida cubre mañana y tarde. Solo puedes agregar otra sección completa de noche.'}</p>}
        {!grupos.length&&<p className="suave">Usa «Agregar sección» para empezar.</p>}
        {grupos.map((g,i)=><button key={claveGrupo(g)} className="tarjeta" onClick={()=>editar(i)} aria-label={'Editar '+titulo(g)+' '+g.tanda+' '+g.centro}>
        {g.areas?.length===1?<IconoAsignatura nombre={etiqueta(g)}/>:<span className="curso"><Simbolo tipo="grupo"/></span>}
