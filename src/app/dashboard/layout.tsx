@@ -155,7 +155,7 @@ function PanelActivo({ children }: { children: React.ReactNode }) {
   const grupos = [
     { titulo: 'Mi aula', claves: ['dashboard', 'asistencia', 'estudiantes', 'secciones'] },
     { titulo: 'Evaluación', claves: ['calificaciones', 'boletines', 'resumen'] },
-    { titulo: 'Herramientas', claves: ['calificaciones-masivas', 'plantillas', 'perfil'] },
+    { titulo: 'Herramientas', claves: ['calificaciones-masivas', 'plantillas', 'eline-ia', 'perfil'] },
   ]
   const activo = (ruta: string) => pathname === ruta || (ruta !== '/dashboard' && pathname.startsWith(ruta + '/'))
   const enlace = ({ ruta, label, icono, requiereSeccion }: (typeof menuItems)[number], corto?: string) => (

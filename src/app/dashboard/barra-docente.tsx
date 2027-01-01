@@ -47,7 +47,7 @@ export function BarraDocente({ nombre, secciones, seccion, cargando, errorSeccio
   const iniciales = nombre.split(/\s+/).slice(0, 2).map(parte => parte[0] || '').join('').toUpperCase()
   const terminosGlobales = normalizarBusqueda(busquedaGlobal).trim().split(/\s+/).filter(Boolean)
   const resultados = menuItems.filter(item => (!item.requiereSeccion || seccion) &&
-    terminosGlobales.every(termino => normalizarBusqueda(item.label).includes(termino)))
+    terminosGlobales.every(termino => normalizarBusqueda(item.clave === 'eline-ia' ? item.label + ' ELINE-IA ELINE-AI' : item.label).includes(termino)))
   const coincidenciasGlobales = terminosGlobales.length ? secciones.filter(sec => {
     const texto = normalizarBusqueda([sec.grado, sec.identificador, sec.nivel, sec.tanda, sec.ano_escolar].join(' '))
     return terminosGlobales.every(termino => texto.includes(termino))

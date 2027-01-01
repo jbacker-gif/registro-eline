@@ -8,6 +8,7 @@ import { BarraDocente } from './barra-docente'
 import type { PeriodoNota } from '../../lib/notas-seguras'
 import { anoEscolarCerrado } from '../../lib/ano-escolar'
 import { useSeccionCurricular } from './use-seccion-curricular'
+import { AccesoElineIA } from '../../components/acceso-eline-ia'
 
 const accionesPrincipales = [
   { titulo: 'Asistencia', descripcion: 'Pasa lista hoy', ruta: '/dashboard/asistencia' },
@@ -74,6 +75,8 @@ export default function Dashboard() {
           <Link href={rutaModulo('/dashboard/calificaciones', true)}>{anoCerrado ? 'Consultar notas' : 'Digitar notas'}</Link>
         </div>}
       </header>
+
+      <AccesoElineIA />
 
       {cargando ? <p role="status" className="rounded-xl border border-slate-200 bg-white p-4 text-sm text-slate-600">Cargando tus secciones…</p> : errorSecciones ? (
         <section className="rounded-xl border border-rose-200 bg-rose-50 p-4">

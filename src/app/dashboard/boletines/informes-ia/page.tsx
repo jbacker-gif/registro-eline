@@ -1,5 +1,7 @@
 'use client'
 
+import { useSyncExternalStore } from 'react'
+import { cuentaDocente, consultarIA, suscribirIA } from '../../../../lib/eline-ia-simulacion'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import Link from 'next/link'
 import { admiteInformeAvance, admiteInformesPortada, PERIODOS_INFORMES, paramsDeAvance, paramsDeInformes, periodoDeInformes, periodoParaGuardarInforme, type PeriodoInforme as Periodo } from '../../../../lib/contexto-informes'
@@ -29,6 +31,10 @@ const limite=(t:Tipo)=>t==='condicion_final'?240:t==='informe_avance'?1100:1600
 export default function InformesIA(){
  const [volverAnual,setVolverAnual]=useState(false)
  const [userId,setUserId]=useState('')
+ const activa=useSyncExternalStore(suscribirIA,()=>{
+   try{return !!userId && consultarIA(cuentaDocente(userId)).preferencias.activa}
+   catch{return false}
+ },()=>false)
  const [secciones,setSecciones]=useState<Seccion[]>([])
  const [seccionId,setSeccionId]=useState('')
  const [alumnos,setAlumnos]=useState<Alumno[]>([])
@@ -131,6 +137,7 @@ export default function InformesIA(){
   if(actual==='P4'&&tipo!=='condicion_final'&&seccion)return validarPortadasP4(seccion,userId,informes,ids)
  }
  const prepararLote=async()=>{
+  if (!activa) return
   if(lock.current||bloqueado||!seccion||actual!=='P4'||tipo==='condicion_final')return
   lock.current=true;setOcupado(true);setError('');setMensaje('')
   try{
@@ -277,7 +284,7 @@ export default function InformesIA(){
      <p className="mt-1">Al volver a Boletines se conserva tu período de trabajo: {periodo}.</p>
     </div>}
    <div id="lote-portada" className="scroll-mt-28">
-    {listo&&tipo!=='condicion_final'&&actual==='P4'&&<div className="mt-4 rounded-lg border border-violet-200 bg-violet-50 p-3">
+    {activa&&listo&&tipo!=='condicion_final'&&actual==='P4'&&<div className="mt-4 rounded-lg border border-violet-200 bg-violet-50 p-3">
      <h3 className="font-semibold text-violet-950">Borradores de portada por lote</h3>
      <p className="mt-1 text-sm text-slate-700">Usa las notas de P1 a P4 de toda la sección. Omite los estudiantes con notas incompletas o con un informe existente para el cierre. Las portadas anteriores se conservan y no sustituyen P4. Personaliza y revisa cada borrador antes de guardarlo.</p>
      <button type="button" className={prim+' mt-3'} disabled={bloqueado||!alumnos.length} onClick={()=>void prepararLote()}>Generar borradores de portada por lote</button>

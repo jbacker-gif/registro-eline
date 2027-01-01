@@ -3,7 +3,8 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { anoEscolarCerrado } from '../../../lib/ano-escolar'
 import { admiteInformeAvance, paramsDeAvance, paramsDeInformes } from '../../../lib/contexto-informes'
-import { consultarIA, descontarGuardadasSimuladasIA, comprobarCupoSimuladoIA, suscribirIA } from '../../../lib/eline-ia-simulacion'
+import { sugerenciasLocales } from './sugerencias-locales'
+import { cuentaDocente, consultarIA, mostrarTokens, guardarPreferenciasIA, descontarGuardadasSimuladasIA, comprobarCupoSimuladoIA, suscribirIA } from '../../../lib/eline-ia-simulacion'
 import { prepararBorradores } from './evaluacion-academica'
 import { guardarLoteObservaciones } from '../../../lib/observaciones-lote'
 import type { ModoBoletin } from '../../../lib/modos-boletin'
@@ -68,8 +69,8 @@ export default function PanelBoletines({ origen, periodoInicial, anual, recupera
   const anualActivo = modo === 'anual'
   const parcial = modo === 'traslado'
   const periodoEditor = anualActivo ? 'P4' : periodo
-  // El flujo nuevo solo se abre en el ejemplo sintético o con un backend de revisión aislado.
-  const lotesHabilitados = origen.demo
+  const asistenteLocal = !origen.demo
+  const lotesHabilitados = origen.demo || (!!usuario && !!datos && !parcial && !anoEscolarCerrado(datos.seccion.ano_escolar))
 
   useEffect(() => {
     let vigente = true
@@ -104,8 +105,8 @@ export default function PanelBoletines({ origen, periodoInicial, anual, recupera
   }, [origen,modo,periodo,revision])
 
   useEffect(() => {
-    if (!usuario || !origen.demo) return
-    const identificador = usuario
+    if (!usuario) return
+    const identificador = origen.demo ? usuario : cuentaDocente(usuario)
     function consultar() {
       try {
         const cuenta = consultarIA(identificador)
@@ -229,12 +230,14 @@ export default function PanelBoletines({ origen, periodoInicial, anual, recupera
 
   async function simular(vigentes: Datos, ids: string[], p: Periodo) {
     const biblioteca = origen.demo && origen.ensayoBiblioteca
-    if (!biblioteca) comprobarCupoSimuladoIA(vigentes.usuario, ids.length)
+    if (origen.demo && !biblioteca) comprobarCupoSimuladoIA(vigentes.usuario, ids.length)
     // El período anterior se consulta solo al simular. No se incorpora a la vista ni a la impresión.
     const previas = opciones.modo === 'periodo' && p !== 'P1' && origen.notasAnteriores
       ? await origen.notasAnteriores(vigentes, ids, p) : null
     const contexto = previas ? { ...vigentes, notas:new Map([...previas, ...vigentes.notas]) } : vigentes
-    const resultado = biblioteca ? await biblioteca(contexto,ids,p) : {
+    const resultado = asistenteLocal
+      ? await sugerenciasLocales(contexto, ids, p, consultarIA(cuentaDocente(vigentes.usuario)).preferencias)
+      : biblioteca ? await biblioteca(contexto,ids,p) : {
       textos:await prepararBorradores(contexto,ids,p), reutilizados:new Set<string>(), llamadas:0,
     }
     const { textos, reutilizados } = resultado
@@ -258,6 +261,34 @@ export default function PanelBoletines({ origen, periodoInicial, anual, recupera
         !vigentes.observaciones.some(o => o.estudiante_id === id && o.periodo === periodoEditor))
       setDatos(vigentes)
       if (!elegibles.length) return { guardadas:[] as string[], sinConfirmar:[] as string[], descontadas:0 }
+      if (asistenteLocal) {
+        const guardadas: string[] = []
+        const activa = () => consultarIA(cuentaDocente(vigentes.usuario)).preferencias.activa
+        for (let i = 0; i < elegibles.length; i += 6) {
+          if (!activa()) break
+          const bloque = elegibles.slice(i, i + 6)
+          try {
+            const { textos } = await simular(vigentes, bloque, periodoEditor)
+            for (const id of bloque) {
+              if (!activa()) break
+              const guardado = await origen.guardarTexto(vigentes, {
+                estudiante_id: id, periodo: periodoEditor, observacion_final: null,
+                observacion_ia: textos.get(id)!, estado: 'sugerida', actualizado_en: null,
+              })
+              if (guardado.estudiante_id !== id || guardado.periodo !== periodoEditor ||
+                  guardado.estado !== 'sugerida' || guardado.observacion_ia !== textos.get(id)) {
+                throw Error('No se pudo confirmar la sugerencia.')
+              }
+              guardadas.push(id)
+              actualizarTextos([guardado])
+            }
+          } catch (e) {
+            if (!guardadas.length) throw e
+            break
+          }
+        }
+        return { guardadas, sinConfirmar: elegibles.filter(id => !guardadas.includes(id)), descontadas: 0 }
+      }
       const { textos, reutilizados, llamadas } = await simular(vigentes, elegibles, periodoEditor)
       let descontadas = 0
       const resultado = await guardarLoteObservaciones(elegibles, id =>
@@ -282,6 +313,7 @@ export default function PanelBoletines({ origen, periodoInicial, anual, recupera
 
   async function generarPortadas() {
     if (!lotesHabilitados || bloqueado || historico || !anualActivo) return
+    if (asistenteLocal && (!preferencias?.activa || !window.confirm('¿Guardar como borradores las portadas pendientes con calificaciones completas? No se aprobarán automáticamente.'))) return
     limpiar()
     setOcupado(true)
     try {
@@ -292,9 +324,10 @@ export default function PanelBoletines({ origen, periodoInicial, anual, recupera
       const lote = borradoresAnualesPortada(nuevas.map(f => ({ id:f.id, filas:f.boletin.filasBoletin })),
         vigentes.informes, tipo, new Set())
       setDatos(vigentes)
-      const resultado = await guardarLoteObservaciones(nuevas.filter(f => lote.borradores['manual-' + f.id]).map(f => f.id), id =>
-        origen.guardarPortada(vigentes, { estudiante_id:id, contenido:lote.borradores['manual-' + id], estado:'sugerida' }),
-        guardada => actualizarPortadas([guardada]))
+      const resultado = await guardarLoteObservaciones(nuevas.filter(f => lote.borradores['manual-' + f.id]).map(f => f.id), id => {
+          if (asistenteLocal && !consultarIA(cuentaDocente(vigentes.usuario)).preferencias.activa) throw Error('Asistente desactivado.')
+          return origen.guardarPortada(vigentes, { estudiante_id:id, contenido:lote.borradores['manual-' + id], estado:'sugerida' })
+        }, guardada => actualizarPortadas([guardada]))
       setMensaje('Borradores de portada guardados · ' + resultado.guardadas.length + '. Sin guardado confirmado · ' +
         resultado.sinConfirmar.length + '. Con notas pendientes · ' + lote.incompletos + '. Omitidos por texto previo · ' + lote.omitidos +
         '. Revisa y personaliza los borradores antes de aprobarlos.')
@@ -501,6 +534,21 @@ export default function PanelBoletines({ origen, periodoInicial, anual, recupera
           <div><p className="bn-kicker">Primaria · {contexto(datos)}</p><h1>Boletines</h1></div>
           <button className="bn-btn" disabled={bloqueado} onClick={consultar}><Icono tipo="actualizar" />Actualizar</button>
         </header>
+        {asistenteLocal && !historico && !parcial && preferencias && <div className="bn-linea bn-caja" style={{marginBottom:12}}>
+          <div><h2>ELINE-IA</h2><p className="bn-sec">{preferencias.activa ? 'Sugerencias locales. Sin consumo de tokens.' : 'Solo redacción manual. Se conservan tus textos.'}</p><p className="bn-sec">{mostrarTokens(preferencias.saldo)} tokens de prueba disponibles</p></div>
+          <button type="button" role="switch" aria-label="Sugerencias de ELINE-IA" aria-checked={preferencias.activa}
+            disabled={bloqueado} className={'bn-btn'+(preferencias.activa?' bn-primary':'')} onClick={()=>{
+              try{
+                const config=consultarIA(cuentaDocente(actual.usuario)).preferencias
+                guardarPreferenciasIA(cuentaDocente(actual.usuario),{...config,activa:!config.activa})
+              }catch{setError('No se pudo cambiar la preferencia en este navegador.')}
+            }}>
+              <span aria-hidden="true" className={'flex h-5 w-9 rounded-full p-0.5 '+(preferencias.activa?'justify-end bg-teal-100':'justify-start bg-slate-300')}>
+                <span className={'h-4 w-4 rounded-full '+(preferencias.activa?'bg-teal-800':'bg-slate-700')}/>
+              </span>
+              {preferencias.activa?'Activada':'Desactivada'}
+            </button>
+        </div>}
         <div className="bn-modos" role="group" aria-label="Tipo de boletín">
           {modos.map(([valor,tituloModo]) => <button key={valor} disabled={bloqueado} aria-pressed={modo === valor} onClick={() => cambiar(valor)}>
             <Icono tipo={valor} />{tituloModo}
@@ -527,9 +575,9 @@ export default function PanelBoletines({ origen, periodoInicial, anual, recupera
             paso === 'portada' ? <>
               <div className="bn-caja bn-paso">
                 <h2>Portada de P4 · {avance ? 'Informe de avance' : 'Observación general'}</h2>
-                <p>Se usan las notas de P1 a P4. Los textos anteriores se conservan. Solo se preparan borradores para quienes aún no tienen portada de P4. Sin consumo de créditos.</p>
+                <p>Se usan las notas de P1 a P4. Los textos anteriores se conservan. Solo se preparan borradores para quienes aún no tienen portada de P4. Sin consumo de IA.</p>
                 <div className="bn-acciones">
-                  {lotesHabilitados && <button className="bn-btn bn-primary" onClick={generarPortadas}>Generar borradores de portada por lote</button>}
+                  {lotesHabilitados && (!asistenteLocal || preferencias?.activa) && <button className="bn-btn bn-primary" onClick={generarPortadas}>Generar borradores de portada por lote</button>}
                   {irAImprimir}
                 </div>
                 {!origen.demo && <a className="bn-link" href={rutaPortada}>Administrar informes y textos anteriores</a>}
@@ -549,7 +597,8 @@ export default function PanelBoletines({ origen, periodoInicial, anual, recupera
                 <div><p className="bn-kicker">{titulo}</p><h2>{elegibles.size} elegibles para observaciones de {periodoEditor}</h2></div>
                 <button className="bn-btn" onClick={() => avanzar('resultados')}>Ver y aprobar observaciones{pendientesGuardados.length ? ' (' + pendientesGuardados.length + ' pendientes)' : ''}</button>
               </div>
-              {lotesHabilitados ? <GeneracionMasivaIA key={modo + periodoEditor} alumnos={filas.map(f => ({
+              {asistenteLocal && !preferencias?.activa ? <p className="bn-info">ELINE-IA está desactivada. En «Ver y aprobar observaciones» puedes redactar y revisar manualmente.</p> :
+              lotesHabilitados ? <GeneracionMasivaIA asistenteLocal={asistenteLocal} key={modo + periodoEditor} alumnos={filas.map(f => ({
                 id:f.id, nombre:etiqueta(f.estudiante), notasCompletas:elegibles.has(f.id),
               }))}
                 biblioteca={origen.demo && !!origen.ensayoBiblioteca} demo={origen.demo} userId={datos.usuario} periodo={periodoEditor} guardados={guardados} preferencias={preferencias}
@@ -559,6 +608,7 @@ export default function PanelBoletines({ origen, periodoInicial, anual, recupera
                   setUltimoLote(ids)
                   avanzar('resultados')
                   setMensaje(aviso)
+                  if(asistenteLocal)ir('bn-mensaje')
                 }} /> : <p>Redacta, revisa y aprueba la observación de cada estudiante.</p>}
               <div className="bn-acciones">
                 {anualActivo ? <button className="bn-btn" onClick={() => avanzar('portada')}>Revisar portada de P4</button> : irAImprimir}
@@ -573,17 +623,17 @@ export default function PanelBoletines({ origen, periodoInicial, anual, recupera
         descartar={() => cerrarPortada(editandoPortada.id)} actualizar={informe => cerrarPortada(editandoPortada.id,informe)} />}
       {edicion && (edicion.periodo
         ? <Editor fila={filas.find(f => f.id === edicion.fila.id) ?? edicion.fila} origen={origen} opciones={opciones} datos={datos} periodo={edicion.periodo}
-            preferencias={preferencias}
+            preferencias={asistenteLocal && (parcial || historico) ? null : preferencias}
             validarGeneracion={async () => {
               const p = edicion.periodo!
               const estado = await verificarGeneracion([edicion.fila.id], p)
-              if (estado.incompletos.length) throw new Error('Completa las calificaciones de ' + p + ' antes de generar. No se descontó ningún crédito.')
+              if (estado.incompletos.length) throw new Error('Completa las calificaciones de ' + p + ' antes de generar. No se descontó saldo.')
               if (estado.existentes.length && !datos.observaciones.some(o => o.estudiante_id === edicion.fila.id && o.periodo === p)) {
                 throw new Error('Ya hay una observación guardada. Actualiza Boletines.')
               }
               if (parcial || !lotesHabilitados) return
               const id = edicion.fila.id
-              if (origen.demo && origen.ensayoBiblioteca) {
+              if (asistenteLocal || (origen.demo && origen.ensayoBiblioteca)) {
                 const r=await guardarBorradores([id])
                 if(!r.guardadas.includes(id)) throw new Error('No se confirmó el borrador. Actualiza antes de reintentar.')
                 const guardado=(await cargarVigente()).observaciones.find(o=>o.estudiante_id===id && o.periodo===p)
