@@ -1,24 +1,33 @@
+import { aprender } from './aprendizaje'
+import { seleccionador } from './redaccion-familiar'
 import type { PreferenciasIA } from '../../../lib/eline-ia-simulacion'
-import { aplicarEstilo } from '../configuracion-ia/estilo'
 import { actividades } from './actividades-locales'
 import { analizarCasos, redactar } from './evaluacion-academica'
 import type { Datos, Periodo } from './modelo'
 
 // Sin API, almacenamiento de expedientes ni transmisión al proveedor.
 // Solo se reutiliza la actividad, nunca el texto de otro alumno.
-export async function sugerenciasLocales(datos: Datos, ids: string[], periodo: Periodo, estilo: PreferenciasIA) {
+export async function sugerenciasLocales(datos: Datos, ids: string[], periodo: Periodo, estilo: PreferenciasIA, extras:number[]=[], cabe?:(s:string)=>boolean) {
   if (!estilo.activa) throw Error('El asistente está desactivado.')
   const casos = analizarCasos(datos, ids, periodo)
   const base = await redactar(casos)
   const textos = new Map<string, string>()
-  for (const [id, a] of casos) {
+  const seleccionar = seleccionador(datos.observaciones.filter(o=>o.periodo===periodo)
+    .flatMap(o=>[o.observacion_ia||'',o.observacion_final||'']),periodo,datos.seccion.id,extras,cabe,aprender(datos.observaciones,periodo).preferido)
+  const modelos=new Map<string,number>()
+  const fichasUsadas=new Set<string>()
+  const porOrden=new Map(datos.estudiantes.map(e=>[e.id,Number(e.numero_orden)||0]))
+  for (const [id, a] of [...casos].sort(([x],[y])=>(porOrden.get(x)??0)-(porOrden.get(y)??0)||x.localeCompare(y))) {
     const ficha = actividades.find(f => f.grado === a.grado && f.area === a.prioridad.area &&
       f.competencia === a.prioridad.competencia && f.objetivo === a.objetivo)
     const actividad = ficha
       ? ficha.actividad[0].toLocaleLowerCase('es') + ficha.actividad.slice(1).replace(/[.!?]+$/u, '') + '.'
       : base.get(id)?.slice(a.resumen.length + 1).replace(/^(?:Para consolidar lo aprendido|Como siguiente actividad), puede /u, '')
     if (!actividad) throw Error('No se pudo preparar una actividad para el período.')
-    textos.set(id, aplicarEstilo(a.resumen + ' Se recomienda ' + actividad, estilo))
+    const elegida=seleccionar(a,actividad,estilo,porOrden.get(id)??0)
+    textos.set(id,elegida.texto)
+    modelos.set(id,elegida.modelo)
+    if(ficha)fichasUsadas.add(id)
   }
-  return { textos, reutilizados: new Set(textos.keys()), llamadas: 0 }
+  return { textos, modelos, fichasUsadas, reutilizados:fichasUsadas, llamadas: 0 }
 }

@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { anoEscolarCerrado } from '../../../lib/ano-escolar'
 import { admiteInformeAvance, paramsDeAvance, paramsDeInformes } from '../../../lib/contexto-informes'
+import { publicados, incorporarCambios } from './banco-remoto'
 import { sugerenciasLocales } from './sugerencias-locales'
 import { cuentaDocente, consultarIA, mostrarTokens, guardarPreferenciasIA, descontarGuardadasSimuladasIA, comprobarCupoSimuladoIA, suscribirIA } from '../../../lib/eline-ia-simulacion'
 import { prepararBorradores } from './evaluacion-academica'
@@ -235,8 +236,10 @@ export default function PanelBoletines({ origen, periodoInicial, anual, recupera
     const previas = opciones.modo === 'periodo' && p !== 'P1' && origen.notasAnteriores
       ? await origen.notasAnteriores(vigentes, ids, p) : null
     const contexto = previas ? { ...vigentes, notas:new Map([...previas, ...vigentes.notas]) } : vigentes
+    const adicionales = asistenteLocal ? await publicados() : []
     const resultado = asistenteLocal
-      ? await sugerenciasLocales(contexto, ids, p, consultarIA(cuentaDocente(vigentes.usuario)).preferencias)
+      ? await sugerenciasLocales(contexto, ids, p, consultarIA(cuentaDocente(vigentes.usuario)).preferencias,
+        adicionales, anualActivo && p==='P4' ? s=>!prepararObservacionesImpresas(vigentes.seccion.grado,{P4:s},true).sinEspacio.length : undefined)
       : biblioteca ? await biblioteca(contexto,ids,p) : {
       textos:await prepararBorradores(contexto,ids,p), reutilizados:new Set<string>(), llamadas:0,
     }
@@ -297,7 +300,7 @@ export default function PanelBoletines({ origen, periodoInicial, anual, recupera
         guardada => {
           actualizarTextos([guardada])
           // El saldo de prueba no es transaccional con Supabase. Primero se confirma el texto.
-          if (reutilizados.has(guardada.estudiante_id)) return
+          if (asistenteLocal || reutilizados.has(guardada.estudiante_id)) return
           try { descontarGuardadasSimuladasIA(vigentes.usuario,1); descontadas++ } catch { /* No se pierde ni se borra el borrador. */ }
         })
       return { guardadas:resultado.guardadas.map(o => o.estudiante_id), sinConfirmar:resultado.sinConfirmar, descontadas,
@@ -345,6 +348,7 @@ export default function PanelBoletines({ origen, periodoInicial, anual, recupera
       const vigentes = await cargarVigente()
       const nuevas = revisar(vigentes, opciones, '')
       setDatos(vigentes)
+      const confirmadas: Texto[]=[]
       const resultado = await guardarLoteObservaciones(ids, async id => {
         const fila = nuevas.find(f => f.id === id)
         const previa = filas.find(f => f.id === id)
@@ -364,9 +368,12 @@ export default function PanelBoletines({ origen, periodoInicial, anual, recupera
               registro.observacion_final !== previo.observacion_final || previo.estado !== 'revisada') throw new Error('El texto cambió.')
           const guardada = await origen.guardarTexto(vigentes, { ...registro, estado:'aprobada' })
           actualizarTextos([guardada])
+          confirmadas.push(guardada)
         }
         return id
       })
+      if(asistenteLocal && preferencias?.activa && !historico && !parcial && !portada)
+        incorporarCambios(vigentes.observaciones,confirmadas,vigentes.usuario)
       setMensaje('Aprobadas · ' + resultado.guardadas.length + '. ' +
         (resultado.sinConfirmar.length ? 'Sin aprobación confirmada · ' + resultado.sinConfirmar.length + '. Revisa la lista antes de reintentar.' : ''))
     } catch (e) { fallo(e) }
@@ -397,6 +404,8 @@ export default function PanelBoletines({ origen, periodoInicial, anual, recupera
     setEdicion({ fila, periodo:per })
   }
   function textoGuardado(texto: Texto) {
+    if(asistenteLocal && preferencias?.activa && !historico && !parcial && texto.estado==='aprobada')
+      incorporarCambios(actual.observaciones,[texto],actual.usuario)
     limpiar()
     setDatos({ ...actual, observaciones: [...actual.observaciones.filter(o => o.estudiante_id !== texto.estudiante_id || o.periodo !== texto.periodo),texto] })
     ir(paso === 'resultados' ? 'bn-texto-' + texto.estudiante_id : 'bn-mensaje')

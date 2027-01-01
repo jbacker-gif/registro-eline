@@ -127,6 +127,7 @@ function ConfiguracionElineIA({ id }: { id: string }) {
           <p className="mt-1 text-sm text-slate-600">Piloto · Un único cupo por docente para todas sus secciones y períodos.</p></div>
           <p className="rounded-xl bg-teal-50 px-4 py-2 text-sm font-semibold text-teal-900"><strong className="text-xl tabular-nums">{mostrarTokens(piloto ? piloto.saldo-piloto.retenidos : TOKENS_PILOTO)}</strong> {piloto ? 'tokens disponibles de 20,000' : 'tokens previstos'}</p>
         </div>
+        <p className="mt-3 text-sm text-slate-700">Al aprobar correcciones, ELINE puede adaptar futuros borradores. Si un estilo se repite, el banco común recibe solo su código para revisión de ADSP, sin el texto ni los datos del estudiante.</p>
         <p className="mt-3 text-sm text-slate-700">Las recargas están desactivadas durante el piloto. Las sugerencias locales y la redacción manual no gastan tokens.</p>
         <p className="mt-2 text-sm text-teal-900">Boletines usa sugerencias locales. No envía datos a servicios de IA externos.</p>
         {piloto && <div className="mt-4 rounded-xl bg-slate-50 p-4">
