@@ -4,9 +4,10 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { anoEscolarCerrado } from '../../../lib/ano-escolar'
 import { admiteInformeAvance, paramsDeAvance, paramsDeInformes } from '../../../lib/contexto-informes'
 import { publicados, incorporarCambios } from './banco-remoto'
-import { sugerenciasLocales } from './sugerencias-locales'
+import { completarEstrategias, useSaldoPiloto } from '../../../lib/piloto-ia'
+import { focosPendientes, sugerenciasLocales } from './sugerencias-locales'
 import { cuentaDocente, consultarIA, mostrarTokens, guardarPreferenciasIA, descontarGuardadasSimuladasIA, comprobarCupoSimuladoIA, suscribirIA } from '../../../lib/eline-ia-simulacion'
-import { prepararBorradores } from './evaluacion-academica'
+import { analizarCasos, prepararBorradores } from './evaluacion-academica'
 import { guardarLoteObservaciones } from '../../../lib/observaciones-lote'
 import type { ModoBoletin } from '../../../lib/modos-boletin'
 import { formatoPeriodoValido, mismaSeleccion, notasCompletasParaObservacion } from '../../../lib/revision-boletines'
@@ -65,6 +66,7 @@ export default function PanelBoletines({ origen, periodoInicial, anual, recupera
   const opciones = useMemo<Opciones>(() => ({ modo, periodo: modo === 'anual' ? 'P4' : periodo, fecha: traslado.fecha, incluir: traslado.incluir }), [modo,periodo,traslado])
   const filas = useMemo(() => datos ? revisar(datos, opciones, traslado.alumno) : [], [datos, opciones, traslado.alumno])
   const usuario = datos?.usuario
+  const {piloto} = useSaldoPiloto(origen.demo ? '' : usuario ?? '')
   const idLote = datos ? clave(datos,opciones) : ''
   const restantes = seguimiento[idLote] || []
   const anualActivo = modo === 'anual'
@@ -267,30 +269,47 @@ export default function PanelBoletines({ origen, periodoInicial, anual, recupera
       if (asistenteLocal) {
         const guardadas: string[] = []
         const activa = () => consultarIA(cuentaDocente(vigentes.usuario)).preferencias.activa
-        for (let i = 0; i < elegibles.length; i += 6) {
+        if(!activa()) throw Error('El asistente está desactivado.')
+        const p=periodoEditor
+        const casos=analizarCasos(vigentes,elegibles,p)
+        if(casos.size!==elegibles.length) throw Error('Actualiza la lista antes de generar.')
+        const faltan=focosPendientes(casos)
+        const resultado=await completarEstrategias(vigentes.usuario,faltan)
+        if (!activa()) throw Error('Se desactivó el asistente. No se guardaron borradores.')
+        // Una consulta puede tardar. Volver a cotejar notas, sección y textos
+        // sin sobrescribir el trabajo realizado en otra pestaña durante la espera.
+        const alDia = faltan.length ? await cargarVigente() : vigentes
+        const ahora = analizarCasos(alDia,elegibles,p)
+        if (elegibles.some(id=>JSON.stringify(casos.get(id))!==JSON.stringify(ahora.get(id))))
+          throw Error('Cambiaron las notas o los borradores. Actualiza la lista. Las estrategias confirmadas se conservan.')
+        const previas = opciones.modo==='periodo' && p!=='P1' && origen.notasAnteriores
+          ? await origen.notasAnteriores(alDia,elegibles,p) : null
+        const contexto=previas?{...alDia,notas:new Map([...previas,...alDia.notas])}:alDia
+        const {textos}=await sugerenciasLocales(contexto,elegibles,p,consultarIA(cuentaDocente(vigentes.usuario)).preferencias,
+          await publicados(), anualActivo && p==='P4' ? s=>!prepararObservacionesImpresas(vigentes.seccion.grado,{P4:s},true).sinEspacio.length : undefined,
+          resultado.banco)
+        if (textos.size!==elegibles.length || (p==='P4' && [...textos.values()].some(t=>
+          prepararObservacionesImpresas(alDia.seccion.grado,{P4:t},true).sinEspacio.length)))
+          throw Error('Revisa los borradores antes de continuar. Las estrategias confirmadas se conservan.')
+        for (const id of elegibles) {
           if (!activa()) break
-          const bloque = elegibles.slice(i, i + 6)
           try {
-            const { textos } = await simular(vigentes, bloque, periodoEditor)
-            for (const id of bloque) {
-              if (!activa()) break
-              const guardado = await origen.guardarTexto(vigentes, {
-                estudiante_id: id, periodo: periodoEditor, observacion_final: null,
-                observacion_ia: textos.get(id)!, estado: 'sugerida', actualizado_en: null,
-              })
-              if (guardado.estudiante_id !== id || guardado.periodo !== periodoEditor ||
-                  guardado.estado !== 'sugerida' || guardado.observacion_ia !== textos.get(id)) {
-                throw Error('No se pudo confirmar la sugerencia.')
-              }
-              guardadas.push(id)
-              actualizarTextos([guardado])
-            }
-          } catch (e) {
-            if (!guardadas.length) throw e
+            const guardado=await origen.guardarTexto(alDia,{
+              estudiante_id:id,periodo:p,observacion_final:null,observacion_ia:textos.get(id)!,
+              estado:'sugerida',actualizado_en:null,
+            })
+            if (guardado.estudiante_id!==id || guardado.periodo!==p ||
+                guardado.estado!=='sugerida' || guardado.observacion_ia!==textos.get(id))
+              throw Error('No se pudo confirmar la sugerencia.')
+            guardadas.push(id)
+            actualizarTextos([guardado])
+          } catch {
+            if (!guardadas.length) throw Error('No se confirmó el guardado. Actualiza la lista antes de reanudar. Las estrategias confirmadas se conservan.')
             break
           }
         }
-        return { guardadas, sinConfirmar: elegibles.filter(id => !guardadas.includes(id)), descontadas: 0 }
+        return {guardadas,sinConfirmar:elegibles.filter(id=>!guardadas.includes(id)),descontadas:resultado.tokens,
+          detalle:resultado.aviso || 'Biblioteca local · 0 tokens.'}
       }
       const { textos, reutilizados, llamadas } = await simular(vigentes, elegibles, periodoEditor)
       let descontadas = 0
@@ -544,7 +563,7 @@ export default function PanelBoletines({ origen, periodoInicial, anual, recupera
           <button className="bn-btn" disabled={bloqueado} onClick={consultar}><Icono tipo="actualizar" />Actualizar</button>
         </header>
         {asistenteLocal && !historico && !parcial && preferencias && <div className="bn-linea bn-caja" style={{marginBottom:12}}>
-          <div><h2>ELINE-IA</h2><p className="bn-sec">{preferencias.activa ? 'Sugerencias locales. Sin consumo de tokens.' : 'Solo redacción manual. Se conservan tus textos.'}</p><p className="bn-sec">{mostrarTokens(preferencias.saldo)} tokens del piloto por docente</p></div>
+          <div><h2>ELINE-IA</h2><p className="bn-sec">{preferencias.activa ? (piloto?.boletines ? 'Primero se usa la biblioteca. Si falta una estrategia, podrás confirmar el uso de GPT-5.' : 'Sugerencias locales. Sin consumo de tokens.') : 'Solo redacción manual. Se conservan tus textos.'}</p>{piloto && <p className="bn-sec">{mostrarTokens(piloto.saldo-piloto.retenidos)} tokens disponibles{piloto.retenidos ? ' · '+mostrarTokens(piloto.retenidos)+' reservados' : ''}</p>}</div>
           <button type="button" role="switch" aria-label="Sugerencias de ELINE-IA" aria-checked={preferencias.activa}
             disabled={bloqueado} className={'bn-btn'+(preferencias.activa?' bn-primary':'')} onClick={()=>{
               try{
@@ -647,7 +666,7 @@ export default function PanelBoletines({ origen, periodoInicial, anual, recupera
                 if(!r.guardadas.includes(id)) throw new Error('No se confirmó el borrador. Actualiza antes de reintentar.')
                 const guardado=(await cargarVigente()).observaciones.find(o=>o.estudiante_id===id && o.periodo===p)
                 if(!guardado?.observacion_ia || guardado.estado!=='sugerida') throw new Error('Actualiza para revisar el borrador guardado.')
-                return { confirmado:guardado.observacion_ia }
+                return { confirmado:guardado.observacion_ia, detalle:'detalle' in r ? r.detalle : undefined }
               }
               const { textos } = await simular(estado.vigentes, [id], p)
               return textos.get(id)!

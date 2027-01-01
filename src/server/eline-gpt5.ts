@@ -28,7 +28,7 @@ export class ErrorEstrategias extends Error {
 
 export async function solicitarEstrategias(focos: readonly Foco[], token: string) {
   if (!token) throw new Error('Sin identidad de proyecto.')
-  if (!Array.isArray(focos) || !focos.length || focos.length !== 1)
+  if (!Array.isArray(focos) || !focos.length || focos.length > 6)
     throw new Error('El lote admite de uno a seis focos.')
   const solicitudes = Array.from(focos, focoDeCatalogo)
   const ids = solicitudes.map(s => s.id)
@@ -49,7 +49,7 @@ export async function solicitarEstrategias(focos: readonly Foco[], token: string
       }}},
     }}},
   })
-  if (new TextEncoder().encode(body).length > 3000) throw Error('Solicitud demasiado larga.')
+  if (new TextEncoder().encode(body).length > 4096) throw Error('Solicitud demasiado larga.')
   let uso: Uso | null = null
   try {
     const res = await fetch('https://ai-gateway.vercel.sh/v1/chat/completions',{

@@ -13,7 +13,7 @@ type Props = {
   demo: boolean
   biblioteca?: boolean
   guardados: Set<string>
-  guardarBorradores: (ids: string[]) => Promise<{ guardadas: string[]; sinConfirmar: string[]; descontadas: number; biblioteca?: { reutilizadas:number; solicitadas:number; llamadas:number } }>
+  guardarBorradores: (ids: string[]) => Promise<{ guardadas: string[]; sinConfirmar: string[]; descontadas: number; detalle?:string; biblioteca?: { reutilizadas:number; solicitadas:number; llamadas:number } }>
   userId: string | null
   periodo: PeriodoBoletin
   preferencias: { activa: boolean; saldo: number } | null
@@ -47,10 +47,10 @@ export default function GeneracionMasivaIA({ asistenteLocal=false, alumnos, demo
       const { nuevos, guardados: existentes, incompletos } = separarLoteObservaciones(ids, estado.existentes, estado.incompletos)
       if (nuevos.length && (existentes.length || incompletos.length) &&
           !window.confirm(`La lista cambió: ${existentes.length} con texto guardado y ${incompletos.length} con calificaciones pendientes. ¿Continuar solo con ${nuevos.length} observaciones nuevas?`)) return
-      const resultado = nuevos.length ? await guardarBorradores(nuevos) : { guardadas: [], sinConfirmar: [], descontadas: 0, biblioteca: undefined }
+      const resultado = nuevos.length ? await guardarBorradores(nuevos) : { guardadas: [], sinConfirmar: [], descontadas: 0, biblioteca: undefined, detalle:undefined }
       setSeleccion(resultado.sinConfirmar)
       if(asistenteLocal){
-        const resumen='Guardados: '+resultado.guardadas.length+'. Sin confirmar: '+resultado.sinConfirmar.length+'.'
+        const resumen='Guardados: '+resultado.guardadas.length+'. Sin confirmar: '+resultado.sinConfirmar.length+'. '+(resultado.detalle??'')
         if(resultado.sinConfirmar.length){
           setAviso(resumen+' Los anteriores se conservan. Reanuda solo los pendientes o abre «Ver y aprobar observaciones».')
         }else onResultado(resultado.guardadas,resumen+' Revisa los borradores antes de aprobarlos.')

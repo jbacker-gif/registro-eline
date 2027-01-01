@@ -149,10 +149,10 @@ function ConfiguracionElineIA({ id }: { id: string }) {
         </div>}
         <p role="status" className="mt-2 text-sm font-medium text-teal-950">{mensaje}</p>
         <p className="mt-3 text-sm text-slate-700">Las sugerencias locales y la redacción manual no gastan tokens.</p>
-        <p className="mt-2 text-sm text-teal-900">Boletines usa sugerencias locales. No envía datos a servicios de IA externos.</p>
+        <p className="mt-2 text-sm text-teal-900">{piloto?.boletines ? 'Boletines busca primero en la biblioteca. Si falta una estrategia para P1 a P4, te preguntará antes de usar GPT-5. Solo se envían grado, asignatura, competencia y objetivo, sin nombres ni notas. Las estrategias confirmadas se guardan en tu cuenta y no vuelven a consumir tokens.' : 'Boletines usa sugerencias locales. No envía datos a servicios de IA externos.'}</p>
         {piloto && <div className="mt-4 rounded-xl bg-slate-50 p-4">
           <h3 className="font-semibold text-slate-900">Prueba de conexión · Matemática de 4.º</h3>
-          <p className="my-2 text-sm text-slate-700">Solo el ejemplo ficticio se envía a GPT-5 al confirmarlo. No se usan datos de estudiantes. Un único intento para toda la cuenta.</p>
+          <p className="my-2 text-sm text-slate-700">Esta prueba independiente usa un ejemplo ficticio. No se usan datos de estudiantes. Un único intento para toda la cuenta.</p>
           {piloto.disponible && !intento &&
             <button type="button" disabled={!forma.activa} className={boton+' bg-teal-800 text-white'} onClick={probar}>Probar GPT-5 con un ejemplo</button>}
           {!forma.activa && piloto.disponible && <p>Activa las sugerencias para hacer la prueba.</p>}

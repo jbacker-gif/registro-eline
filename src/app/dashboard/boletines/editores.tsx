@@ -76,7 +76,7 @@ export function Digitar({ fila, origen, datos, opciones, cerrar, actualizar, rec
 }
 
 export function Editor({ fila, origen, datos, opciones, periodo, sugerencia, preferencias, cerrar, actualizar, eliminado, validarGeneracion, validarGuardado }: Props & {
-  validarGeneracion: () => Promise<string | { confirmado:string } | undefined>
+  validarGeneracion: () => Promise<string | { confirmado:string; detalle?:string } | undefined>
   validarGuardado: () => Promise<void>
   eliminado: (id: string, periodo: Periodo) => void
   periodo: Periodo; sugerencia?: string; preferencias: { activa: boolean; saldo: number } | null; actualizar: (texto: Texto) => void
@@ -160,7 +160,7 @@ export function Editor({ fila, origen, datos, opciones, periodo, sugerencia, pre
           const sugerida = await validarGeneracion()
           if(typeof sugerida==='object'){
             setValor(sugerida.confirmado)
-            setMensaje('Borrador guardado. Falta tu aprobación.')
+            setMensaje('Borrador guardado. Falta tu aprobación. '+(sugerida.detalle??''))
             return
           }
           const borrador = sugerida ?? generarSugerenciaSimuladaIA(datos.usuario)
