@@ -1,5 +1,6 @@
 'use client'
 
+import Link from 'next/link'
 import { useState, useEffect, useRef, useCallback } from 'react'
 import { anoEscolarCerrado } from '../../../lib/ano-escolar'
 import { areasPrimaria } from '../../../lib/asignaturas-notas'
@@ -255,6 +256,7 @@ export default function MisSecciones() {
           <p className="text-sm font-semibold text-blue-800">Panel docente</p>
           <h1 className="text-2xl font-bold tracking-tight text-slate-950">Mis secciones</h1>
           <p className="mt-1 text-sm text-slate-600">Organiza tus grados, tandas y años escolares.</p>
+          <Link className="mt-2 inline-flex min-h-11 items-center font-bold text-emerald-800 hover:underline" href="/dashboard/equipo">Lista compartida · Boletines →</Link>
         </div>
         <button
           type="button" aria-expanded={formularioAbierto} aria-controls={formularioAbierto ? 'formulario-seccion' : undefined}
