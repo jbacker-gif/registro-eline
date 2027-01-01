@@ -40,3 +40,12 @@ body:has(.ec){background:#f2f7f5}
   .ec .report-paper th:last-child{width:23%}
   .ec .report-paper thead th{font-size:clamp(.625rem,3.1vw,.8rem);padding-inline:.1rem}
 }
+.ec nav{gap:.2rem}
+.ec nav button{padding-inline:.3rem}
+.ec-ficha,.ec-box .ec-confirmar{background:#eef8f4;border-radius:12px;margin:.9rem 0;padding:.85rem;color:#104d3d;font-size:.91rem}
+.ec-ficha b{display:block;font-size:.79rem;color:#38685c}
+.ec-box .ec-confirmar{display:flex;align-items:center;gap:.75rem;cursor:pointer}
+.ec-box .ec-confirmar input{flex:none;width:21px;height:21px;min-height:0;margin:0;accent-color:#00634f}
+.ec-historial{border-top:1px solid #dae8e2;margin-top:1rem;padding-top:.8rem;font-size:.86rem}
+.ec-historial summary{cursor:pointer;font-weight:750;color:#00634f}
+.ec-historial li{padding-top:.5rem}

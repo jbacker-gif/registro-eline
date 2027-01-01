@@ -1,5 +1,6 @@
 'use client'
 
+import { avanzar, estados, inicio, type Paso, type Rol } from './invitacion'
 import { useState } from 'react'
 import { areasPrimaria } from '@/lib/asignaturas-notas'
 import { claveNota } from '@/lib/notas-seguras'
@@ -17,12 +18,12 @@ const llave=(alumno:string,area:string,c:typeof competencias[number])=>claveNota
   estudiante_id:alumno,asignatura_id:area,competencia:c,periodo:'P2'
 })
 const inicial=()=>Object.fromEntries(estudiantes.map((e,i)=>[e.id,[String(81+i%10),String(83+i%11),i?String(85+i%12):'']]))
-type Acceso='pendiente'|'activo'|'retirado'
-type Rol='Titular'|'Rotativo'
-
 export default function Ensayo(){
   const [rol,como]=useState<Rol>('Titular')
-  const [acceso,autorizar]=useState<Acceso>('pendiente')
+  const [solicitud,actualizar]=useState(inicio)
+  const [aval,confirmar]=useState(false)
+  const acceso=solicitud.estado
+  const nuevo=['inicial','rechazado','declinado','retirado'].includes(acceso)
   const [notas,guardar]=useState<Record<string,string[]>>(inicial)
   const [entregadas,entregar]=useState<Record<string,string[]>>({})
   const [observaciones,aprobar]=useState<Record<string,string>>({})
@@ -32,6 +33,11 @@ export default function Ensayo(){
   const [borrador,escribir]=useState('Se recomienda continuar practicando actividades de coordinación y equilibrio en casa.')
   const titular=rol==='Titular'
   const activo=acceso==='activo'
+  const rotativoActivo=rol==='Rotativo'&&activo
+  function paso(accion:Paso){
+    actualizar(anterior=>avanzar(anterior,rol,accion,aval))
+    confirmar(false);decir('');abrir(false)
+  }
   const alumno=estudiantes[indice]
   const id=alumno.id
   const envio=entregadas[id]
@@ -41,9 +47,9 @@ export default function Ensayo(){
     elegir(n);abrir(false);decir('')
     escribir(observaciones[estudiantes[n].id]??'Se recomienda continuar practicando actividades de coordinación y equilibrio en casa.')
   }
-  function cambioRol(r:Rol){como(r);cambiar(indice)}
+  function cambioRol(r:Rol){como(r);confirmar(false);cambiar(indice)}
   function reiniciar(){
-    como('Titular');autorizar('pendiente');guardar(inicial());entregar({});aprobar({})
+    como('Titular');actualizar(inicio);confirmar(false);guardar(inicial());entregar({});aprobar({})
     elegir(0);abrir(false);decir('Ejemplo restablecido.')
     escribir('Se recomienda continuar practicando actividades de coordinación y equilibrio en casa.')
   }
@@ -64,7 +70,7 @@ export default function Ensayo(){
   const listo=completo&&!!observaciones[id]&&observaciones[id]===borrador.trim()
   const valida=(f:string[])=>f.length===3&&f.every(v=>/^([0-9]{1,2}|100)$/.test(v))
   function enviar(lote:boolean){
-    if(titular||!activo)return
+    if(!rotativoActivo)return
     const candidatos=(lote?estudiantes:[alumno]).filter(e=>!entregadas[e.id]&&valida(notas[e.id]))
     entregar({...entregadas,...Object.fromEntries(candidatos.map(e=>[e.id,notas[e.id]]))})
     decir(lote?'Entregadas: '+candidatos.length+'. Pendientes: '+(40-total-candidatos.length)+'.':'Notas entregadas al titular.')
@@ -81,19 +87,35 @@ export default function Ensayo(){
       <small>5.º A　/　MATUTINA　/　P2</small>
       <h1>Una lista, un boletín</h1>
       <p>Ensayo con datos ficticios. Los cambios duran hasta recargar la página.</p>
-      <nav aria-label="Simular docente">{(['Titular','Rotativo'] as const).map(r=><button key={r} aria-pressed={r===rol} onClick={()=>cambioRol(r)}>{r}</button>)}</nav>
+      <nav aria-label="Simular rol">{(['Titular','ADSP','Rotativo'] as const).map(r=><button key={r} aria-pressed={r===rol} onClick={()=>cambioRol(r)}>{r}</button>)}</nav>
     </header>
     <div className="ec-grid">
       <div>
         <section className="ec-box">
-          <small>EDUCACIÓN FÍSICA</small>
-          <h2>{activo?'Colaboración activa':acceso==='pendiente'?'Invitación pendiente':'Acceso retirado'}</h2>
-          {titular?<><p>{activo?'El rotativo solo ve la lista y sus notas. Retirar el acceso conserva lo entregado.':'El centro autoriza la asignatura y el rotativo acepta la invitación. No se duplica la lista.'}</p>
-          {activo?<button className="borde" onClick={()=>{autorizar('retirado');decir('Acceso retirado. Se conservan las entregas.')}}>Retirar acceso</button>:
-          <button className="prim" onClick={()=>{autorizar('pendiente');cambioRol('Rotativo')}}>{acceso==='pendiente'?'Ver invitación del rotativo':'Simular nueva invitación'}</button>}</>
-          :acceso==='pendiente'?<><p>Centro de práctica · 5.º A · 2026–2027. Solo podrás trabajar Educación Física en P2.</p><button className="prim" onClick={()=>{autorizar('activo');decir('Ya puedes revisar tu lista.')}}>Aceptar invitación</button></>:<p>{activo?'Solo puedes editar tu asignatura. Entrega las filas completas al titular.':'Ya no puedes consultar ni editar la lista.'}</p>}
+          <small>EDUCACIÓN FÍSICA · P2</small>
+          <h2 aria-live="polite">{estados[acceso]}</h2>
+          <p>Centro de práctica · 5.º A · Matutina<br/>Año escolar 2026–2027</p>
+          <div className="ec-ficha"><b>Docente invitado</b>Rotativo de práctica · Cuenta 02</div>
+          {titular && <>
+            {nuevo && <>
+              <p>ADSP debe confirmar con el centro que este docente imparte la materia. No envíes la lista de estudiantes.</p>
+              <button className="prim" onClick={()=>paso('solicitar')}>{acceso==='inicial'?'Solicitar validación a ADSP':'Enviar nueva solicitud'}</button>
+            </>}
+            {acceso==='revision' && <button className="prim" onClick={()=>cambioRol('ADSP')}>Simular revisión de ADSP</button>}
+            {acceso==='invitado' && <button className="prim" onClick={()=>cambioRol('Rotativo')}>Ver invitación del rotativo</button>}
+            {activo && <p>El rotativo solo ve la lista y sus notas. Si retiras el acceso, conservarás las entregas.</p>}
+            {!nuevo && <button className="borde" onClick={()=>paso('retirar')}>{activo?'Retirar acceso':'Cancelar solicitud'}</button>}
+          </>}
+          {rol==='Rotativo' && (acceso==='invitado'?<>
+            <p>ADSP confirmó el aval. Al aceptar, podrás registrar solo Educación Física de P2 en esta sección.</p>
+            <button className="prim" onClick={()=>paso('aceptar')}>Aceptar invitación</button>
+            <button onClick={()=>paso('declinar')}>Rechazar invitación</button>
+          </>:<p>{activo?'Entrega al titular las filas completas de tu materia.':'No tienes acceso a la lista ni a las calificaciones.'}</p>)}
+          {rol==='ADSP' && <p>Solo se revisa la asignación. ADSP no necesita ver estudiantes ni calificaciones.</p>}
+          {solicitud.historial.length>0 && <details className="ec-historial"><summary>Historial de la solicitud</summary>
+            <ol>{solicitud.historial.map((linea,i)=><li key={i}>{linea}</li>)}</ol></details>}
         </section>
-        {(titular||activo)&&<section className="ec-box">
+        {(titular||rotativoActivo)&&<section className="ec-box">
           <small>ENTREGAS DE EDUCACIÓN FÍSICA</small>
           <h2>{total} de 40 estudiantes</h2><progress max={40} value={total}/>
           <label>Lista de la sección<select value={indice} onChange={e=>cambiar(Number(e.target.value))}>
@@ -103,7 +125,23 @@ export default function Ensayo(){
         </section>}
       </div>
       <section className="ec-box">
-        {titular?<><small>CONSOLIDACIÓN DEL TITULAR</small><h2>{alumno.nombre_completo} · {completo?'8 de 8':'7 de 8'} áreas</h2>
+        {rol==='ADSP'?<>
+          <small>ADSP · VALIDACIÓN DE PRÁCTICA</small>
+          {acceso==='revision'?<>
+            <h2>Comprobar el aval del centro</h2>
+            <p>Verifica con un contacto oficial del centro la cuenta del docente, la sección, la tanda, el año, la materia y el período. Si algún dato no coincide, rechaza la solicitud.</p>
+            <label className="ec-confirmar"><input type="checkbox" checked={aval} onChange={e=>confirmar(e.target.checked)}/>El centro confirmó esta asignación ficticia.</label>
+            <button className="prim" disabled={!aval} onClick={()=>paso('validar')}>Validar aval</button>
+            <button onClick={()=>paso('rechazar')}>Rechazar solicitud</button>
+          </>:acceso==='invitado'?<>
+            <h2>Aval verificado</h2>
+            <p>La lista seguirá protegida hasta que acepte el docente invitado.</p>
+            <button className="prim" onClick={()=>cambioRol('Rotativo')}>Ver invitación del rotativo</button>
+          </>:<>
+            <h2>Sin solicitudes pendientes</h2>
+            <button onClick={()=>cambioRol('Titular')}>Volver al titular</button>
+          </>}
+        </>:titular?<><small>CONSOLIDACIÓN DEL TITULAR</small><h2>{alumno.nombre_completo} · {completo?'8 de 8':'7 de 8'} áreas</h2>
         <p>{completo?'Calificaciones completas. Revisa la observación antes de aprobarla.':'Falta la entrega de Educación Física. Los demás estudiantes pueden avanzar.'}</p>
         <div className="ec-row"><b>Asignatura</b><b>C1</b><b>C2</b><b>C3</b></div>
         {boletin?.filasBoletin.map(f=><div key={f.id} className={'ec-row '+(f.id===materia.id?'fisica':'')}><span>{f.nombre}</span>{competencias.map(c=><b key={c}>{f.notas[c].P2??'—'}</b>)}</div>)}
@@ -111,10 +149,10 @@ export default function Ensayo(){
         {completo&&<><label>Observación de P2<textarea maxLength={160} rows={3} value={borrador} onChange={e=>{escribir(e.target.value);abrir(false)}}/></label>
           <button className="borde" disabled={listo||!borrador.trim()} onClick={()=>{aprobar({...observaciones,[id]:borrador.trim()});decir('Observación aprobada para este boletín.')}}>{listo?'Observación aprobada':'Aprobar observación'}</button></>}
         <button className="prim" disabled={!listo} onClick={()=>{abrir(!ver);if(!ver)requestAnimationFrame(()=>document.getElementById('muestra')?.scrollIntoView())}}>{ver?'Ocultar boletín':'Ver boletín de P2'}</button>
-        </>:activo?<><small>ROTATIVO · EDUCACIÓN FÍSICA</small><h2>{alumno.nombre_completo}</h2>
+        </>:rotativoActivo?<><small>ROTATIVO · EDUCACIÓN FÍSICA</small><h2>{alumno.nombre_completo}</h2>
           <p>{envio?'Entregado. El titular puede devolver esta fila para corregirla.':'El cero es una nota válida. Una casilla vacía deja al estudiante pendiente.'}</p>
           <div className="ec-inputs">{competencias.map((c,j)=><label key={c}>{c}<input inputMode="numeric" maxLength={3} readOnly={!!envio} value={fila[j]} onChange={e=>{
-            if(!activo||envio)return
+            if(!rotativoActivo||envio)return
             const v=e.target.value
             if(v!==''&&(!/^\d{1,3}$/.test(v)||Number(v)>100)){decir('Usa un número de 0 a 100.');return}
             guardar({...notas,[id]:fila.map((n,k)=>k===j&&v!==''?String(Number(v)):k===j?'':n)});decir('')
