@@ -1,5 +1,6 @@
 'use client'
 
+import Link from 'next/link'
 import { useState, useEffect, useRef, useCallback } from 'react'
 import { anoEscolarCerrado } from '../../../lib/ano-escolar'
 import { areasPrimaria } from '../../../lib/asignaturas-notas'
@@ -250,19 +251,28 @@ export default function MisSecciones() {
 
   return (
     <div className="mx-auto max-w-6xl space-y-5 p-4 md:p-8">
-      <header className="flex flex-col gap-3 min-[420px]:flex-row min-[420px]:items-start min-[420px]:justify-between">
+      <header className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
         <div className="min-w-0">
           <p className="text-sm font-semibold text-blue-800">Panel docente</p>
           <h1 className="text-2xl font-bold tracking-tight text-slate-950">Mis secciones</h1>
           <p className="mt-1 text-sm text-slate-600">Organiza tus grados, tandas y años escolares.</p>
         </div>
-        <button
-          type="button" aria-expanded={formularioAbierto} aria-controls={formularioAbierto ? 'formulario-seccion' : undefined}
-          className={primario + ' shrink-0'} disabled={!userId || errorCarga || guardando || !!eliminando}
-          onClick={e => { limpiarFormulario(); mostrarFormulario(e.currentTarget) }}
-        >
-          + Nueva sección
-        </button>
+        <div className="flex flex-col gap-3 sm:flex-row lg:shrink-0">
+          <Link className={primario + ' gap-2 text-center sm:flex-1 lg:flex-none'} href="/dashboard/equipo">
+            <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" className="size-5 shrink-0">
+              <circle cx="9" cy="8" r="3.5" />
+              <path d="M2 20v-1a6 6 0 0 1 6-6h2a6 6 0 0 1 6 6v1M16 5a3.5 3.5 0 0 1 0 6.5M18 14a6 6 0 0 1 4 5.5" />
+            </svg>
+            Lista compartida · Boletines
+          </Link>
+          <button
+            type="button" aria-expanded={formularioAbierto} aria-controls={formularioAbierto ? 'formulario-seccion' : undefined}
+            className={primario + ' sm:flex-1 lg:flex-none'} disabled={!userId || errorCarga || guardando || !!eliminando}
+            onClick={e => { limpiarFormulario(); mostrarFormulario(e.currentTarget) }}
+          >
+            + Nueva sección
+          </button>
+        </div>
       </header>
 
       {errorCarga && (
