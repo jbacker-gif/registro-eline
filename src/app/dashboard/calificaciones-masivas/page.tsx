@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from 'react'
 import { asignaturasDocente, resolverAsignaturaDeCelda, type AsignaturaNotas } from '../../../lib/asignaturas-notas'
 import { anoEscolarCerrado } from '../../../lib/ano-escolar'
 import { supabase } from '../../../lib/supabase'
-import { EXTENSION_MATRIZ_IDENTIFICADA, gradoConRecuperacion, leerListaParaMatriz, leerMatriz, matrizNotas, notaAdmiteRecuperacion, resolverFilasMatriz } from '../../../lib/matriz-excel'
+import { EXTENSION_MATRIZ_IDENTIFICADA, gradoConRecuperacion, leerListaParaMatriz, leerMatriz, matrizNotas, nombreLibroNotas, notaAdmiteRecuperacion, resolverFilasMatriz } from '../../../lib/matriz-excel'
 import DescargarMatriz from '../descargar-matriz'
 import type { CsvRow } from '../../../lib/csv'
 import { claveNota, guardarNotasSeguras, leerNotasSeguras, valorNota, type CambioNota, type CeldaNota } from '../../../lib/notas-seguras'
@@ -67,8 +67,13 @@ export default function CalificacionesMasivas() {
   const anoCerrado = anoEscolarCerrado(infoSeccion?.ano_escolar)
   const soloLectura = anoCerrado || !infoSeccion?.ano_escolar
   const [asignaturas, setAsignaturas] = useState<AsignaturaNotas[]>([])
-  const [notasPendientes, setNotasPendientes] = useState<CambioNota[]>([])
-  const [vistaPrevia, setVistaPrevia] = useState<VistaPrevia[]>([])
+  const [notasPendientes, setNotasPendientes] = useState<{cambio: CambioNota; vista: VistaPrevia}[]>([])
+  const [omitidas, setOmitidas] = useState<string[]>([])
+  const [pagina, setPagina] = useState(0)
+  const porMateria = new Map<string,number>()
+  for (const {vista:fila} of notasPendientes) porMateria.set(fila.asignatura,(porMateria.get(fila.asignatura) ?? 0)+1)
+  const seleccion = notasPendientes.filter(({vista})=>!omitidas.includes(vista.asignatura))
+  const visibles = seleccion.slice(pagina*40,pagina*40+40).map(({vista})=>vista)
   const [resumen, setResumen] = useState({
     aplicadas: 0,
     celdasVacias: 0,
@@ -140,7 +145,9 @@ export default function CalificacionesMasivas() {
   const limpiarImportacion = () => {
     filasPendientes.current = []
     setNotasPendientes([])
-    setVistaPrevia([])
+    setOmitidas([])
+    setPagina(0)
+    setMensaje({texto:'',tipo:''})
     setResumen({ aplicadas: 0, celdasVacias: 0, columnaInvalida: 0, notaInvalida: 0, iguales: 0 })
   }
 
@@ -156,7 +163,7 @@ export default function CalificacionesMasivas() {
     setImportando(true)
     try {
       limpiarImportacion()
-      const filas = await leerMatriz(file,{tipo:'notas',seccion:seccionId,alcance:periodo})
+      const filas = await leerMatriz(file,{tipo:'notas',seccion:seccionId,alcance:periodo},{asignaturas,grado:infoSeccion.grado,detalle:infoSeccion})
       const lista = await leerListaParaMatriz(supabase, seccionId, userId)
       const vinculadas = resolverFilasMatriz(filas, lista, 'notas')
       const candidatas = new Map<string, { celda: CeldaNota; asignatura: AsignaturaNotas; nota: number; vista: VistaPrevia }>()
@@ -211,8 +218,7 @@ export default function CalificacionesMasivas() {
         })
       })
 
-      const nuevas: CambioNota[] = []
-      const nuevaVista: VistaPrevia[] = []
+      const nuevas: typeof notasPendientes = []
       if (candidatas.size) {
         const base = await leerNotasSeguras(supabase, seccionId, userId, infoSeccion.ano_escolar, { asignaturas: Array.from(asignaturasSet), periodo })
         for (const { celda, asignatura, nota, vista } of candidatas.values()) {
@@ -231,15 +237,13 @@ export default function CalificacionesMasivas() {
             base.has(claveNota({ ...celda, asignatura_id: id })))
           const anterior = base.get(claveNota({ ...celda, asignatura_id })) ?? null
           if (nota === anterior) { nuevoResumen.iguales++; continue }
-          nuevas.push({ ...celda, asignatura_id, nota_esperada: anterior, nueva_nota: nota })
-          if (nuevaVista.length < 40) nuevaVista.push({ ...vista, anterior })
+          nuevas.push({ cambio: { ...celda, asignatura_id, nota_esperada: anterior, nueva_nota: nota }, vista: { ...vista, anterior } })
         }
       }
 
       nuevoResumen.aplicadas = nuevas.length
       filasPendientes.current = filas
       setNotasPendientes(nuevas)
-      setVistaPrevia(nuevaVista)
       setResumen(nuevoResumen)
       setMensaje({
         texto: `Archivo leído: ${nuevas.length} cambios; ${nuevoResumen.iguales} notas iguales. Las celdas vacías no se modificarán.`,
@@ -255,8 +259,8 @@ export default function CalificacionesMasivas() {
   }
 
   const guardarNotas = async () => {
-    if (soloLectura || operacionActiva.current || !seccionId || !infoSeccion?.ano_escolar || !notasPendientes.length) return
-    if (!window.confirm(`¿Guardar ${notasPendientes.length} cambio(s) de ${periodo}? Solo se actualizarán las notas válidas incluidas en este archivo. Las demás se conservarán.`)) return
+    if (soloLectura || operacionActiva.current || !seccionId || !infoSeccion?.ano_escolar || !seleccion.length) return
+    if (!window.confirm(`¿Guardar ${seleccion.length} cambios de ${periodo} en ${infoSeccion.grado} ${infoSeccion.identificador}? Asignaturas: ${[...porMateria.keys()].filter(a=>!omitidas.includes(a)).join(", ")}. Las demás se conservarán.`)) return
 
     operacionActiva.current = true
     setGuardando(true)
@@ -265,9 +269,9 @@ export default function CalificacionesMasivas() {
       const { data: { session }, error: sesionError } = await supabase.auth.getSession()
       if (sesionError || !userId || session?.user.id !== userId) throw new Error('La sesión cambió o venció. No se guardó ningún cambio.')
       resolverFilasMatriz(filasPendientes.current, await leerListaParaMatriz(supabase, seccionId, userId), 'notas')
-      await guardarNotasSeguras(supabase, seccionId, infoSeccion.ano_escolar, notasPendientes)
-      setMensaje({ texto: `Cambios guardados: ${notasPendientes.length} notas de ${periodo}. Las demás se conservaron.`, tipo: 'exito' })
+      await guardarNotasSeguras(supabase, seccionId, infoSeccion.ano_escolar, seleccion.map(({cambio})=>cambio))
       limpiarImportacion()
+      setMensaje({ texto: `Cambios guardados: ${seleccion.length} notas de ${periodo}. Las demás se conservaron.`, tipo: 'exito' })
     } catch (causa) {
       setMensaje({ texto: causa instanceof Error ? causa.message : 'No se pudo guardar; la vista previa sigue disponible.', tipo: 'error' })
     } finally {
@@ -279,11 +283,11 @@ export default function CalificacionesMasivas() {
   if (cargando) return <div className="p-10 text-center text-sm font-medium text-slate-500">Cargando carga masiva...</div>
   if (!seccionId) return <div className="p-10 text-center text-sm font-semibold text-slate-500">Selecciona una sección en el Panel de Control.</div>
   const plantilla = asignaturas.length && seccionId && infoSeccion && userId
-    ? async () => matrizNotas(asignaturas, seccionId, periodo, infoSeccion.grado, await leerListaParaMatriz(supabase, seccionId, userId))
+    ? async () => matrizNotas(asignaturas, seccionId, periodo, infoSeccion.grado, await leerListaParaMatriz(supabase, seccionId, userId),infoSeccion)
     : null
 
   const resumenItems = [
-    ['Notas listas', resumen.aplicadas, 'text-slate-950'],
+    ['Seleccionadas', seleccion.length, 'text-slate-950'],
     ['Vacías', resumen.celdasVacias, 'text-slate-700'],
     ['Columnas inválidas', resumen.columnaInvalida, 'text-red-700'],
     ['Notas inválidas', resumen.notaInvalida, 'text-red-700'],
@@ -319,7 +323,7 @@ export default function CalificacionesMasivas() {
               </select>
               {plantilla && <DescargarMatriz
                 modelo={plantilla}
-                nombre={'plantilla_calificaciones_'+periodo}
+                nombre={nombreLibroNotas(infoSeccion!, periodo)}
                 className="inline-flex min-h-11 items-center justify-center rounded-md border border-slate-300 bg-white px-4 py-2 text-center text-sm font-semibold text-slate-700 transition hover:border-blue-300 hover:text-blue-700"
               >
                 Descargar plantilla Excel
@@ -335,6 +339,7 @@ export default function CalificacionesMasivas() {
               </button>
             </div>
           </div>
+          <p className="mt-3 text-sm text-slate-700">Una pestaña por asignatura. Completa las que necesites sin borrar las demás. También puedes importar la plantilla anterior.</p>
           <a className="mt-3 inline-block text-sm font-semibold text-blue-800 underline" href={'/dashboard/calificaciones?' + new URLSearchParams({ seccion_id: seccionId, periodo })}
             onClick={ev => { if (operacionActiva.current) ev.preventDefault() }}>
             Prefiero digitar notas
@@ -347,7 +352,19 @@ export default function CalificacionesMasivas() {
           </div>
         )}
 
-        <section className="mb-5 grid gap-3 grid-cols-2 sm:grid-cols-3 lg:grid-cols-7">
+        {porMateria.size > 0 && <fieldset disabled={guardando || importando} className="mb-4 rounded-xl border border-slate-200 bg-white p-4">
+          <legend className="px-2 text-sm font-semibold text-slate-900">¿Qué asignaturas quieres guardar?</legend>
+          <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
+            {[...porMateria].map(([nombre,cantidad]) =>
+              <label key={nombre} className="flex min-h-11 cursor-pointer items-center gap-3 rounded-lg bg-slate-50 px-3 py-2 text-sm font-medium">
+                <input type="checkbox" className="h-5 w-5 shrink-0 accent-emerald-700" checked={!omitidas.includes(nombre)}
+                  onChange={e=>{ setPagina(0); setOmitidas(e.target.checked ? omitidas.filter(a=>a!==nombre) : [...omitidas,nombre]) }} />
+                <span>{nombre}</span><span className="ml-auto text-emerald-800">{cantidad}</span>
+              </label>)}
+          </div>
+          <p className="mt-2 text-xs text-slate-600">Solo aparecen las asignaturas con cambios válidos. Desmarca las que prefieras dejar para después.</p>
+        </fieldset>}
+        <section className="mb-5 grid gap-3 grid-cols-2 sm:grid-cols-3 lg:grid-cols-5">
           {resumenItems.map(([label, value, tone]) => (
             <div key={label} className="rounded-lg border border-slate-200 bg-white p-4 shadow-sm">
               <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">{label}</p>
@@ -360,11 +377,15 @@ export default function CalificacionesMasivas() {
           <div className="overflow-hidden rounded-lg border border-slate-200 bg-white shadow-sm">
             <div className="border-b border-slate-200 px-4 py-3">
               <h2 className="text-sm font-semibold text-slate-950">Vista previa de cambios</h2>
-              {notasPendientes.length > 40 && <p className="text-xs text-slate-600">Se muestran los primeros 40 de {notasPendientes.length} cambios.</p>}
+              {seleccion.length > 40 && <div className="mt-2 flex flex-wrap items-center gap-3 text-sm">
+                <button type="button" className="min-h-10 font-semibold text-blue-800 disabled:text-slate-400" disabled={!pagina} onClick={()=>setPagina(pagina-1)}>Anterior</button>
+                <span>{pagina*40+1}–{pagina*40+visibles.length} de {seleccion.length}</span>
+                <button type="button" className="min-h-10 font-semibold text-blue-800 disabled:text-slate-400" disabled={(pagina+1)*40>=seleccion.length} onClick={()=>setPagina(pagina+1)}>Siguiente</button>
+              </div>}
             </div>
             <div className="md:hidden">
-              {vistaPrevia.length === 0 ? <p className="p-4 text-sm text-slate-600">No hay cambios en la vista previa.</p>
-                : <ul className="divide-y divide-slate-200">{vistaPrevia.map((fila, index) =>
+              {visibles.length === 0 ? <p className="p-4 text-sm text-slate-600">No hay cambios en la vista previa.</p>
+                : <ul className="divide-y divide-slate-200">{visibles.map((fila, index) =>
                   <li key={index} className="p-3 text-sm">
                     <p className="font-semibold text-slate-900">{fila.numero}. {fila.estudiante}</p>
                     <p className="text-slate-700">{fila.asignatura} · {etiquetaCompetencia(fila.competencia)}</p>
@@ -383,13 +404,13 @@ export default function CalificacionesMasivas() {
                   </tr>
                 </thead>
                 <tbody>
-                  {vistaPrevia.length === 0 ? (
+                  {visibles.length === 0 ? (
                     <tr>
                       <td colSpan={5} className="p-8 text-center text-sm font-medium text-slate-400">
                         No hay cambios en la vista previa.
                       </td>
                     </tr>
-                  ) : vistaPrevia.map((fila, index) => (
+                  ) : visibles.map((fila, index) => (
                     <tr key={`${fila.numero}-${fila.asignatura}-${fila.competencia}-${index}`} className={index % 2 === 0 ? 'bg-white' : 'bg-slate-50'}>
                       <td className="border-t border-slate-100 px-4 py-3 font-semibold text-slate-500">{fila.numero}</td>
                       <td className="border-t border-slate-100 px-4 py-3 font-medium text-slate-900">{fila.estudiante}</td>
@@ -404,11 +425,12 @@ export default function CalificacionesMasivas() {
           </div>
 
           <aside className="rounded-lg border border-slate-200 bg-white p-5 shadow-sm">
-            <h2 className="text-sm font-semibold text-slate-950">Columnas admitidas</h2>
+            <h2 className="text-sm font-semibold text-slate-950">Cómo llenar el libro</h2>
             <div className="mt-4 space-y-3 text-sm text-slate-600">
-              <p>Conserva el número, el nombre y la columna oculta de cada estudiante.</p>
-              <p>Notas: <span className="font-mono text-xs text-slate-800">lengua_c1, matematica_c2, sociales_c3_rp</span></p>
-              <p>El período activo se aplica a todo el archivo importado.</p>
+              <p>Conserva las pestañas, los encabezados y la lista de estudiantes.</p>
+              <p>Escribe de 0 a 100 en C1, C2 y C3. El cero sí cuenta.</p>
+              {infoSeccion && gradoConRecuperacion(infoSeccion.grado) && <p>RP es la recuperación de la competencia indicada. Solo aplica si la nota es menor de 65.</p>}
+              <p>Usa un solo archivo por sección y período.</p>
             </div>
             <div className="mt-5 rounded-md border border-slate-200 bg-slate-50 p-3 text-xs leading-5 text-slate-500">
               Se aplican solo las notas válidas incluidas en el archivo que cambiaron. Las celdas vacías y las demás calificaciones se conservan.
@@ -426,10 +448,10 @@ export default function CalificacionesMasivas() {
           </button>
           <button
             onClick={guardarNotas}
-            disabled={soloLectura || notasPendientes.length === 0 || guardando || importando}
+            disabled={soloLectura || seleccion.length === 0 || guardando || importando}
             className="h-10 rounded-md bg-emerald-600 px-5 text-sm font-semibold text-white transition hover:bg-emerald-700 disabled:cursor-not-allowed disabled:opacity-50"
           >
-            {guardando ? 'Guardando…' : `Guardar ${notasPendientes.length} cambios`}
+            {guardando ? 'Guardando…' : `Guardar ${seleccion.length} cambios`}
           </button>
         </div>
       </div>

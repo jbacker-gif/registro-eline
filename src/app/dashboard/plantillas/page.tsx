@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from 'react'
 import Link from 'next/link'
-import { leerListaParaMatriz, matrizAsistencia, matrizEstudiantes, matrizNotas } from '../../../lib/matriz-excel'
+import { leerListaParaMatriz, matrizAsistencia, matrizEstudiantes, matrizNotas, nombreLibroNotas } from '../../../lib/matriz-excel'
 import DescargarMatriz from '../descargar-matriz'
 import { supabase } from '../../../lib/supabase'
 import { anoEscolarCerrado } from '../../../lib/ano-escolar'
@@ -28,26 +28,25 @@ export default function Plantillas() {
     if (error || !session) throw new Error('Sesión no disponible.')
     return leerListaParaMatriz(supabase, id, session.user.id)
   }
-  const [lista, setLista] = useState<{ seccion: string; alumnos: Awaited<ReturnType<typeof leerListaParaMatriz>> } | null>(null)
-  const [errorLista, setErrorLista] = useState('')
+  const [lista, setLista] = useState<{ seccion: string; intento: number; alumnos?: Awaited<ReturnType<typeof leerListaParaMatriz>> } | null>(null)
   const [intentoLista, setIntentoLista] = useState(0)
   useEffect(() => {
     let vigente = true
     if (!seccionId) return
-    setLista(null)
-    setErrorLista('')
     const cargar = async () => {
       try {
         const alumnos = await listaVigente(seccionId)
-        if (vigente) setLista({ seccion: seccionId, alumnos })
+        if (vigente) setLista({ seccion: seccionId, intento: intentoLista, alumnos })
       } catch {
-        if (vigente) setErrorLista('No se pudo cargar la lista de estudiantes para las plantillas.')
+        if (vigente) setLista({ seccion: seccionId, intento: intentoLista })
       }
     }
     void cargar()
     return () => { vigente = false }
   }, [seccionId, intentoLista])
-  const alumnos = lista?.seccion === seccionId ? lista?.alumnos : undefined
+  const actual = lista?.seccion === seccionId && lista?.intento === intentoLista ? lista : null
+  const alumnos = actual?.alumnos
+  const errorLista = actual && !alumnos ? 'No se pudo cargar la lista de estudiantes para las plantillas.' : ''
   const asistencia = alumnos && /^\d{4}-(0[1-9]|1[0-2])$/.test(mes) ? matrizAsistencia(mes, seccionId, alumnos) : null
   const listaNotas = !cargando && !errorCatalogo && !errorSecciones && seccion
 
@@ -82,7 +81,7 @@ export default function Plantillas() {
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
         <section className={card}>
           <h2 className="text-lg font-semibold text-slate-950">Calificaciones</h2>
-          <p className={resumen}>Una fila por estudiante. Las columnas corresponden a las asignaturas del grado seleccionado.</p>
+          <p className={resumen}>Un libro por período con una pestaña por asignatura. Completa solo las que necesites.</p>
           {listaNotas && notas ? <p className="my-3 text-sm font-medium text-blue-800">
             {seccion.grado} {seccion.identificador} · {asignaturas.length} {asignaturas.length === 1 ? 'asignatura' : 'asignaturas'}
           </p> : !cargando && <p className="my-3 text-sm text-slate-600">
@@ -94,7 +93,7 @@ export default function Plantillas() {
             <select id="plantillas-periodo" value={periodo} onChange={e=>setPeriodo(e.target.value)} className={campo + ' mb-3'}>
               {['P1','P2','P3','P4'].map(p=><option key={p}>{p}</option>)}
             </select>
-            <DescargarMatriz modelo={async () => matrizNotas(asignaturas,seccion.id,periodo,seccion.grado,await listaVigente(seccion.id))} nombre={'plantilla_calificaciones_'+periodo}
+            <DescargarMatriz modelo={async () => matrizNotas(asignaturas,seccion.id,periodo,seccion.grado,await listaVigente(seccion.id),seccion)} nombre={nombreLibroNotas(seccion,periodo)}
               className={boton+' mt-auto'}>Descargar Excel de calificaciones</DescargarMatriz>
           </>}
         </section>

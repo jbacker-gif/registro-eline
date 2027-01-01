@@ -1,5 +1,5 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
-import type { Cell, Worksheet } from 'exceljs'
+import type { Cell, Worksheet, Workbook } from 'exceljs'
 import type { AsignaturaNotas } from './asignaturas-notas'
 import { readCsvFile, type CsvRow } from './csv'
 import { diasDePlantilla } from './plantillas-docente'
@@ -14,7 +14,9 @@ const FILA_CLAVES = 4
 export type ContextoMatriz = { tipo: 'notas' | 'asistencia' | 'estudiantes'; seccion?: string | null; alcance?: string }
 type AlumnoMatriz = { id?: string; numero_orden: number | null; nombre_completo: string | null; estado?: string | null; sigerd_id?: string | null }
 type Columna = { clave: string; nombre: string; ancho?: number; formato?: 'nota' | 'asistencia' | 'texto'; grupo?: number; oculta?: boolean }
-type ModeloMatriz = { contexto: ContextoMatriz; titulo: string; instrucciones: string[]; columnas: Columna[]; filas: (string | number)[][] }
+type DetalleSeccion = { grado: string; identificador: string; tanda: string | null; ano_escolar: string | null }
+type LibroNotas = { asignaturas: readonly AsignaturaNotas[]; grado: string; detalle?: DetalleSeccion }
+type ModeloMatriz = { libroNotas?: LibroNotas; contexto: ContextoMatriz; titulo: string; instrucciones: string[]; columnas: Columna[]; filas: (string | number)[][] }
 
 const orden: Columna = { clave: 'numero_orden', nombre: 'N.º de orden', ancho: 13 }
 const nombreAlumno: Columna = { clave: 'nombre_completo', nombre: 'Estudiante', ancho: 36 }
@@ -63,12 +65,15 @@ export function resolverFilasMatriz<T extends AlumnoIdentificado>(filas: readonl
 export const gradoConRecuperacion = (grado: string) => Boolean(grado.trim()) && !['1ro', '2do'].includes(grado.trim().toLowerCase())
 export const notaAdmiteRecuperacion = (nota: number | null) => nota !== null && Number.isFinite(nota) && nota >= 0 && nota < 65
 
-export function matrizNotas(asignaturas: readonly AsignaturaNotas[], seccion: string, periodo: string, grado: string, alumnos: readonly AlumnoMatriz[] = []): ModeloMatriz {
+export function matrizNotas(asignaturas: readonly AsignaturaNotas[], seccion: string, periodo: string, grado: string, alumnos: readonly AlumnoMatriz[] = [], detalle?: DetalleSeccion): ModeloMatriz {
   const incluyeRecuperacion = gradoConRecuperacion(grado)
   return {
+    libroNotas: { asignaturas, grado, detalle },
     contexto: { tipo: 'notas', seccion, alcance: periodo }, titulo: 'ELINE | Calificaciones · ' + periodo,
     instrucciones: [
+      'Cada pestaña corresponde a una asignatura del período. Completa las que necesites y conserva todas las hojas.',
       'Una fila por estudiante. Escribe notas entre 0 y 100 en las columnas de competencia.',
+      'C1, C2 y C3 son las tres competencias. Escribe las notas en verde y, cuando corresponda, la recuperación (RP) en naranja.',
       'Las celdas vacías no reemplazan las notas. Usa 0 si la calificación es cero.',
       ...(incluyeRecuperacion ? ['Llena Recuperación solo si la nota ordinaria de esa competencia es menor de 65, en el archivo o ya registrada en ELINE.'] : []),
       'Conserva el número, el nombre y las columnas ocultas; pega solo los valores de calificaciones.',
@@ -126,18 +131,88 @@ export async function crearMatrizExcel(modelo: ModeloMatriz): Promise<Uint8Array
   const Excel = await obtenerExcel()
   const libro = new Excel.Workbook()
   libro.creator = 'ELINE'
-  const hoja = libro.addWorksheet('Matriz', { views:[{state:'frozen',xSplit:2,ySplit:4}] })
+  const materias = modelo.libroNotas ? pestanas(modelo.libroNotas) : []
+  if (modelo.libroNotas && !materias.length) throw new Error('Faltan asignaturas.')
+  if (materias.length) {
+    const datos = modelo.libroNotas!
+    for (const m of materias) {
+      const indices = modelo.columnas.flatMap((c,i) => c.grupo === undefined || c.grupo === m.grupo ? [i] : [])
+      const columnas = indices.map(i => {
+        const c = modelo.columnas[i]
+        if (c.clave === 'numero_orden') return { ...c, nombre:'N.º', ancho:7 }
+        if (c.clave === 'sigerd_id') return { ...c, oculta:true }
+        if (c.formato !== 'nota') return c
+        return { ...c, nombre: etiquetaNota(c.clave), ancho: c.clave.endsWith('_rp') ? 12 : 10 }
+      })
+      const hoja = libro.addWorksheet(m.tab, {
+        properties:{tabColor:{argb:m.color}},
+        views:[{state:'frozen',xSplit:1,ySplit:4,showGridLines:false}],
+        pageSetup:{orientation:'landscape',fitToPage:true,fitToWidth:1,fitToHeight:1,printTitlesRow:'1:4'}
+      })
+      escribirHoja(hoja, { ...modelo, columnas, filas: modelo.filas.map(f => indices.map(i => f[i])) })
+      const ultima = columnas.length-1
+      hoja.getCell('A1').value = tituloMateria(m.area,modelo.contexto)
+      hoja.getCell('A1').font = {name:'Calibri',size:14,bold:true,color:{argb:'FF123A32'}}
+      hoja.getCell('A1').alignment = {shrinkToFit:true,vertical:'middle'}
+      hoja.getCell('A2').value = [rotulo(datos.detalle) || datos.grado, '0 a 100 · En blanco conserva la nota'].join('   |   ')
+      hoja.getCell('A2').alignment = {shrinkToFit:true,vertical:'middle'}
+      hoja.getCell(1,ultima+1).value = selloMateria(m.area, modelo.contexto, datos)
+      hoja.getRow(3).height = 31
+      for (let n=4; n<=ultima; n++) {
+        hoja.getCell(3,n).alignment={horizontal:'center',vertical:'middle',wrapText:true}
+        for (let f=5; f<=hoja.rowCount; f++) {
+          const celda=hoja.getCell(f,n)
+          celda.alignment={horizontal:'center',vertical:'middle'}
+          celda.font={name:'Calibri',size:11,color:{argb:'FF174F96'}}
+          celda.fill={type:'pattern',pattern:'solid',fgColor:{argb:columnas[n-1].clave.endsWith('_rp') ? (f%2?'FFFFF8EC':'FFFFF1DB') : (f%2?'FFF2FCF8':'FFE3F6EE')}}
+        }
+      }
+    }
+  } else {
+    escribirHoja(libro.addWorksheet('Matriz', { views:[{state:'frozen',xSplit:2,ySplit:4}] }), modelo)
+  }
   const guia = libro.addWorksheet('Guía')
   const meta = libro.addWorksheet('ELINE')
   meta.state = 'veryHidden'
-  meta.addRows([['ELINE-MATRIZ-1'],[modelo.contexto.tipo],[modelo.contexto.seccion ?? ''],[modelo.contexto.alcance ?? '']])
+  meta.addRows([[materias.length ? VERSION_NOTAS : 'ELINE-MATRIZ-1'],[modelo.contexto.tipo],[modelo.contexto.seccion ?? ''],[modelo.contexto.alcance ?? '']])
+  guia.getColumn(1).width=112
+  guia.getRow(1).values=[modelo.titulo]
+  guia.getCell('A1').font={name:'Calibri',size:16,bold:true,color:{argb:'FF123A32'}}
+  modelo.instrucciones.forEach((x,i)=>{const row=guia.getRow(i+3);row.values=[x];row.getCell(1).alignment={wrapText:true};row.height=29})
+  return new Uint8Array(await libro.xlsx.writeBuffer())
+}
+
+const VERSION_NOTAS = 'ELINE-NOTAS-2'
+const rotulo = (d?: DetalleSeccion) => d ? [d.grado, d.identificador, d.tanda, d.ano_escolar].filter(Boolean).join(' ') : ''
+export const nombreLibroNotas = (d: DetalleSeccion, periodo: string) =>
+  ['ELINE', rotulo(d).replace(/[^a-zA-Z0-9áéíóúüñÁÉÍÓÚÜÑ-]+/g, '_'), periodo].join('_')
+const tituloMateria = (a: AsignaturaNotas, c: ContextoMatriz) => 'ELINE · ' + c.alcance + ' · ' + a.nombre
+const selloMateria = (a: AsignaturaNotas, c: ContextoMatriz, d: LibroNotas) =>
+  JSON.stringify([VERSION_NOTAS,c.seccion,c.alcance,d.grado,d.detalle?.ano_escolar,a.aliases[0]])
+const etiquetaNota = (clave: string) => clave.slice(clave.lastIndexOf('_c')+1).toUpperCase().replace('_RP',' · RP')
+function pestanas(datos: LibroNotas) {
+  const prioridad=(a: AsignaturaNotas) => a.nombre==='Lengua Española' ? 0 : a.nombre==='Matemática' ? 1 : 2
+  const colores=['FF2563EB','FF7C3AED','FF0D9488','FFD97706','FFEA580C','FF0891B2','FF4F46E5','FFBE185D']
+  const usadas=new Set(['eline','guía','matriz'])
+  return datos.asignaturas.map((area,grupo)=>({area,grupo})).sort((a,b)=>prioridad(a.area)-prioridad(b.area))
+    .map(({area,grupo},i)=>{
+      const base=area.nombre==='Formación Integral, Humana y Religiosa' ? 'Formación Humana y Religiosa'
+        : area.nombre.replace(/[\\/:?*\[\]']/g,' ').trim() || 'Asignatura'
+      let tab=base.slice(0,31).trim()
+      for(let n=2;usadas.has(tab.toLowerCase());n++) tab=base.slice(0,31-String(n).length-1).trim()+' '+n
+      usadas.add(tab.toLowerCase())
+      return {area,grupo,tab,color:colores[i%colores.length]}
+    })
+}
+
+function escribirHoja(hoja: Worksheet, modelo: ModeloMatriz) {
   hoja.columns = modelo.columnas.map(c => ({ width:c.ancho ?? 16, hidden:c.oculta ?? false }))
   hoja.getCell('A1').value = modelo.titulo
-  hoja.mergeCells(1,1,1,Math.min(4,modelo.columnas.length))
+  hoja.mergeCells(1,1,1,modelo.libroNotas ? modelo.columnas.length-1 : Math.min(4,modelo.columnas.length))
   hoja.getCell('A1').font = {name:'Calibri',size:18,bold:true,color:{argb:'FF123A32'}}
   hoja.getRow(1).height = 29
   hoja.getCell('A2').value = 'Llena las celdas claras. No cambies los encabezados. Consulta la pestaña Guía.'
-  hoja.mergeCells(2,1,2,Math.min(5,modelo.columnas.length))
+  hoja.mergeCells(2,1,2,modelo.libroNotas ? modelo.columnas.length-1 : Math.min(5,modelo.columnas.length))
   hoja.getCell('A2').font = {name:'Calibri',size:11,color:{argb:'FF334155'}}
   hoja.getRow(2).height = 22
   hoja.getRow(3).values = modelo.columnas.map(c => c.nombre)
@@ -151,10 +226,10 @@ export async function crearMatrizExcel(modelo: ModeloMatriz): Promise<Uint8Array
     celda.fill = {type:'pattern',pattern:'solid',fgColor:{argb:/_c[123]_rp$/.test(c.clave) ? 'FF8B4513' : c.grupo !== undefined && c.grupo % 2 ? 'FF176756' : 'FF123A32'}}
     if(c.formato==='texto') hoja.getColumn(i+1).numFmt='@'
   })
-  const hasta = Math.min(MAX_FILAS,Math.max(modelo.filas.length,40))
+  const hasta = Math.min(MAX_FILAS,modelo.libroNotas ? modelo.filas.length : Math.max(modelo.filas.length,40))
   for(let f=0; f<hasta; f++){
     const fila=hoja.getRow(f+FILA_CLAVES+1)
-    fila.height=18
+    fila.height=modelo.libroNotas ? 22 : 18
     for(let i=0;i<modelo.columnas.length;i++){
       const c=modelo.columnas[i],celda=fila.getCell(i+1)
       const value=modelo.filas[f]?.[i]
@@ -165,11 +240,6 @@ export async function crearMatrizExcel(modelo: ModeloMatriz): Promise<Uint8Array
       if(c.formato==='asistencia') celda.dataValidation={type:'list',formulae:['"P,A,E,T"'],allowBlank:true,showErrorMessage:true,errorStyle:'stop',errorTitle:'Marca inválida',error:'Selecciona P, A, E o T.'}
     }
   }
-  guia.getColumn(1).width=112
-  guia.getRow(1).values=[modelo.titulo]
-  guia.getCell('A1').font={name:'Calibri',size:16,bold:true,color:{argb:'FF123A32'}}
-  modelo.instrucciones.forEach((x,i)=>{const row=guia.getRow(i+3);row.values=[x];row.getCell(1).alignment={wrapText:true};row.height=29})
-  return new Uint8Array(await libro.xlsx.writeBuffer())
 }
 
 function valorCelda(celda: Cell): string {
@@ -187,7 +257,7 @@ function valorCelda(celda: Cell): string {
 }
 
 function verificarContexto(meta: Worksheet | undefined, esperado: ContextoMatriz) {
-  if(!meta || meta.getCell('A1').value!=='ELINE-MATRIZ-1') throw new Error('Usa una plantilla Excel descargada desde ELINE.')
+  if(!meta || (meta.getCell('A1').value!=='ELINE-MATRIZ-1' && !(esperado.tipo==='notas' && meta.getCell('A1').value===VERSION_NOTAS))) throw new Error('Usa una plantilla Excel descargada desde ELINE.')
   if(meta.getCell('A2').value!==esperado.tipo) throw new Error('Esta plantilla corresponde a otro módulo.')
   const sec=meta.getCell('A3').value, alcance=meta.getCell('A4').value
   if (esperado.tipo !== 'estudiantes' && (!sec || !esperado.seccion)) throw new Error('Descarga una plantilla nueva de esta sección desde ELINE.')
@@ -216,7 +286,7 @@ function verificarContenedor(buffer: ArrayBuffer) {
   if(cursor!==fin) throw fallo()
 }
 
-export async function leerMatriz(file: File, contexto: ContextoMatriz): Promise<CsvRow[]> {
+export async function leerMatriz(file: File, contexto: ContextoMatriz, datos?: LibroNotas): Promise<CsvRow[]> {
   if(file.size>TAMANO_MAX) throw new Error('El archivo supera el límite de 4 MB.')
   if (/\.csv$/i.test(file.name) && contexto.tipo === 'estudiantes') return readCsvFile(file)
   if (!/\.xlsx$/i.test(file.name)) throw new Error(contexto.tipo === 'estudiantes' ? 'Selecciona un Excel .xlsx o un CSV.' : 'Usa el Excel .xlsx descargado de esta sección para confirmar la identidad de los estudiantes.')
@@ -227,7 +297,45 @@ export async function leerMatriz(file: File, contexto: ContextoMatriz): Promise<
   // ELINE no usa elementos gráficos, macros, vínculos externos ni fusiones para leer datos.
   await libro.xlsx.load(buffer, {ignoreNodes:['mergeCells','drawing','picture','extLst','dataValidations','conditionalFormatting','hyperlinks']})
   verificarContexto(libro.getWorksheet('ELINE'),contexto)
-  const hoja=libro.getWorksheet('Matriz')
+  if (libro.getWorksheet('ELINE')?.getCell('A1').value === VERSION_NOTAS) {
+    if (!datos || !contexto.alcance) throw new Error('Selecciona la sección y el período de las notas.')
+    return leerPestanas(libro,contexto,datos)
+  }
+  if(contexto.tipo==='notas' && libro.worksheets.some(h=>!['Matriz','Guía','ELINE'].includes(h.name)))
+    throw new Error('El archivo anterior contiene hojas adicionales. Descarga el nuevo libro por asignaturas.')
+  return leerFilas(libro.getWorksheet('Matriz'))
+}
+
+function leerPestanas(libro: Workbook, contexto: ContextoMatriz, datos: LibroNotas): CsvRow[] {
+  const materias=pestanas(datos)
+  if (!materias.length || libro.worksheets.some(h=>!['Guía','ELINE',...materias.map(m=>m.tab)].includes(h.name)))
+    throw new Error('Las hojas no coinciden con las asignaturas de la sección. Descarga una plantilla actualizada.')
+  const porId=new Map<string,CsvRow>()
+  for (const [i,{area,tab}] of materias.entries()) {
+    const h=libro.getWorksheet(tab)
+    const columnas=matrizNotas([area],contexto.seccion!,contexto.alcance!,datos.grado).columnas
+    if (!h || h.state!=='visible' || h.columnCount!==columnas.length ||
+        h.getCell('A1').value!==tituloMateria(area,contexto) ||
+        h.getCell(1,columnas.length).value!==selloMateria(area,contexto,datos) ||
+        columnas.some((c,j)=>h.getCell(4,j+1).value!==c.clave ||
+          h.getCell(3,j+1).value!==(c.clave==='numero_orden'?'N.º':c.formato==='nota'?etiquetaNota(c.clave):c.nombre)))
+      throw new Error('Revisa la pestaña «'+tab+'». Falta o no corresponde a esta sección, período o asignatura.')
+    const vistos=new Set<string>()
+    const filas=leerFilas(h)
+    for(const fila of filas) {
+      const id=fila.eline_estudiante_id
+      const anterior=porId.get(id)
+      if(!id || vistos.has(id) || (i>0 && (!anterior || ['numero_orden','nombre_completo','sigerd_id'].some(k=>anterior[k]!==fila[k]))))
+        throw new Error(tab+': '+ERROR_IDENTIDAD_MATRIZ)
+      vistos.add(id)
+      porId.set(id,{...anterior,...fila})
+    }
+    if(vistos.size!==porId.size) throw new Error(tab+': '+ERROR_IDENTIDAD_MATRIZ)
+  }
+  return [...porId.values()]
+}
+
+function leerFilas(hoja: Worksheet | undefined): CsvRow[] {
   if(!hoja || hoja.rowCount>MAX_FILAS+FILA_CLAVES || hoja.columnCount>MAX_COLUMNAS) throw new Error('La matriz excede el límite de filas o columnas o no tiene la hoja Matriz.')
   const claves=Array.from({length:hoja.columnCount},(_,i)=>valorCelda(hoja.getRow(FILA_CLAVES).getCell(i+1)))
   if(!claves.includes('numero_orden') || new Set(claves).size!==claves.length || claves.some(k=>!/^[a-z0-9_-]+$/.test(k))) throw new Error('No borres, agregues ni repitas columnas. Descarga una plantilla nueva.')
