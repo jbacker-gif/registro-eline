@@ -9,11 +9,9 @@ type Cuenta = { preferencias: PreferenciasIA; ultimoMes: number; lotes: Lote[] }
 
 // Solo preferencias y saldo simulado por docente y navegador. Nunca datos del aula.
 export const cuentaDocente = (id: string) => 'docente:' + id
-export const TOKENS_MES = 20000
-export const TOKENS_RECARGA = 5000
+export const TOKENS_PILOTO = 20000
 export const mostrarTokens = (n: number) => new Intl.NumberFormat('es-DO').format(n)
 export const CUOTA_SIMULADA = 40
-export const RECARGA_SIMULADA = 10
 export const PREF_IA_INICIALES: PreferenciasIA = { activa: true, tono: 'cercano', extension: 'breve' }
 const evento = 'eline:ia-simulacion'
 const prefijo = 'eline:ia-simulacion:v1:'
@@ -47,7 +45,11 @@ const clave = (userId: string) => (userId.startsWith('docente:') ? 'eline:tokens
 const leer = (userId: string) => {
   const raw = localStorage.getItem(clave(userId))
   const prueba = userId.startsWith('docente:')
-  const cuenta = renovarIA(raw ? JSON.parse(raw) as Cuenta : null, mesIA(), prueba ? TOKENS_MES : CUOTA_SIMULADA)
+  // La simulación anterior no acredita saldo de piloto: solo se conserva el estilo.
+  const anterior: Cuenta | null = raw ? JSON.parse(raw) : null
+  const cuenta = prueba
+    ? { preferencias: anterior?.preferencias ?? PREF_IA_INICIALES, ultimoMes: mesIA(), lotes: [] }
+    : renovarIA(anterior, mesIA())
   if (prueba && (typeof cuenta.preferencias?.activa !== 'boolean' ||
       !['formal','cercano'].includes(cuenta.preferencias.tono) ||
       !['breve','detallada'].includes(cuenta.preferencias.extension))) throw Error('Preferencias no válidas.')
@@ -76,7 +78,7 @@ export function consultarIA(userId: string) {
   if (!localStorage.getItem(clave(userId))) localStorage.setItem(clave(userId), JSON.stringify(cuenta))
   return {
     preferencias: cuenta.preferencias,
-    saldo: cuenta.lotes.reduce((n, lote) => n + lote.restante, 0),
+    saldo: userId.startsWith('docente:') ? TOKENS_PILOTO : cuenta.lotes.reduce((n, lote) => n + lote.restante, 0),
     vencimientos: cuenta.lotes.flatMap(lote => lote.vence === null ? [] : [{ mes: lote.vence, creditos: lote.restante }]),
     adicionales: cuenta.lotes.filter(lote => lote.vence === null).reduce((n, lote) => n + lote.restante, 0),
   }
@@ -84,14 +86,6 @@ export function consultarIA(userId: string) {
 
 export function guardarPreferenciasIA(userId: string, preferencias: PreferenciasIA) {
   persistir(userId, { ...leer(userId), preferencias })
-}
-
-export function simularRecargaIA(userId: string) {
-  const cuenta = leer(userId)
-  const anteriores = cuenta.lotes.filter(lote => lote.vence === null).reduce((n, lote) => n + lote.restante, 0)
-  persistir(userId, { ...cuenta,
-    lotes: [...cuenta.lotes.filter(lote => lote.vence !== null), { id: 'adicionales', restante: anteriores + (userId.startsWith('docente:') ? TOKENS_RECARGA : RECARGA_SIMULADA), vence: null }],
-  })
 }
 
 export function consumirIA(cuenta: Cuenta, cantidad = 1): Cuenta | null {
@@ -110,7 +104,7 @@ export function comprobarCupoSimuladoIA(userId: string, cantidad = 1) {
   const cuenta = leer(userId)
   if (!cuenta.preferencias.activa) throw new Error('Activa las sugerencias en Asistente IA o escribe la observación manualmente.')
   const nueva = consumirIA(cuenta, cantidad)
-  if (!nueva) throw new Error('No hay créditos de prueba suficientes. Selecciona menos estudiantes o simula una recarga.')
+  if (!nueva) throw new Error('No hay créditos de prueba suficientes. Selecciona menos estudiantes.')
   return { cuenta, nueva }
 }
 

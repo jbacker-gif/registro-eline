@@ -535,7 +535,7 @@ export default function PanelBoletines({ origen, periodoInicial, anual, recupera
           <button className="bn-btn" disabled={bloqueado} onClick={consultar}><Icono tipo="actualizar" />Actualizar</button>
         </header>
         {asistenteLocal && !historico && !parcial && preferencias && <div className="bn-linea bn-caja" style={{marginBottom:12}}>
-          <div><h2>ELINE-IA</h2><p className="bn-sec">{preferencias.activa ? 'Sugerencias locales. Sin consumo de tokens.' : 'Solo redacción manual. Se conservan tus textos.'}</p><p className="bn-sec">{mostrarTokens(preferencias.saldo)} tokens de prueba disponibles</p></div>
+          <div><h2>ELINE-IA</h2><p className="bn-sec">{preferencias.activa ? 'Sugerencias locales. Sin consumo de tokens.' : 'Solo redacción manual. Se conservan tus textos.'}</p><p className="bn-sec">{mostrarTokens(preferencias.saldo)} tokens del piloto por docente</p></div>
           <button type="button" role="switch" aria-label="Sugerencias de ELINE-IA" aria-checked={preferencias.activa}
             disabled={bloqueado} className={'bn-btn'+(preferencias.activa?' bn-primary':'')} onClick={()=>{
               try{

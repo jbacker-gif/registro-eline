@@ -3,7 +3,6 @@
 import { useRef, useState } from 'react'
 import Link from 'next/link'
 import { dimensiones } from './evaluacion-academica'
-import { simularRecargaIA } from '../../../lib/eline-ia-simulacion'
 import { separarLoteObservaciones } from '../../../lib/revision-boletines'
 import type { PeriodoBoletin } from '../../../lib/modos-boletin'
 
@@ -85,12 +84,8 @@ export default function GeneracionMasivaIA({ asistenteLocal=false, alumnos, demo
       <p>Los códigos P1 a P4 indican períodos. Revisa cada borrador antes de aprobarlo.</p>
     </details>
     {asistenteLocal ? <p className="mt-1">Los borradores se guardarán en tu sección, sin aprobarlos. Si se interrumpe el proceso, actualiza la lista y continúa con los pendientes.</p> : <p className="mt-1">La simulación analiza las calificaciones en este navegador sin usar IA externa. Las sugerencias quedan como borradores para que puedas revisarlas, editarlas y aprobar las seleccionadas.</p>}
-    {!demo && !bloqueado && <Link href="/dashboard/configuracion-ia" className="mt-2 inline-flex min-h-11 items-center font-semibold underline underline-offset-4">Preferencias y tokens de prueba</Link>}
+    {!demo && !bloqueado && <Link href="/dashboard/configuracion-ia" className="mt-2 inline-flex min-h-11 items-center font-semibold underline underline-offset-4">Preferencias y tokens del piloto</Link>}
     {!asistenteLocal && preferencias && <p className="font-semibold">Saldo de prueba: {saldo}.</p>}
-    {!asistenteLocal && demo && userId && preferencias?.activa && (sinSaldo || !saldo || (biblioteca && ids.length>saldo)) && <button type="button" className="bn-link" disabled={bloqueado} onClick={() => {
-      try { simularRecargaIA(userId) }
-      catch { setAviso('No se pudo actualizar el saldo de prueba.') }
-    }}>Simular recarga de prueba</button>}
     {preferencias?.activa === false && <p>ELINE-IA está desactivada. Puedes escribir observaciones manualmente.</p>}
     {asistenteLocal && elegibles.length>0 && <div className="bn-acciones mt-3">
       <button type="button" className="bn-btn" disabled={bloqueado} onClick={()=>setSeleccion(elegibles.map(a=>a.id))}>Seleccionar {elegibles.length} pendientes</button>
@@ -122,7 +117,7 @@ export default function GeneracionMasivaIA({ asistenteLocal=false, alumnos, demo
             </label></li>)}
           </ul>
           <p className="my-2">Seleccionados: {ids.length}. {asistenteLocal?'No se reemplazan textos anteriores.':biblioteca?'Solo se descuenta un crédito de prueba por cada borrador nuevo guardado que no se resuelva con la biblioteca.':'Hasta '+ids.length+' créditos de prueba, uno por borrador con guardado confirmado.'}</p>
-          {sinSaldo && <p className="mb-2 text-amber-900" role="status">Saldo insuficiente. Selecciona menos estudiantes o simula una recarga.</p>}
+          {sinSaldo && <p className="mb-2 text-amber-900" role="status">Saldo insuficiente. Selecciona menos estudiantes.</p>}
           {!asistenteLocal && <button type="button" className="bn-btn bn-primary" disabled={bloqueado || !ids.length || !userId || !preferencias?.activa || sinSaldo} onClick={generar}>{ocupado ? 'Preparando lote…' : 'Simular observaciones por lote'}</button>}
         </> : <p>Todos los elegibles ya tienen un texto guardado. Puedes revisarlos sin volver a generar.</p>}
       </div>

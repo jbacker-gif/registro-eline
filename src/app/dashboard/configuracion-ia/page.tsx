@@ -3,8 +3,8 @@
 import Link from 'next/link'
 import { useEffect, useState, useSyncExternalStore } from 'react'
 import {
-  consultarIA, TOKENS_MES, TOKENS_RECARGA, fechaVencimientoIA, guardarPreferenciasIA,
-  simularRecargaIA, suscribirIA, mostrarTokens, cuentaDocente, type PreferenciasIA,
+  consultarIA, TOKENS_PILOTO, guardarPreferenciasIA,
+  suscribirIA, mostrarTokens, cuentaDocente, type PreferenciasIA,
 } from '../../../lib/eline-ia-simulacion'
 import { aplicarEstilo } from './estilo'
 
@@ -40,7 +40,6 @@ function ConfiguracionElineIA({ usuario }: { usuario: string }) {
   const [edicion, editar] = useState<Partial<Estilo>>({})
   const [estado, setEstado] = useState('')
   const [error, setError] = useState('')
-  const [recarga, setRecarga] = useState(false)
   const forma: PreferenciasIA = { activa:false, tono:'cercano', extension:'breve', ...cuenta?.preferencias, ...edicion }
   const pendiente = forma.tono !== cuenta?.preferencias.tono || forma.extension !== cuenta?.preferencias.extension
   const cambiar = (cambio: Partial<Estilo>) => {
@@ -60,14 +59,6 @@ function ConfiguracionElineIA({ usuario }: { usuario: string }) {
     } catch { setError('No se pudieron guardar las preferencias en este navegador.') }
   }
   const ejemplo = aplicarEstilo('Adriana muestra fortalezas en Educación Física. Se recomienda repasar lo trabajado en Educación Artística y explicarlo con sus propias palabras.', forma)
-  const agregar = () => {
-    try {
-      simularRecargaIA(usuario)
-      setRecarga(false)
-      setError('')
-    } catch { setError('No se pudo simular la recarga en este navegador.') }
-  }
-
   return <div className="mx-auto w-full max-w-6xl space-y-5 p-4 text-slate-900 sm:p-6">
     <header className="flex flex-wrap items-start justify-between gap-3">
       <div><h1 className="text-3xl font-bold tracking-tight">Asistente IA</h1><p className="mt-1 text-sm text-slate-600">Configura las sugerencias de ELINE para tus boletines.</p></div>
@@ -99,7 +90,7 @@ function ConfiguracionElineIA({ usuario }: { usuario: string }) {
             </select></label>
           </div>
           <p className="mt-4 rounded-xl bg-teal-50 p-4 text-sm leading-relaxed text-teal-950">
-            El interruptor también cambia en Boletines. El tono y la extensión se aplican a nuevos borradores al guardar. Las preferencias y el saldo de prueba se guardan en este navegador.
+            El interruptor también cambia en Boletines. El tono y la extensión se aplican a nuevos borradores al guardar. Tus preferencias se guardan en este navegador.
           </p>
           <button type="button" className={boton + ' mt-4 bg-teal-700 text-white hover:bg-teal-800'}
             onClick={() => guardar()}>Guardar preferencias</button>
@@ -122,25 +113,11 @@ function ConfiguracionElineIA({ usuario }: { usuario: string }) {
       <section id="consumo-ia" className={card} aria-labelledby="saldo-ia">
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div><h2 id="saldo-ia" className="text-xl font-bold">Tokens de ELINE-IA</h2>
-          <p className="mt-1 text-sm text-slate-600">Plan de ejemplo: {mostrarTokens(TOKENS_MES)} tokens de prueba al mes para P1–P4.</p></div>
-          <p className="rounded-xl bg-teal-50 px-4 py-2 text-sm font-semibold text-teal-900" aria-live="polite"><strong className="text-xl tabular-nums">{mostrarTokens(cuenta.saldo)}</strong> disponibles</p>
+          <p className="mt-1 text-sm text-slate-600">Piloto · Un único cupo por docente para todas sus secciones y períodos.</p></div>
+          <p className="rounded-xl bg-teal-50 px-4 py-2 text-sm font-semibold text-teal-900"><strong className="text-xl tabular-nums">{mostrarTokens(TOKENS_PILOTO)}</strong> tokens asignados</p>
         </div>
-        <p className="mt-3 text-sm text-slate-700">Los tokens mensuales no usados se conservan dos meses más. Se usan primero los que vencen antes.</p>
-        <ul className="mt-2 space-y-1 text-sm text-slate-700">
-          {cuenta.vencimientos.map(l => <li key={l.mes}>{mostrarTokens(l.creditos)} tokens · hasta fin de {fechaVencimientoIA(l.mes)}</li>)}
-          {cuenta.adicionales > 0 && <li>{mostrarTokens(cuenta.adicionales)} tokens adicionales de prueba</li>}
-          {!cuenta.saldo && <li>Sin tokens disponibles. Puedes seguir escribiendo observaciones manualmente.</li>}
-        </ul>
-        <p className="mt-3 text-sm font-medium text-teal-900">ELINE prepara los borradores en tu dispositivo, sin enviar información a una IA externa. No se descuentan tokens ni se hacen cobros.</p>
-        {!recarga ? <button type="button" onClick={() => setRecarga(true)}
-          className={boton + ' mt-4 border border-teal-700 text-teal-800 hover:bg-teal-50'}>Simular recarga de tokens</button>
-          : <div className="mt-4 rounded-xl border border-teal-200 bg-teal-50 p-3">
-            <p className="text-sm text-teal-950">Agregar {mostrarTokens(TOKENS_RECARGA)} tokens de prueba sin pago ni cobro.</p>
-            <div className="mt-2 flex flex-wrap gap-2">
-              <button type="button" className={boton + ' bg-teal-700 text-white'} onClick={agregar}>Confirmar simulación</button>
-              <button type="button" className={boton + ' border border-teal-700 text-teal-800'} onClick={() => setRecarga(false)}>Cancelar</button>
-            </div>
-          </div>}
+        <p className="mt-3 text-sm text-slate-700">Las recargas están desactivadas durante el piloto. Las sugerencias locales y la redacción manual no gastan tokens.</p>
+        <p className="mt-2 text-sm text-teal-900">Modo local. No se envían datos a servicios de IA externos.</p>
       </section>
     </>}
   </div>
