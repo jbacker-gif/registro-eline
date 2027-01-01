@@ -57,6 +57,19 @@ export function asignaturasDeSeccion(catalogo: FilaCatalogo[], seccion: SeccionC
   }).sort((a, b) => a.nombre.localeCompare(b.nombre, 'es'))
 }
 
+// Preferencia de trabajo del propietario. Los informes oficiales conservan la
+// malla completa; esta selección no otorga permisos ni cambia notas guardadas.
+export function areasPrimaria(grado: string): string[] {
+  const i = gradosPrimaria.indexOf(grado)
+  return i < 0 ? [] : areas.slice(0, i < 3 ? 7 : 8).map(area => area[0])
+}
+
+export function asignaturasDocente(catalogo: FilaCatalogo[], seccion: SeccionCurricular & { areas_docente?: string[] | null }) {
+  const malla = asignaturasDeSeccion(catalogo, seccion)
+  const elegidas = seccion.areas_docente
+  return elegidas == null ? malla : malla.filter(a => elegidas.includes(a.nombre))
+}
+
 export function resolverAsignaturaDeCelda(asignatura: AsignaturaNotas, existe: (id: string) => boolean): string {
   const conNota = asignatura.ids.filter(existe)
   if (conNota.length > 1) {

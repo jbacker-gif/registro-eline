@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import { anoEscolarCerrado } from '../../lib/ano-escolar'
-import { asignaturasDeSeccion } from '../../lib/asignaturas-notas'
+import { asignaturasDocente } from '../../lib/asignaturas-notas'
 import { supabase } from '../../lib/supabase'
 
 export type SeccionCurricular = {
@@ -11,6 +11,7 @@ export type SeccionCurricular = {
   grado: string
   nivel: string | null
   identificador: string
+  areas_docente?: string[] | null
   tanda: string | null
   ano_escolar: string | null
 }
@@ -34,7 +35,7 @@ export function useSeccionCurricular(ruta: '/dashboard' | '/dashboard/plantillas
         const { data: { session } } = await supabase.auth.getSession()
         if (!session) throw Error('Sesión no disponible.')
         const [lectura, materias] = await Promise.all([
-          supabase.from('secciones').select('id,grado,nivel,identificador,tanda,ano_escolar')
+          supabase.from('secciones').select('id,grado,nivel,identificador,tanda,ano_escolar,areas_docente')
             .eq('user_id', session.user.id).order('grado').order('identificador').order('ano_escolar', { ascending: false }),
           supabase.from('asignaturas').select('id,nombre'),
         ])
@@ -80,7 +81,7 @@ export function useSeccionCurricular(ruta: '/dashboard' | '/dashboard/plantillas
   }
 
   const seccion = secciones.find(s => s.id === seccionId)
-  const asignaturas = useMemo(() => seccion ? asignaturasDeSeccion(catalogo, seccion) : [], [catalogo, seccion])
+  const asignaturas = useMemo(() => seccion ? asignaturasDocente(catalogo, seccion) : [], [catalogo, seccion])
 
   return { secciones, seccion, asignaturas, cargando, errorSecciones, errorCatalogo, reintentar, elegirSeccion }
 }

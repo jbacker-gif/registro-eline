@@ -3,7 +3,7 @@
 import { IconoAsignatura } from '../icono-asignatura'
 import { resumenAvanceNotas, estudianteActivoEnAvance, type EstudianteAvance } from '../../../lib/avance-notas'
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { asignaturasDeSeccion, normalizarAsignatura, resolverAsignaturaDeCelda, type AsignaturaNotas } from '../../../lib/asignaturas-notas'
+import { asignaturasDocente, normalizarAsignatura, resolverAsignaturaDeCelda, type AsignaturaNotas } from '../../../lib/asignaturas-notas'
 import { anoEscolarCerrado } from '../../../lib/ano-escolar'
 import { supabase } from '../../../lib/supabase'
 import { claveNota, guardarNotasSeguras, leerNotasSeguras, valorNota, type CambioNota, type PeriodoNota } from '../../../lib/notas-seguras'
@@ -71,14 +71,14 @@ export default function MatrizCalificaciones() {
         const { data: { session } } = await supabase.auth.getSession()
         if (!secId || !session) throw new Error('Selecciona una sección en Inicio e inicia sesión.')
         const [sec, materias] = await Promise.all([
-          supabase.from('secciones').select('id,grado,identificador,nivel,tanda,ano_escolar').eq('id', secId).eq('user_id', session.user.id).single(),
+          supabase.from('secciones').select('id,grado,identificador,nivel,tanda,ano_escolar,areas_docente').eq('id', secId).eq('user_id', session.user.id).single(),
           supabase.from('asignaturas').select('id,nombre').order('nombre'),
         ])
         if (sec.error || !sec.data || materias.error || !materias.data) throw new Error('No se pudo confirmar el acceso a esta sección y sus asignaturas.')
         if (!activo) return
         setSeccion(sec.data as Seccion)
         setDocenteId(session.user.id)
-        const disponibles = asignaturasDeSeccion(materias.data, sec.data)
+        const disponibles = asignaturasDocente(materias.data, sec.data)
         setAsignaturas(disponibles)
         if (!materia) return
         const elegida = disponibles.find(item => item.ids.includes(materia) || item.aliases.includes(normalizarAsignatura(materia)))

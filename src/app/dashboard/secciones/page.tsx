@@ -2,6 +2,7 @@
 
 import { useState, useEffect, useRef, useCallback } from 'react'
 import { anoEscolarCerrado } from '../../../lib/ano-escolar'
+import { areasPrimaria } from '../../../lib/asignaturas-notas'
 import { horarioDocente, normalizarAnoEscolar, turnos } from '../../../lib/tandas-seccion'
 import { supabase } from '../../../lib/supabase'
 
@@ -21,6 +22,7 @@ export default function MisSecciones() {
 
   const [grado, setGrado] = useState('')
   const [identificador, setIdentificador] = useState('')
+  const [seleccion, setSeleccion] = useState<string[] | null>(null)
   const [tanda, setTanda] = useState('Matutina')
   const [anoEscolar, setAnoEscolar] = useState('')
   const [seccionEditando, setSeccionEditando] = useState<Seccion | null>(null)
@@ -68,6 +70,7 @@ export default function MisSecciones() {
   }, [cargarSecciones])
 
   const limpiarFormulario = () => {
+    setSeleccion(null)
     setGrado('')
     setIdentificador('')
     setTanda('Matutina')
@@ -99,6 +102,7 @@ export default function MisSecciones() {
 
   const editarSeccion = (seccion: Seccion, disparador: HTMLElement) => {
     setSeccionEditando(seccion)
+    setSeleccion(seccion.areas_docente ?? null)
     setGrado(seccion.grado || '')
     setIdentificador(seccion.identificador || '')
     setTanda(seccion.tanda || 'Matutina')
@@ -108,11 +112,22 @@ export default function MisSecciones() {
 
   const anoValido = normalizarAnoEscolar(anoEscolar).valor
   const horario = horarioDocente(secciones, anoValido, seccionEditando?.id)
-  const elegida = horario.permite(tanda) ? tanda : ''
+  const materias = areasPrimaria(grado)
+  const incompleta = seleccion !== null && seleccion.length === 0
+  const rotativa = seleccion !== null && seleccion.length < materias.length
+  const permite = (t: string) => rotativa || horario.permite(t)
+  const elegida = permite(tanda) ? tanda : ''
+  const aviso = rotativa ? 'Las asignaturas seleccionadas no ocupan una jornada completa.'
+    : horario.aviso || (elegida === 'Jornada Extendida' ? 'Ocupa mañana y tarde. Puedes añadir una sección completa nocturna.' : '')
+  const cambiarGrado = (valor: string) => {
+    setGrado(valor)
+    const posibles = areasPrimaria(valor)
+    setSeleccion(previa => previa?.filter(a => posibles.includes(a)) ?? null)
+  }
   const cambiarAno = (valor: string) => {
     setAnoEscolar(valor)
     const control = horarioDocente(secciones, normalizarAnoEscolar(valor).valor, seccionEditando?.id)
-    if (!seccionEditando && control.soloNoche) setTanda('Nocturna')
+    if (!seccionEditando && !rotativa && control.soloNoche) setTanda('Nocturna')
   }
 
   const normalizarAnoEnFormulario = () => {
@@ -154,7 +169,11 @@ export default function MisSecciones() {
         }
       }
       const control = horarioDocente(actuales, anoNormalizado.valor, seccionEditando?.id)
-      if (!elegida || !control.permite(elegida)) {
+      if (incompleta || seleccion?.some(a => !materias.includes(a))) {
+        setMensaje({ texto: 'Marca al menos una asignatura válida para el grado.', tipo: 'error' })
+        return
+      }
+      if (!elegida || (!rotativa && !control.permite(elegida))) {
         setMensaje({ texto: control.aviso || 'Selecciona una tanda válida.', tipo: 'error' })
         return
       }
@@ -175,6 +194,7 @@ export default function MisSecciones() {
         grado: gradoNormalizado,
         identificador: identificadorNormalizado,
         tanda: tandaNormalizada,
+        areas_docente: rotativa ? materias.filter(a => seleccion.includes(a)) : null,
         ano_escolar: anoNormalizado.valor,
       }
       const { data: guardada, error } = seccionEditando
@@ -262,7 +282,7 @@ export default function MisSecciones() {
             <fieldset disabled={guardando} className="grid min-w-0 gap-4 sm:grid-cols-2">
               <div className="min-w-0">
                 <label className={etiqueta} htmlFor="seccion-grado">Grado</label>
-                <select id="seccion-grado" required value={grado} onChange={e => setGrado(e.target.value)} className={campo}>
+                <select id="seccion-grado" required value={grado} onChange={e => cambiarGrado(e.target.value)} className={campo}>
                   <option value="">Selecciona el grado</option>
                   {grados.map((valor, i) => <option value={valor} key={valor}>{i + 1}.º de Primaria</option>)}
                 </select>
@@ -284,18 +304,39 @@ export default function MisSecciones() {
                 <select id="seccion-tanda" required value={elegida} onChange={e => setTanda(e.target.value)}
                   aria-describedby="ayuda-tanda" className={campo}>
                   {!elegida && <option value="" disabled>Selecciona otra tanda</option>}
-                  {turnos.map((t, i) => <option value={t} key={t} disabled={!horario.permite(t)}>
+                  {turnos.map((t, i) => <option value={t} key={t} disabled={!permite(t)}>
                     {['Matutina (mañana)', 'Vespertina (tarde)', 'Jornada Extendida', 'Nocturna (noche)'][i]}
                   </option>)}
                 </select>
                 <p id="ayuda-tanda" role="status" className="mt-1.5 text-sm leading-relaxed text-teal-900">
-                  {horario.aviso || (elegida === 'Jornada Extendida' ? 'Ocupa mañana y tarde. Puedes añadir una sección completa nocturna.' : '')}
+                  {aviso}
                 </p>
               </div>
             </fieldset>
+            {grado && <fieldset disabled={guardando} className="min-w-0 space-y-3 rounded-xl border border-slate-200 p-3">
+              <legend className="px-1 text-sm font-semibold text-slate-900">¿Qué asignaturas impartes?</legend>
+              <div className="flex flex-wrap gap-2">
+                <button type="button" aria-pressed={seleccion === null} className={seleccion === null ? primario : secundario}
+                  onClick={() => { setSeleccion(null); if (horario.soloNoche) setTanda('Nocturna') }}>Todas</button>
+                <button type="button" aria-pressed={seleccion !== null} className={seleccion !== null ? primario : secundario}
+                  onClick={() => setSeleccion(seleccion ?? [])}>Solo algunas</button>
+              </div>
+              {seleccion !== null && <>
+                <div className="grid gap-1 sm:grid-cols-2">
+                  {materias.map(area => <label key={area} className="flex min-h-11 items-center gap-2 rounded-lg bg-slate-50 p-2 text-sm font-medium text-slate-900">
+                    <input type="checkbox" className="size-5 shrink-0 accent-blue-700" checked={seleccion.includes(area)}
+                      onChange={e => setSeleccion(e.target.checked ? [...seleccion, area] : seleccion.filter(a => a !== area))} />
+                    {area}
+                  </label>)}
+                </div>
+                <p role="status" className="text-sm text-slate-700">{incompleta ? 'Marca al menos una asignatura.' :
+                  !rotativa ? 'Al marcarlas todas, cuenta como sección completa.' :
+                  'En Inicio, Notas y las plantillas de notas verás solo las asignaturas elegidas. Las demás notas se conservan.'}</p>
+              </>}
+            </fieldset>}
             {mensajeVisible}
             <div className="grid grid-cols-1 gap-2 min-[420px]:flex min-[420px]:flex-wrap">
-              <button type="submit" disabled={guardando || !elegida || errorCarga} className={primario}>
+              <button type="submit" disabled={guardando || incompleta || !elegida || errorCarga} className={primario}>
                 {guardando ? 'Guardando…' : seccionEditando ? 'Guardar cambios' : 'Crear sección'}
               </button>
               <button type="button" disabled={guardando} className={secundario} onClick={() => {
@@ -328,6 +369,7 @@ export default function MisSecciones() {
                     <div className="min-w-0"><dt className="text-xs text-slate-600">Tanda</dt><dd className="mt-0.5 font-medium text-slate-900">{sec.tanda || 'Matutina'}</dd></div>
                     <div className="min-w-0"><dt className="text-xs text-slate-600">Año escolar</dt><dd className="mt-0.5 break-words font-medium text-slate-900">{sec.ano_escolar || 'Sin definir'}</dd></div>
                   </dl>
+                  {sec.areas_docente?.length ? <p className="mb-3 text-sm font-medium text-teal-900">Solo: {sec.areas_docente.join(' · ')}</p> : null}
                   {!cerrada && (
                     <div className="mt-auto flex flex-wrap items-center justify-between gap-x-3 gap-y-2 border-t border-slate-100 pt-3">
                       <button type="button" className={secundario} aria-label={`Editar sección ${contexto}`}

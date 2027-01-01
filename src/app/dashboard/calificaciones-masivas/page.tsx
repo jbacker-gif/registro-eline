@@ -1,7 +1,7 @@
 'use client'
 
 import { useEffect, useRef, useState } from 'react'
-import { asignaturasDeSeccion, resolverAsignaturaDeCelda, type AsignaturaNotas } from '../../../lib/asignaturas-notas'
+import { asignaturasDocente, resolverAsignaturaDeCelda, type AsignaturaNotas } from '../../../lib/asignaturas-notas'
 import { anoEscolarCerrado } from '../../../lib/ano-escolar'
 import { supabase } from '../../../lib/supabase'
 import { EXTENSION_MATRIZ_IDENTIFICADA, gradoConRecuperacion, leerListaParaMatriz, leerMatriz, matrizNotas, notaAdmiteRecuperacion, resolverFilasMatriz } from '../../../lib/matriz-excel'
@@ -115,7 +115,7 @@ export default function CalificacionesMasivas() {
         return
       }
       setInfoSeccion(secData)
-      setAsignaturas(asignaturasDeSeccion(listaAsignaturas ?? [], secData))
+      setAsignaturas(asignaturasDocente(listaAsignaturas ?? [], secData))
     } catch {
       setMensaje({ texto: 'Error al cargar la carga masiva de calificaciones.', tipo: 'error' })
     } finally {
