@@ -1,5 +1,5 @@
--- Piloto de Primaria. Instalar como transacción en un entorno autorizado.
--- Sin altas por defecto. No se concede acceso a tablas ni se sustituyen políticas.
+-- SOLO instalación limpia de ENSAYO. No ejecutar en Supabase compartido.
+-- No modifica la instalación limitada ni habilita cuentas. No es una migración automática.
 begin;
 set local lock_timeout='3s';
 create schema eline_equipo;
@@ -8,8 +8,19 @@ create table eline_equipo.cuentas (
   usuario uuid primary key references auth.users(id) on delete cascade,
   revision boolean not null default false,
   habilitada boolean not null default true,
+  correo_verificado text not null check (correo_verificado=lower(trim(correo_verificado)) and correo_verificado<>''),
+  centro_verificado uuid,
+  check (revision = (centro_verificado is null)),
   codigo uuid unique, hasta timestamptz
 );
+create unique index una_revisora on eline_equipo.cuentas(revision) where revision;
+-- Alta manual y externa al RPC. Las cuentas no pueden cambiar su correo o centro autorizado aquí.
+create function eline_equipo.vigente(quien uuid) returns boolean language sql stable set search_path='' as $$
+ select exists(select 1 from eline_equipo.cuentas c join auth.users u on u.id=c.usuario
+    where c.usuario=quien and c.habilitada and u.email_confirmed_at is not null and u.deleted_at is null
+      and lower(u.email)=c.correo_verificado and (u.banned_until is null or u.banned_until<=now())
+      and (c.revision or exists(select 1 from public.perfiles p where p.id=c.usuario and p.colegio_id=c.centro_verificado)));
+$$;
 create table eline_equipo.solicitudes (
   id uuid primary key default gen_random_uuid(),
   titular uuid not null, invitado uuid not null, seccion uuid not null,
@@ -90,7 +101,7 @@ begin
  return null;
 end $$;
 
-create function public.eline_equipo_v1(accion text, datos jsonb default '{}'::jsonb)
+create function eline_equipo.operar(accion text, datos jsonb default '{}'::jsonb)
 returns jsonb language plpgsql security definer set search_path='' as $$
 declare
  yo uuid:=auth.uid(); admin boolean; otro uuid; s eline_equipo.solicitudes%rowtype;
@@ -98,7 +109,7 @@ declare
  resultado jsonb; n integer:=0; titular boolean; rotativo boolean; nuevo text; habil boolean;
 begin
  select c.revision into admin from eline_equipo.cuentas c join auth.users u on u.id=c.usuario
- where c.usuario=yo and c.habilitada and u.email_confirmed_at is not null and u.deleted_at is null
+ where c.usuario=yo and eline_equipo.vigente(yo) and c.habilitada and u.email_confirmed_at is not null and u.deleted_at is null
  and (u.banned_until is null or u.banned_until<=now()) for share of c;
  if not found then
    if accion='panel' then return '{"disponible":false}'; end if;
@@ -114,8 +125,8 @@ begin
     from eline_equipo.solicitudes q
     left join public.perfiles t on t.id=q.titular left join public.perfiles r on r.id=q.invitado
     left join auth.users ut on ut.id=q.titular left join auth.users ur on ur.id=q.invitado
-    where (admin and q.estado in ('revision','invitado','activo')) or
-      (not admin and (q.titular=yo or (q.invitado=yo and q.estado in ('invitado','activo') and q.vence>now())));
+    where (admin and q.estado in ('revision','invitado','activo') and q.vence>now()) or
+      (not admin and (q.titular=yo or (q.invitado=yo and eline_equipo.vigente(q.titular) and q.estado in ('invitado','activo') and q.vence>now())));
    return jsonb_build_object('disponible',true,'admin',admin,'solicitudes',resultado);
  end if;
  if accion not in ('lista','retirar','rechazar','declinar') and public.eline_guardado_activo() is not true then
@@ -123,13 +134,16 @@ begin
  end if;
  if accion='codigo' and not admin then
    update eline_equipo.cuentas set codigo=gen_random_uuid(),hasta=now()+interval '24 hours' where usuario=yo
-    returning jsonb_build_object('codigo',codigo) into resultado;
+    returning jsonb_build_object('codigo',codigo,'hasta',hasta) into resultado;
    return resultado;
  end if;
  if accion='solicitar' and not admin then
+   if coalesce(datos->>'periodo','') not in ('P1','P2','P3','P4') or coalesce(datos->>'codigo','') !~* '^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$' then
+     raise exception 'Revisar código y período' using errcode='22023';
+   end if;
    -- Código de vinculación de un solo uso. No constituye autorización de acceso.
    update eline_equipo.cuentas set codigo=null,hasta=null where codigo=(datos->>'codigo')::uuid and hasta>now()
-      and usuario<>yo and habilitada and not revision returning usuario into otro;
+      and usuario<>yo and eline_equipo.vigente(usuario) and habilitada and not revision returning usuario into otro;
    if not found then raise exception 'Código no disponible' using errcode='22023'; end if;
    insert into eline_equipo.solicitudes(titular,invitado,seccion,centro,escuela,grado,letra,tanda,curso,area,materia,periodo,vence)
     select yo,otro,g.id,h.id,h.nombre,g.grado,g.identificador,g.tanda,g.ano_escolar,datos->>'area',a.id,datos->>'periodo',eline_equipo.fin(g.ano_escolar)
@@ -155,12 +169,12 @@ begin
    -- La identidad, el centro y la sección deben seguir coincidiendo. No se confía en el rol del perfil.
    select count(*)=2 into habil from eline_equipo.cuentas c join auth.users u on u.id=c.usuario
     join public.perfiles p on p.id=c.usuario where c.usuario in (s.titular,s.invitado) and c.habilitada and not c.revision
-    and p.colegio_id=s.centro and u.email_confirmed_at is not null and u.deleted_at is null and (u.banned_until is null or u.banned_until<=now());
-   if (not habil and not(titular and s.estado='retirado' and exists(select from public.perfiles p where p.id=yo and p.colegio_id=s.centro))) or clock_timestamp()>=s.vence or not exists(
+    and eline_equipo.vigente(c.usuario) and p.colegio_id=s.centro and u.email_confirmed_at is not null and u.deleted_at is null and (u.banned_until is null or u.banned_until<=now());
+   if (not habil and not(titular and s.estado='retirado' and exists(select from public.perfiles p where p.id=yo and p.colegio_id=s.centro))) or (s.aprobador is not null and s.estado<>'retirado' and not exists(select 1 from eline_equipo.cuentas c where c.usuario=s.aprobador and c.revision and eline_equipo.vigente(c.usuario))) or clock_timestamp()>=s.vence or not exists(
       select 1 from public.secciones g join public.colegios h on h.id=s.centro and h.nombre=s.escuela
       join public.asignaturas a on a.id=s.materia and eline_equipo.area(a.nombre)=s.area
       where g.id=s.seccion and g.user_id=s.titular and g.ano_escolar=s.curso and g.grado=s.grado
-       and g.tanda=s.tanda and g.identificador=s.letra and lower(g.nivel)='primaria' for share of g)
+       and g.tanda=s.tanda and g.identificador=s.letra and lower(g.nivel)='primaria' for no key update of g)
     then raise insufficient_privilege; end if;
    if accion='validar' and admin and s.estado='revision' and datos->'aval'='true'::jsonb then
      nuevo:='invitado'; s.aprobador:=yo;
@@ -185,6 +199,8 @@ begin
  if accion is null or not ((rotativo and accion in ('borrador','entregar')) or (titular and accion in ('devolver','incorporar')))
    or jsonb_typeof(datos->'filas') is distinct from 'array' or jsonb_array_length(datos->'filas') not between 1 and 100
    then raise insufficient_privilege; end if;
+ if (select count(distinct (v->>'id')::uuid) from jsonb_array_elements(datos->'filas') v)<>jsonb_array_length(datos->'filas')
+   then raise exception 'Fila repetida o incompleta' using errcode='22023'; end if;
  for registro in select value from jsonb_array_elements(datos->'filas') order by value->>'id' loop
    alumno_id:=(registro->>'id')::uuid;
    perform 1 from public.estudiantes e where e.id=alumno_id and e.user_id=s.titular and e.seccion_id=s.seccion
@@ -219,11 +235,21 @@ begin
    n:=n+1;
  end loop;
  if accion='incorporar' then
-   if public.eline_guardar_notas(s.seccion,s.curso,cambios) is distinct from 3*n then raise exception 'Sin confirmar' using errcode='PT409'; end if;
+   if public.eline_guardar_notas(s.seccion::text,s.curso,cambios) is distinct from 3*n then raise exception 'Sin confirmar' using errcode='PT409'; end if;
  end if;
  return jsonb_build_object('cantidad',n);
 end $$;
-revoke all on all functions in schema eline_equipo from public,anon,authenticated;
+
+revoke all on all functions in schema eline_equipo from public, anon, authenticated;
+revoke all on all tables in schema eline_equipo from public, anon, authenticated;
+
+
+-- La función expuesta no eleva privilegios. La función privada comprueba al actor en cada operación.
+grant usage on schema eline_equipo to authenticated;
+grant execute on function eline_equipo.operar(text,jsonb) to authenticated;
+create function public.eline_equipo_v1(accion text,datos jsonb default '{}'::jsonb)
+returns jsonb language sql security invoker set search_path='' as $$ select eline_equipo.operar($1,$2) $$;
 revoke all on function public.eline_equipo_v1(text,jsonb) from public,anon,authenticated;
 grant execute on function public.eline_equipo_v1(text,jsonb) to authenticated;
+notify pgrst, 'reload schema';
 commit;

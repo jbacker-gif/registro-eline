@@ -24,3 +24,11 @@
 .le-notas input{text-align:center}
 @media(max-width:850px){.le-fila,.le-grid{grid-template-columns:minmax(0,1fr);gap:0}.lista-equipo details{margin:.3rem 0}.le-fila .le-linea:empty{display:none}}
 @media print{.lista-equipo{display:none}}
+.lista-equipo .le-pasos{background:#eff9f6;border:1px solid #cbe4dc}
+.lista-equipo .le-pasos ol{padding:0;counter-reset:paso}
+.lista-equipo .le-pasos li{position:relative;padding-left:2.1rem;margin-top:.8rem;line-height:1.5;font-size:.94rem;list-style:none}
+.lista-equipo .le-pasos li::before{counter-increment:paso;content:counter(paso);position:absolute;left:0;top:0;background:#d1efe6;color:#095647;font-weight:800;text-align:center;border-radius:50%;width:1.55rem;line-height:1.55rem}
+.lista-equipo fieldset,.lista-equipo .le-grid details{min-width:0}
+.lista-equipo summary{line-height:1.5}
+.lista-equipo [role=alert]{color:#942a20}
+.lista-equipo .le-grid button.principal{width:100%}

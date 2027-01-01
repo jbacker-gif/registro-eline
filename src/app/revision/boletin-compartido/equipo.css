@@ -49,3 +49,7 @@ body:has(.ec){background:#f2f7f5}
 .ec-historial{border-top:1px solid #dae8e2;margin-top:1rem;padding-top:.8rem;font-size:.86rem}
 .ec-historial summary{cursor:pointer;font-weight:750;color:#00634f}
 .ec-historial li{padding-top:.5rem}
+.ec-box output.ec-ficha{display:block;font-weight:800;letter-spacing:.08em}
+.ec-box fieldset{min-width:0}
+.ec-box form label{display:block;margin-top:.8rem;font-weight:700}
+.ec-box form select,.ec-box form input{font-size:1rem;font-weight:500;max-width:100%}

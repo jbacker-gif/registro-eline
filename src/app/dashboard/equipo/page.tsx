@@ -5,6 +5,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { supabase } from '@/lib/supabase'
 import { areasPrimaria } from '@/lib/asignaturas-notas'
 import { anoEscolarCerrado } from '@/lib/ano-escolar'
+import { Invitar, type Seccion } from './invitar'
 import './equipo.css'
 
 type Solicitud = {
@@ -13,7 +14,6 @@ type Solicitud = {
   titular:string; rotativo:string; correoTitular?:string; correoRotativo?:string
 }
 type Panel = {disponible:boolean; admin:boolean; solicitudes:Solicitud[]}
-type Seccion = {id:string; grado:string; identificador:string; tanda:string; ano_escolar:string}
 type Fila = {id:string; nombre:string; numero:number; version:number; estado:string; notas:(number|null)[]|null}
 const estados:Record<string,string> = {
   cancelado:'Cancelada', revision:'Pendiente de aval', invitado:'Pendiente de aceptación', activo:'Activa', retirado:'Acceso retirado',
@@ -38,6 +38,7 @@ export default function Equipo(){
   const [panel,setPanel]=useState<Panel>()
   const [grupos,setGrupos]=useState<Seccion[]>([])
   const [grupo,elegir]=useState('')
+  const [intento,limpiar]=useState(0)
   const [codigo,mostrar]=useState('')
   const [mensaje,decir]=useState('')
   const [abierta,abrir]=useState('')
@@ -66,13 +67,15 @@ export default function Equipo(){
         mostrar((await consultar<{codigo:string}>(accion)).codigo)
       }else{
         if(accion!=='actualizar')await consultar(accion,datos)
+        if(accion==='solicitar')limpiar(n=>n+1)
+        if(accion==='actualizar'||accion==='aceptar')mostrar('')
         abrir('');await cargar()
-        decir(accion==='actualizar'?'Solicitudes actualizadas.':'Cambio confirmado. Consulta el estado de la solicitud.')
+        decir(accion==='solicitar'?'Solicitud enviada. La lista seguirá protegida hasta que ADSP valide el aval y el rotativo acepte.':accion==='actualizar'?'Solicitudes actualizadas.':'Cambio confirmado. Consulta el estado de la solicitud.')
       }
     }catch(e){decir(aviso(e))}
     finally{enCurso.current=false;esperar(false)}
   }
-  const seleccion=grupos.find(g=>g.id===grupo)
+
   const actual=panel?.solicitudes?.find(q=>q.id===abierta)
   return <div className="lista-equipo">
     {!actual&&<Link href="/dashboard/secciones">‹ Mis secciones</Link>}
@@ -84,24 +87,24 @@ export default function Equipo(){
     {!panel&&mensaje&&<button onClick={()=>hacer('actualizar')}>Reintentar</button>}
     {panel&&!panel.disponible&&<section>Esta cuenta aún no participa en la prueba de listas compartidas.</section>}
     {panel?.disponible&&(actual?<Lista key={actual.id} q={actual} volver={()=>abrir('')}/>:<>
+      <details className="le-pasos" open={panel.admin&&!panel.solicitudes.length}>
+        <summary>¿Cómo se invita a otro docente?</summary>
+        <ol>
+          <li><b>Rotativo.</b> Crea un código y pásaselo en privado al titular de tu centro.</li>
+          <li><b>Titular.</b> Elige la sección, la materia y el período. Pega el código y solicita el aval.</li>
+          <li><b>ADSP.</b> Verifica la asignación con el centro. La lista sigue protegida.</li>
+          <li><b>Rotativo.</b> Entra de nuevo a Lista compartida, pulsa Actualizar y acepta la invitación para registrar notas.</li>
+        </ol>
+        {panel.admin&&<p>Estás en la cuenta de revisión. Solo las cuentas docentes habilitadas pueden crear códigos o invitar.</p>}
+      </details>
       {!panel.admin&&<div className="le-grid">
         <details><summary>Soy rotativo · Obtener código</summary>
           <p>Comparte el código solo con el titular del mismo centro. Sirve para una solicitud durante 24 horas. No da acceso a la lista.</p>
-          <button disabled={ocupado} onClick={()=>hacer('codigo')}>{codigo?'Sustituir código':'Crear código'}</button>
-          {codigo&&<><output>{codigo}</output><button onClick={()=>navigator.clipboard.writeText(codigo).then(()=>decir('Código copiado.')).catch(()=>decir('Selecciona el código para copiarlo.'))}>Copiar código</button></>}
+          <button disabled={ocupado} onClick={()=>{if(!codigo||confirm('El código anterior dejará de funcionar. ¿Crear otro?'))void hacer('codigo')}}>{codigo?'Sustituir código':'Crear código'}</button>
+          {codigo&&<><output>{codigo}</output><button onClick={()=>Promise.resolve().then(()=>navigator.clipboard.writeText(codigo)).then(()=>decir('Código copiado.')).catch(()=>decir('Selecciona el código para copiarlo.'))}>Copiar código</button></>}
         </details>
-        <details><summary>Soy titular · Invitar</summary>
-          {!seleccion?<p>Necesitas una sección activa de Primaria.</p>:<form onSubmit={e=>{
-            e.preventDefault()
-            const datos=Object.fromEntries(new FormData(e.currentTarget))
-            void hacer('solicitar',datos)
-          }}>
-            <label>Sección<select name="seccion" value={grupo} onChange={e=>elegir(e.target.value)}>{grupos.map(g=><option key={g.id} value={g.id}>{g.grado} {g.identificador} · {g.tanda} · {g.ano_escolar}</option>)}</select></label>
-            <label>Materia<select key={grupo} name="area" required defaultValue=""><option value="">Selecciona</option>{areasPrimaria(seleccion.grado).map(a=><option key={a}>{a}</option>)}</select></label>
-            <label>Período<select name="periodo" required defaultValue=""><option value="">Selecciona</option>{['P1','P2','P3','P4'].map(p=><option key={p}>{p}</option>)}</select></label>
-            <label>Código del rotativo<input name="codigo" required autoComplete="off" maxLength={36} minLength={36}/></label>
-            <button className="principal" disabled={ocupado}>Solicitar validación a ADSP</button>
-          </form>}
+        <details key={intento}><summary>Soy titular · Invitar</summary>
+          <Invitar grupos={grupos} grupo={grupo} elegir={elegir} ocupado={ocupado} solicitar={datos=>hacer('solicitar',datos)}/>
         </details>
       </div>}
       <div className="le-linea"><h2>Solicitudes</h2><button disabled={ocupado} onClick={()=>hacer('actualizar')}>Actualizar</button></div>
@@ -111,6 +114,7 @@ export default function Equipo(){
         const archivo=q.rol==='Titular'&&q.estado==='retirado'
         const vigente=Date.parse(q.vence)>Date.now()
         const boton=(accion:string,texto:string,principal=false)=><button className={principal?'principal':''} disabled={ocupado} onClick={()=>{
+          if((accion==='rechazar'||accion==='declinar')&&!confirm('¿Rechazar la solicitud de '+q.area+' · '+q.periodo+'?'))return
           if(accion==='retirar'&&!confirm('El rotativo perderá el acceso. Conservarás las entregas y las notas incorporadas. ¿Continuar?'))return
           void hacer(accion,{id:q.id})
         }}>{texto}</button>
@@ -118,6 +122,8 @@ export default function Equipo(){
           <small>{vigente?estados[q.estado]:'Vencida'} · {q.rol}</small>
           <h2>{q.area} · {q.periodo}</h2><p>{q.centro} · {q.seccion} · {q.curso}</p>
           <p>Titular: {q.titular} {q.correoTitular}<br/>Rotativo: {q.rotativo} {q.correoRotativo}</p>
+          {vigente&&q.estado==='revision'&&!panel.admin&&<p>Falta que ADSP confirme el aval del centro. El docente invitado aún no ve la lista.</p>}
+          {vigente&&q.estado==='invitado'&&<p>{q.rol==='Rotativo'?'Comprueba la sección, la materia y el período antes de aceptar.':'ADSP validó el aval. Falta que el rotativo acepte en su cuenta.'}</p>}
           {panel.admin&&q.estado==='revision'&&vigente&&<form onSubmit={e=>{e.preventDefault();void hacer('validar',{id:q.id,aval:true})}}>
             <label><input type="checkbox" required/> Verifiqué con el centro ambas cuentas, la sección, el año, la tanda, la materia y el período.</label>
             <button className="principal" disabled={ocupado}>Validar aval</button>
@@ -143,10 +149,21 @@ function Lista({q,volver}:{q:Solicitud;volver:()=>void}){
   const enCurso=useRef(false)
   const rotativo=q.rol==='Rotativo'
   const cambios=Object.keys(edicion).length>0
+  const lectura=useRef(0)
   const cargar=useCallback(async()=>{
-    try{setFilas(await consultar<Fila[]>('lista',{id:q.id}))}
-    catch(e){setFilas(undefined);decir(aviso(e))}
+    const turno=++lectura.current
+    try{
+      const nuevas=await consultar<Fila[]>('lista',{id:q.id})
+      if(turno===lectura.current)setFilas(nuevas)
+    }catch(e){
+      if(turno===lectura.current){setFilas(undefined);decir(aviso(e))}
+    }
   },[q.id])
+  async function refrescar(){
+    if(enCurso.current)return
+    enCurso.current=true;esperar(true);decir('')
+    try{await cargar()}finally{enCurso.current=false;esperar(false)}
+  }
   useEffect(()=>{
     let vivo=true
     void cargar()
@@ -155,7 +172,7 @@ function Lista({q,volver}:{q:Solicitud;volver:()=>void}){
       try{
         const p=await consultar<{vigente:boolean}>('vigencia',{id:q.id})
         if(!p.vigente)throw Error()
-      }catch{if(vivo){setFilas(undefined);decir('No se pudo confirmar el acceso. Intenta verificarlo de nuevo.')}}
+      }catch{if(vivo){lectura.current++;setFilas(undefined);decir('No se pudo confirmar el acceso. Intenta verificarlo de nuevo.')}}
     }
     const t=setInterval(verificar,30000)
     window.addEventListener('focus',verificar)
@@ -171,6 +188,7 @@ function Lista({q,volver}:{q:Solicitud;volver:()=>void}){
   const notas=(f:Fila)=>edicion[f.id]?.notas??f.notas??[null,null,null]
   const editable=(f:Fila)=>rotativo&&!['entregada','incorporada'].includes(f.estado)
   const conflicto=(f:Fila)=>!!edicion[f.id]&&edicion[f.id].version!==f.version
+  const fueraDeLista=filas&&Object.keys(edicion).some(id=>!filas.some(f=>f.id===id))
   const visibles=(filas??[]).filter(f=>(f.numero+' '+f.nombre).toLowerCase().includes(filtro.trim().toLowerCase()))
   const candidatos=visibles.filter(f=>rotativo?editable(f)&&!conflicto(f)&&notas(f).every(n=>n!==null):f.estado==='entregada')
   async function enviar(accion:string,lote:Fila[]){
@@ -192,17 +210,20 @@ function Lista({q,volver}:{q:Solicitud;volver:()=>void}){
     <button disabled={ocupado} onClick={salir}>‹ Solicitudes</button>
     <h2>{q.area} · {q.periodo}</h2><p>{q.centro} · {q.seccion} · {q.curso}</p>
     {filas&&<>
+      <button disabled={ocupado} onClick={()=>void refrescar()}>Actualizar lista</button>
+      {fueraDeLista&&<p role="alert">Cambió la lista. Hay cambios que ya no corresponden a estudiantes activos. No se enviarán.</p>}
       {filas.length===0&&<p>No hay estudiantes activos disponibles para esta sección.</p>}
       <p>{rotativo?'Guarda los borradores parciales y entrega solo las filas completas.':q.estado==='retirado'?'Se retiró el acceso. Puedes incorporar entregas anteriores, pero no devolverlas.':'Revisa las entregas. Devuelve las que necesiten corrección antes de incorporarlas.'}</p>
       <div className="le-linea">
-        {rotativo&&<button disabled={ocupado||!cambios||filas.some(conflicto)} onClick={()=>enviar('borrador',filas.filter(f=>edicion[f.id]))}>Guardar borradores</button>}
+        {rotativo&&<button disabled={ocupado||!filas.some(f=>edicion[f.id])||filas.some(conflicto)} onClick={()=>enviar('borrador',filas.filter(f=>edicion[f.id]))}>Guardar borradores</button>}
         <button className="principal" disabled={ocupado||!candidatos.length} onClick={()=>enviar(rotativo?'entregar':'incorporar',candidatos)}>{rotativo?'Entregar completos':'Incorporar entregas'} ({candidatos.length})</button>
         {!rotativo&&<Link href={'/dashboard/boletines?seccion_id='+q.grupo+'&periodo='+q.periodo+(q.periodo==='P4'?'&modo=anual':'')}>Ir a Boletines</Link>}
       </div>
+      <p><b>{filas.filter(f=>f.estado==='incorporada').length} de {filas.length} incorporadas</b> · {filas.filter(f=>f.estado==='entregada').length} por revisar</p>
       <label>Buscar entre {filas.length} estudiantes<input type="search" value={filtro} onChange={e=>filtrar(e.target.value)}/></label>
     </>}
     <p role="status">{mensaje}</p>
-    {!filas&&mensaje&&<button disabled={ocupado} onClick={()=>{decir('');void cargar()}}>Verificar acceso</button>}
+    {!filas&&mensaje&&<button disabled={ocupado} onClick={()=>void refrescar()}>Verificar acceso</button>}
     {visibles.map(f=>
       <div key={f.id} className="le-fila">
         <div><b>{f.numero} · {f.nombre}</b><p>{conflicto(f)?'Hay otra versión. Revisa antes de continuar.':edicion[f.id]?'Sin guardar':estados[f.estado]}</p>
