@@ -87,7 +87,12 @@ export default function Equipo(){
     {!panel&&mensaje&&<button onClick={()=>hacer('actualizar')}>Reintentar</button>}
     {panel&&!panel.disponible&&<section>Esta cuenta aún no participa en la prueba de listas compartidas.</section>}
     {panel?.disponible&&(actual?<Lista key={actual.id} q={actual} volver={()=>abrir('')}/>:<>
-      <details className="le-pasos" open={panel.admin&&!panel.solicitudes.length}>
+      {panel.admin?<section className="le-pasos">
+        <small>PRÁCTICA · SIN ENVÍOS REALES</small>
+        <h2>Invitar a un rotativo sin cuenta previa</h2>
+        <p>El titular solicita la inclusión. ADSP comprueba el aval y el invitado acepta por correo. Prueba los tres papeles sin compartir una lista real.</p>
+        <Link href="/revision/boletin-compartido" prefetch={false}>Practicar con un enlace de un solo uso →</Link>
+      </section>:<details className="le-pasos">
         <summary>¿Cómo se invita a otro docente?</summary>
         <ol>
           <li><b>Rotativo.</b> Crea un código y pásaselo en privado al titular de tu centro.</li>
@@ -95,8 +100,7 @@ export default function Equipo(){
           <li><b>ADSP.</b> Verifica la asignación con el centro. La lista sigue protegida.</li>
           <li><b>Rotativo.</b> Entra de nuevo a Lista compartida, pulsa Actualizar y acepta la invitación para registrar notas.</li>
         </ol>
-        {panel.admin&&<p>Estás en la cuenta de revisión. Solo las cuentas docentes habilitadas pueden crear códigos o invitar.</p>}
-      </details>
+      </details>}
       {!panel.admin&&<div className="le-grid">
         <details><summary>Soy rotativo · Obtener código</summary>
           <p>Comparte el código solo con el titular del mismo centro. Sirve para una solicitud durante 24 horas. No da acceso a la lista.</p>

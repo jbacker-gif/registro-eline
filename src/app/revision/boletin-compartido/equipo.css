@@ -53,3 +53,39 @@ body:has(.ec){background:#f2f7f5}
 .ec-box fieldset{min-width:0}
 .ec-box form label{display:block;margin-top:.8rem;font-weight:700}
 .ec-box form select,.ec-box form input{font-size:1rem;font-weight:500;max-width:100%}
+.ec-pasos{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:.35rem;margin:1rem 0;font-size:.88rem;font-weight:750;color:#50675f}
+.ec-pasos li{display:flex;align-items:center;justify-content:center;gap:.45rem;padding:.6rem 0;border-bottom:3px solid #d6e3df}
+.ec-pasos b{display:grid;place-items:center;border-radius:50%;width:1.6rem;height:1.6rem;color:#3c5e56;background:#dfece7}
+.ec-pasos li[aria-current]{color:#005541;border-color:#007c60}
+.ec-pasos li[aria-current] b{background:#00634f;color:white}
+.ec-pasos li.hecho b{color:#05634f;background:#c9f3df}
+.ec .ec-pedido{grid-template-columns:minmax(0,3fr) minmax(0,2fr)}
+.ec .ec-pedido aside{margin:0}
+.ec-plazo{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.6fr);gap:.75rem}
+.ec-plazo input[type=date]{width:100%;min-width:0;max-width:100%;text-align:left}
+.ec-pedido .prim{margin-top:1.25rem}
+.ec-box,.ec-ficha{overflow-wrap:anywhere}
+.ec .ec-tramite>.ec-box{margin:0}
+.ec .ec-compacto{grid-template-columns:1fr}
+.ec-compacto .ec-ficha{margin:.5rem 0}
+.ec-compacto .ec-box button{width:auto}
+.ec .ec-retirar{color:#97331d;border-color:#e9c8ba}
+.ec [role=alert]{color:#9d321d;font-weight:650}
+.ec-box h2[role=status]{background:none;color:#123d36;padding:0;margin:.25rem 0}
+.ec-tiempo{padding:1rem 0;color:#315650;font-size:.89rem}
+.ec-tiempo summary{cursor:pointer;font-weight:700}
+.ec-tiempo button{margin:.65rem .5rem 0 0}
+.ec-ficha output{font-size:1.4rem;letter-spacing:.15em;font-variant-numeric:tabular-nums}
+@media(max-width:720px){
+ .ec .ec-pedido{grid-template-columns:minmax(0,1fr)}
+ .ec-pasos{font-size:.76rem;gap:.18rem;margin:.65rem 0}
+ .ec-pasos li{flex-direction:column;gap:.22rem;padding:.2rem 0 .5rem}
+ .ec .ec-compacto button{width:100%}
+ .ec-hero h1{font-size:1.38rem;line-height:1.22;margin:.3rem 0}
+ .ec-hero nav{margin-top:.65rem}
+ .ec-hero p{font-size:.86rem}
+ .ec-hero nav button{font-size:.85rem}
+}
+@media(max-width:370px){.ec-plazo{grid-template-columns:minmax(0,1fr);gap:0}}
+@media print{.ec .ec-pasos,.ec .ec-tiempo,.ec>.ec-box{display:none}}
+.ec-box .ec-plazo input[type=date]{font-size:1rem;font-weight:500}
