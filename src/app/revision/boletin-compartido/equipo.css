@@ -35,3 +35,8 @@ body:has(.ec){background:#f2f7f5}
 .ec #muestra{scroll-margin-top:1rem}
 @media(max-width:720px){.ec-grid{grid-template-columns:minmax(0,1fr);gap:.7rem;margin:.7rem 0}.ec-box+.ec-box{margin-top:.7rem}.ec-row{font-size:.83rem}}
 @media print{.ec>.ec-grid,.ec>.ec-top,.ec>.ec-hero{display:none}.ec{width:100%;padding:0}}
+@media screen and (max-width:560px){
+  .ec .report-paper th:first-child{width:42%}
+  .ec .report-paper th:last-child{width:23%}
+  .ec .report-paper thead th{font-size:clamp(.625rem,3.1vw,.8rem);padding-inline:.1rem}
+}
