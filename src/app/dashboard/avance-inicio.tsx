@@ -137,7 +137,7 @@ export function AvanceInicio({ seccionId, ano, asignaturas, errorCatalogo, reint
     (avance.estudiantes - materiaPendiente.completas) + ' sin completar', href: urlNotas(materiaPendiente.id),
     color: 'bg-teal-100 text-teal-900', simbolo: '✓' })
   if (pendientesVisibles?.dato?.revisar) tareas.push({ titulo: 'Revisar observaciones',
-    detalle: pendientesVisibles.dato.revisar + ' pendientes de aprobación', href: '/dashboard/boletines/revision-ia/?' + conPeriodo,
+    detalle: pendientesVisibles.dato.revisar + ' pendientes de aprobación', href: '/dashboard/boletines?revisar=1&' + conPeriodo,
     color: 'bg-amber-100 text-amber-900', simbolo: '✎' })
   if (pendientesVisibles?.dato?.sin) tareas.push({ titulo: 'Escribir observaciones',
     detalle: pendientesVisibles.dato.sin + ' sin observación registrada', href: '/dashboard/boletines?' + conPeriodo,

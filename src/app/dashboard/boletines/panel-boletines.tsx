@@ -37,12 +37,12 @@ const ir = (id: string) => requestAnimationFrame(() => {
 })
 
 type Props = {
-  origen: Origen; periodoInicial: string | null; anual?: boolean; recuperar?: boolean; herramientas?: ReactNode
+  origen: Origen; periodoInicial: string | null; anual?: boolean; recuperar?: boolean; revisarAlEntrar?: boolean; herramientas?: ReactNode
 }
 
-export default function PanelBoletines({ origen, periodoInicial, anual, recuperar, herramientas }: Props) {
+export default function PanelBoletines({ origen, periodoInicial, anual, recuperar, revisarAlEntrar, herramientas }: Props) {
   const [modo, setModo] = useState<ModoBoletin>(anual || periodoInicial === 'P4' ? 'anual' : 'periodo')
-  const [paso, setPaso] = useState<Paso>(recuperar ? 'imprimir' : 'notas')
+  const [paso, setPaso] = useState<Paso>(recuperar ? 'imprimir' : revisarAlEntrar ? 'resultados' : 'notas')
   const [busquedaNotas, setBusquedaNotas] = useState('')
   const [ultimoLote, setUltimoLote] = useState<string[]>([])
   const [editandoPortada, setEditandoPortada] = useState<Fila | null>(null)
@@ -147,6 +147,13 @@ export default function PanelBoletines({ origen, periodoInicial, anual, recupera
   function avanzar(destino: Paso) {
     limpiar()
     setPaso(destino)
+    if (!origen.demo && (destino==='resultados' || paso==='resultados')) {
+      const url = new URL(window.location.href)
+      if (destino==='resultados') url.searchParams.set('revisar','1')
+      else url.searchParams.delete('revisar')
+      url.searchParams.delete('volver')
+      window.history.replaceState(null,'',url)
+    }
     ir('bn-pasos')
   }
   function consultar() {
@@ -159,7 +166,7 @@ export default function PanelBoletines({ origen, periodoInicial, anual, recupera
     limpiar()
     setUltimoLote([])
     setBusquedaNotas('')
-    setPaso('notas')
+    setPaso(paso === 'resultados' && destino !== 'traslado' ? 'resultados' : 'notas')
     setVista(inicial)
     setDatos(null)
     setConsultando(true)
@@ -169,6 +176,8 @@ export default function PanelBoletines({ origen, periodoInicial, anual, recupera
       const url = new URL(window.location.href)
       url.searchParams.set('periodo',destino === 'anual' ? 'P4' : nuevo)
       url.searchParams.delete('volver')
+      if (paso==='resultados' && destino!=='traslado') url.searchParams.set('revisar','1')
+      else url.searchParams.delete('revisar')
       if (destino === 'anual') url.searchParams.set('modo','anual')
       else url.searchParams.delete('modo')
       window.history.replaceState(null,'',url)
@@ -212,7 +221,6 @@ export default function PanelBoletines({ origen, periodoInicial, anual, recupera
   const paramsPortada = avance ? paramsDeAvance(datos.seccion.id,'P4') : new URLSearchParams(params)
   paramsPortada.set('modo_boletin','anual')
   const rutaPortada = '/dashboard/boletines/informes-ia?' + paramsPortada
-  const rutaRevision = '/dashboard/boletines/revision-ia?' + params
   async function cargarVigente() {
     const vigentes = await origen.cargar(opciones)
     if (clave(vigentes, opciones) !== idLote || vigentes.seccion.grado !== actual.seccion.grado ||
@@ -623,9 +631,9 @@ export default function PanelBoletines({ origen, periodoInicial, anual, recupera
             </> : <section className="bn-caja bn-paso">
               <div className="bn-linea">
                 <div><p className="bn-kicker">{titulo}</p><h2>{elegibles.size} elegibles para observaciones de {periodoEditor}</h2></div>
-                <button className="bn-btn" onClick={() => avanzar('resultados')}>Ver y aprobar observaciones{pendientesGuardados.length ? ' (' + pendientesGuardados.length + ' pendientes)' : ''}</button>
+                <button className="bn-btn" onClick={() => avanzar('resultados')}>Revisar y aprobar observaciones{pendientesGuardados.length ? ' (' + pendientesGuardados.length + ' pendientes)' : ''}</button>
               </div>
-              {asistenteLocal && !preferencias?.activa ? <p className="bn-info">ELINE-IA está desactivada. En «Ver y aprobar observaciones» puedes redactar y revisar manualmente.</p> :
+              {asistenteLocal && !preferencias?.activa ? <p className="bn-info">ELINE-IA está desactivada. En «Revisar y aprobar observaciones» puedes redactar y revisar manualmente.</p> :
               lotesHabilitados ? <GeneracionMasivaIA asistenteLocal={asistenteLocal} key={modo + periodoEditor} alumnos={filas.map(f => ({
                 id:f.id, nombre:etiqueta(f.estudiante), notasCompletas:elegibles.has(f.id),
               }))}
@@ -640,7 +648,6 @@ export default function PanelBoletines({ origen, periodoInicial, anual, recupera
                 }} /> : <p>Redacta, revisa y aprueba la observación de cada estudiante.</p>}
               <div className="bn-acciones">
                 {anualActivo ? <button className="bn-btn" onClick={() => avanzar('portada')}>Revisar portada de P4</button> : irAImprimir}
-                {!origen.demo && <a href={rutaRevision} className="bn-link">Administrar observaciones guardadas</a>}
               </div>
             </section>}
         </fieldset>

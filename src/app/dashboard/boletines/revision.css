@@ -186,3 +186,13 @@
   .bn-resultado { padding: .8rem; }
   .bn-paso .bn-grupo { max-height: 45vh; overflow: auto; }
 }
+
+.bn-filtros-revision { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,16rem),1fr)); gap:.8rem; }
+.bn-filtros-revision label { font-weight:650; }
+.bn .bn-filtros-revision :is(select,input[type=search]) { width:100%; display:block; font-weight:400; margin-top:.3rem; }
+.bn-aprobar-lote { position:sticky; bottom:.25rem; z-index:3; display:flex; flex-wrap:wrap; justify-content:space-between; gap:.35rem; align-items:center; background:white; border:1px solid var(--line); padding:.45rem .65rem; border-radius:.85rem; box-shadow:0 3px 14px #06352b21; }
+.bn-aprobar-lote .bn-link { min-height:2.75rem; }
+@media(max-width:30rem){
+  .bn-aprobar-lote { margin-inline:-.6rem; padding:.3rem .45rem; }
+  .bn-aprobar-lote .bn-btn,.bn-aprobar-lote .bn-link { font-size:.8rem; padding-inline:.4rem; }
+}

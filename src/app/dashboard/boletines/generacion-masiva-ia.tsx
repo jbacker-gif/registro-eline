@@ -52,7 +52,7 @@ export default function GeneracionMasivaIA({ asistenteLocal=false, alumnos, demo
       if(asistenteLocal){
         const resumen='Guardados: '+resultado.guardadas.length+'. Sin confirmar: '+resultado.sinConfirmar.length+'. '+(resultado.detalle??'')
         if(resultado.sinConfirmar.length){
-          setAviso(resumen+' Los anteriores se conservan. Reanuda solo los pendientes o abre «Ver y aprobar observaciones».')
+          setAviso(resumen+' Los anteriores se conservan. Reanuda solo los pendientes o abre «Revisar y aprobar observaciones».')
         }else onResultado(resultado.guardadas,resumen+' Revisa los borradores antes de aprobarlos.')
         return
       }
