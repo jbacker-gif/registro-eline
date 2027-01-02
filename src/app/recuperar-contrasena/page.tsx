@@ -4,6 +4,23 @@ import { useEffect, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import { supabase } from '../../lib/supabase'
 
+function avisoDeRecuperacion(error: { code?: string; status?: number; name?: string }) {
+  if (error.code === 'same_password') {
+    return 'Esa es tu contraseña actual. Escribe una distinta en ambos campos y vuelve a guardar.'
+  }
+  if (error.code === 'weak_password') {
+    return 'Elige una contraseña más segura. Prueba con una frase larga y única que no uses en otra cuenta.'
+  }
+  if (error.status === 429 || error.code === 'over_request_rate_limit') {
+    return 'Has hecho varios intentos. Espera unos minutos antes de volver a guardar.'
+  }
+  if (error.name === 'AuthSessionMissingError' ||
+      ['session_expired', 'session_not_found', 'otp_expired', 'refresh_token_not_found'].includes(error.code ?? '')) {
+    return 'La sesión de recuperación ya no está activa. Solicita otro enlace desde Acceso docente.'
+  }
+  return 'No pudimos confirmar el cambio. Revisa tu conexión e inténtalo de nuevo. Si continúa el problema, contacta a ADSP.'
+}
+
 export default function RecuperarContrasena() {
   const router = useRouter()
   const [password, setPassword] = useState('')
@@ -33,6 +50,7 @@ export default function RecuperarContrasena() {
 
   const actualizarContrasena = async (e: React.FormEvent) => {
     e.preventDefault()
+    if (cargando || !puedeActualizar) return
 
     if (password.length < 6) {
       setMensaje({ texto: 'La contraseña debe tener al menos 6 caracteres.', tipo: 'error' })
@@ -47,10 +65,12 @@ export default function RecuperarContrasena() {
     setCargando(true)
     setMensaje({ texto: 'Actualizando contraseña...', tipo: 'info' })
 
-    const { error } = await supabase.auth.updateUser({ password })
+    const { error } = await supabase.auth.updateUser({ password }).catch(() => ({
+      error: { code: 'error_de_conexion' },
+    }))
 
     if (error) {
-      setMensaje({ texto: 'No pudimos actualizar la contraseña. Solicita un nuevo enlace.', tipo: 'error' })
+      setMensaje({ texto: avisoDeRecuperacion(error), tipo: 'error' })
       setCargando(false)
       return
     }
@@ -79,10 +99,12 @@ export default function RecuperarContrasena() {
         ) : puedeActualizar ? (
           <form className="space-y-5 px-7 py-7" onSubmit={actualizarContrasena}>
             <div>
-              <label className="mb-2 block font-mono text-[10px] uppercase tracking-[0.14em] text-[#5b6472]">
+              <label htmlFor="nueva" className="mb-2 block font-mono text-[10px] uppercase tracking-[0.14em] text-[#5b6472]">
                 Nueva contraseña
               </label>
               <input
+                id="nueva"
+                autoComplete="new-password"
                 type="password"
                 required
                 minLength={6}
@@ -95,10 +117,12 @@ export default function RecuperarContrasena() {
             </div>
 
             <div>
-              <label className="mb-2 block font-mono text-[10px] uppercase tracking-[0.14em] text-[#5b6472]">
+              <label htmlFor="confirmar" className="mb-2 block font-mono text-[10px] uppercase tracking-[0.14em] text-[#5b6472]">
                 Confirmar contraseña
               </label>
               <input
+                id="confirmar"
+                autoComplete="new-password"
                 type="password"
                 required
                 minLength={6}
@@ -111,7 +135,7 @@ export default function RecuperarContrasena() {
             </div>
 
             {mensaje.texto && (
-              <div className={`border px-4 py-3 text-[12px] font-medium ${
+              <div role={mensaje.tipo === 'error' ? 'alert' : 'status'} className={`border px-4 py-3 text-sm font-medium ${
                 mensaje.tipo === 'error'
                   ? 'border-red-200 bg-red-50 text-red-700'
                   : 'border-emerald-200 bg-emerald-50 text-emerald-700'
