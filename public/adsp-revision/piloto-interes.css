@@ -1,0 +1,100 @@
+.piloto-prueba{display:grid;grid-template-columns:1fr 1.2fr;gap:1.25rem;scroll-margin-top:6rem;margin:2rem 0 0}.piloto-prueba-tarjeta{min-width:0;padding:clamp(1rem,3vw,1.75rem);border:1px solid #d9e6f0;border-radius:1rem;background:#fff;color:#152a42}.piloto-prueba h4{font-size:1.35rem;margin:.45rem 0 .65rem}.piloto-prueba p{margin:.6rem 0;line-height:1.55}.piloto-prueba-nota{font-size:.875rem;color:#3c536c}.piloto-prueba fieldset{padding:0;margin:.85rem 0 0;border:0;min-width:0}.piloto-prueba label,.piloto-prueba legend{display:block;font-weight:700}.piloto-prueba input:not([type=checkbox]),.piloto-prueba select{display:block;width:100%;max-width:100%;padding:.625rem;margin:.25rem 0 .85rem;border:1px solid #7890a8;border-radius:.5rem;min-height:44px;font-size:1rem;background:#fff;color:inherit}.piloto-grados{display:flex;flex-wrap:wrap;gap:.25rem .75rem}.piloto-grados label{display:flex;align-items:center;gap:.3rem;min-height:44px}.piloto-prueba #interes-error{color:#97252b;font-weight:700}.piloto-prueba #interes-recibo{color:#195447;font-weight:700}.piloto-prueba :focus-visible{outline:3px solid #1465a7;outline-offset:2px}@media(max-width:720px){.piloto-prueba{grid-template-columns:1fr}}
+
+/* Contrast corrections, isolated to the new private testimonial/form blocks. */
+.piloto-prueba .piloto-prueba-tarjeta{background:#1b2537;color:#fff;border-color:#465368}
+.piloto-prueba .piloto-prueba-tarjeta h4,.piloto-prueba .piloto-prueba-tarjeta .kicker{color:#a3ead3}
+.piloto-prueba .piloto-prueba-tarjeta p,.piloto-prueba .piloto-prueba-tarjeta label,.piloto-prueba .piloto-prueba-tarjeta legend{color:#fff}
+.piloto-prueba .piloto-prueba-tarjeta .piloto-prueba-nota{color:#c9d4e3}
+.piloto-prueba .piloto-prueba-tarjeta input:not([type=checkbox]),.piloto-prueba .piloto-prueba-tarjeta select{background:#fff;color:#152a42}
+.piloto-prueba .piloto-prueba-tarjeta #interes-error{color:#ffc5c5}
+.piloto-prueba .piloto-prueba-tarjeta #interes-recibo{color:#a3ead3}
+.piloto-prueba .piloto-prueba-tarjeta :focus-visible{outline-color:#a3ead3}
+/* The new block is a full-width sibling of the 3-column plans grid. */
+#planes-eline > .piloto-prueba {
+  display:grid;
+  width:100%;
+  max-width:760px;
+  margin-inline:auto;
+  grid-template-columns:minmax(0,1fr);
+  align-items:start;
+  gap:clamp(1rem,2vw,1.5rem);
+}
+#planes-eline > .piloto-prueba > .piloto-prueba-tarjeta {
+  display:block;
+  width:100%;
+  min-width:0;
+  box-sizing:border-box;
+  overflow-wrap:anywhere;
+  padding:clamp(1rem,2.5vw,1.75rem);
+}
+#planes-eline .piloto-prueba form, #planes-eline .piloto-prueba fieldset {
+  width:100%;min-width:0;box-sizing:border-box;
+}
+#planes-eline .piloto-prueba input:not([type=checkbox]),
+#planes-eline .piloto-prueba select {
+  width:100%;max-width:100%;min-width:0;box-sizing:border-box;
+}
+#planes-eline .piloto-prueba button[type=submit] {
+  white-space:normal;min-height:44px;width:auto;max-width:100%;height:auto;
+  text-align:center;overflow-wrap:normal;
+}
+@media (max-width:1000px) {
+  #planes-eline > .piloto-prueba {grid-template-columns:minmax(0,1fr);}
+}
+@media (max-width:480px) {
+  #planes-eline .piloto-prueba button[type=submit] {width:100%;}
+}
+
+/* Keep grade labels as one compact readable target, never break ordinal digits. */
+#planes-eline .piloto-prueba .piloto-grados {
+  display:grid;
+  grid-template-columns:repeat(auto-fit,minmax(72px,1fr));
+  gap:8px;
+  width:100%;
+  min-width:0;
+}
+#planes-eline .piloto-prueba .piloto-grados > label {
+  display:flex;
+  flex-direction:row;
+  flex-wrap:nowrap;
+  align-items:center;
+  justify-content:center;
+  gap:8px;
+  min-width:0;
+  min-height:44px;
+  margin:0;
+  padding:6px 8px;
+  box-sizing:border-box;
+  border:1px solid #718096;
+  border-radius:8px;
+  background:#27354a;
+  color:#fff;
+  white-space:nowrap;
+  overflow-wrap:normal;
+  word-break:normal;
+  cursor:pointer;
+}
+#planes-eline .piloto-prueba .piloto-grados > label > input[type=checkbox] {
+  display:inline-block;
+  flex:0 0 18px;
+  width:18px;
+  min-width:18px;
+  max-width:18px;
+  height:18px;
+  min-height:18px;
+  padding:0;
+  margin:0;
+  accent-color:#a3ead3;
+}
+#planes-eline .piloto-prueba .piloto-grados > label:has(input:checked) {
+  border-color:#a3ead3;
+  background:#315a53;
+}
+
+#interes-piloto .trampa {position:absolute;left:-9999px;top:auto;width:1px;height:1px;overflow:hidden}
+#interes-piloto .autorizacion {display:flex; gap:.7rem;align-items:flex-start;font-weight:500;line-height:1.5;padding:.5rem 0}
+#interes-acepto {flex-shrink:0;width:20px;height:20px;accent-color:#a3ead3}
+#interes-piloto [hidden]{display:none!important}
+#interes-enviar:disabled{opacity:.7;cursor:wait}
+.leyendo-solicitud .floating{display:none!important}
+#interes-grados{margin-bottom:1rem}
