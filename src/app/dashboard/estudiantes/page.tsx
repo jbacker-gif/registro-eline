@@ -1,6 +1,8 @@
 'use client'
 
 import { useState, useCallback, useEffect, useMemo, useRef } from 'react'
+import { anoEscolarCerrado } from '../../../lib/ano-escolar'
+import { bajaSegura } from '../../../lib/bajas-seguras'
 import { supabase } from '../../../lib/supabase'
 import { getCsvValue } from '../../../lib/csv'
 import { EXTENSIONES_MATRIZ, leerMatriz, matrizEstudiantes } from '../../../lib/matriz-excel'
@@ -659,16 +661,22 @@ export default function MisEstudiantes() {
     }
   }
 
-  const eliminarEstudiante = async (id: string, nombre: string) => {
-    if (!userId) return
-    if (!window.confirm(`¿Seguro que quieres eliminar definitivamente a ${nombre}?`)) return
+  const [eliminando, setEliminando] = useState<string | null>(null)
+  const eliminarEstudiante = async (est: Estudiante) => {
+    if (!userId || !seccionId || eliminando || formularioAbierto || !infoSeccion) return
+    if (!window.confirm(`¿Eliminar definitivamente la ficha de ${est.nombre_completo} de ${infoSeccion.grado} ${infoSeccion.identificador}? Hazlo solo si se creó por error y no tiene historial. Si salió del curso, usa Retirar.`)) return
+    setEliminando(est.id)
     try {
-      const { data, error } = await supabase.from('estudiantes').delete().eq('id', id).eq('user_id', userId).select('id').maybeSingle()
-      if (error || data?.id !== id) throw new Error('No se confirmó la eliminación.')
-      if (seccionId && userId) cargarEstudiantes(seccionId, userId)
-      if (idEditando === id) cerrarFormulario()
-    } catch {
-      alert('No se confirmó la eliminación. Actualiza la lista. Si el estudiante salió del curso, márcalo como retirado para conservar su historial.')
+      const motivo = await bajaSegura({ tipo: 'estudiante', id: est.id, seccion: seccionId }, infoSeccion.ano_escolar)
+      if (motivo) {
+        setMensaje({ texto: motivo, tipo: 'error' })
+        window.alert(motivo)
+        return
+      }
+      setEstudiantes(actual => actual.filter(item => item.id !== est.id))
+      setMensaje({ texto: 'Ficha eliminada. Se conservaron los números de lista.', tipo: 'exito' })
+    } finally {
+      setEliminando(null)
     }
   }
 
@@ -690,9 +698,10 @@ export default function MisEstudiantes() {
     const accionEstado = est.estado === 'Retirado' ? 'Reactivar' : 'Retirar'
     return (
       <div className="flex flex-wrap items-center gap-2">
-        <button type="button" className={botonSecundario} aria-label={`Editar a ${est.nombre_completo}`} onClick={() => cargarParaEditar(est)}>Editar</button>
-        <button type="button" className={botonSecundario} aria-label={`${accionEstado} a ${est.nombre_completo}`} onClick={() => cambiarEstadoEstudiante(est.id, est.nombre_completo, est.estado || 'Activo')}>{accionEstado}</button>
-        <button type="button" className={botonSecundario + ' hover:border-red-200 hover:bg-red-50 hover:text-red-800'} aria-label={`Eliminar a ${est.nombre_completo}`} onClick={() => eliminarEstudiante(est.id, est.nombre_completo)}>Eliminar</button>
+        <button type="button" className={botonSecundario} aria-label={`Editar a ${est.nombre_completo}`} disabled={!!eliminando} onClick={() => cargarParaEditar(est)}>Editar</button>
+        <button type="button" className={botonSecundario} aria-label={`${accionEstado} a ${est.nombre_completo}`} disabled={!!eliminando} onClick={() => cambiarEstadoEstudiante(est.id, est.nombre_completo, est.estado || 'Activo')}>{accionEstado}</button>
+        <button type="button" className={botonSecundario + ' hover:border-red-200 hover:bg-red-50 hover:text-red-800'} aria-label={`Eliminar a ${est.nombre_completo}`} disabled={!!eliminando || formularioAbierto || !infoSeccion || anoEscolarCerrado(infoSeccion.ano_escolar) || est.estado?.toLowerCase() === 'retirado' || !!est.fecha_retiro}
+          onClick={() => void eliminarEstudiante(est)}>{eliminando === est.id ? 'Eliminando…' : 'Eliminar'}</button>
       </div>
     )
   }

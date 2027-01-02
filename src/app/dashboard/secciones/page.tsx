@@ -5,6 +5,7 @@ import { useState, useEffect, useRef, useCallback } from 'react'
 import { anoEscolarCerrado } from '../../../lib/ano-escolar'
 import { areasPrimaria } from '../../../lib/asignaturas-notas'
 import { horarioDocente, normalizarAnoEscolar, turnos } from '../../../lib/tandas-seccion'
+import { bajaSegura } from '../../../lib/bajas-seguras'
 import { supabase } from '../../../lib/supabase'
 
 type Seccion = { id: string; grado: string; identificador: string; tanda: string | null; ano_escolar: string | null; areas_docente?: string[] | null }
@@ -218,14 +219,19 @@ export default function MisSecciones() {
       setGuardando(false)
     }
   }
-  const eliminarSeccion = async (id: string, nombreCompleto: string) => {
+  const eliminarSeccion = async ({ id, ano_escolar }: Seccion, nombreCompleto: string) => {
     if (!userId || guardando || eliminando) return
-    if (!window.confirm(`¿Estás seguro de que quieres eliminar la sección ${nombreCompleto}? Se borrarán todos sus estudiantes y notas.`)) return
+    if (!window.confirm(`¿Eliminar la sección ${nombreCompleto}? Solo se permite si está vacía, sin estudiantes activos ni retirados y sin registros asociados.`)) return
 
     setEliminando(id)
     try {
-      const { data, error } = await supabase.from('secciones').delete().eq('id', id).eq('user_id', userId).select('id').maybeSingle()
-      if (error || data?.id !== id) throw new Error('No se confirmó la eliminación.')
+      const motivo = await bajaSegura({ tipo: 'seccion', id }, ano_escolar)
+      if (motivo) {
+        setMensaje({ texto: motivo, tipo: 'error' })
+        window.alert(motivo)
+        return
+      }
+      setSecciones(actual => actual.filter(sec => sec.id !== id))
 
       // Si elimina la sección activa, la quitamos de la memoria
       if (localStorage.getItem('ultimaSeccionActiva') === id) {
@@ -235,7 +241,7 @@ export default function MisSecciones() {
       await cargarSecciones(userId)
       setMensaje({ texto: 'Sección eliminada.', tipo: 'exito' })
     } catch {
-      setMensaje({ texto: 'No se confirmó la eliminación. Actualiza la lista y comprueba si hay registros asociados.', tipo: 'error' })
+      setMensaje({ texto: 'Actualiza la página para comprobar la lista de secciones.', tipo: 'error' })
     } finally {
       setEliminando(null)
     }
@@ -388,7 +394,7 @@ export default function MisSecciones() {
                         className={boton + ' border border-transparent text-red-800 hover:bg-red-50'}
                         aria-label={`Eliminar sección ${contexto}`}
                         disabled={guardando || !!eliminando || formularioAbierto}
-                        onClick={() => void eliminarSeccion(sec.id, contexto)}>{eliminando === sec.id ? 'Eliminando…' : 'Eliminar'}</button>
+                        onClick={() => void eliminarSeccion(sec, contexto)}>{eliminando === sec.id ? 'Eliminando…' : 'Eliminar'}</button>
                     </div>
                   )}
                 </li>
